@@ -1,8 +1,11 @@
 # Datenschutz KI-Suche – Datenfluss, Vertragslage und Entwurf der Ergänzung (25.11.2026)
 
-**Status: fertige Fassung zur Freigabe (nachgeführt 27.11.2026); nur Dokumentation.**
-- Der Text ist noch nicht in die veröffentlichte Datenschutzerklärung (`src/lib/legalText.js`,
-  DE/EN/FR/IT) übernommen. Das muss **vor** Phase F geschehen (Abschnitt 5).
+**Status (nachgeführt 28.11.2026):**
+- Der Text ist veröffentlicht, in DE/EN/FR/IT (PR #204, `59b28cf`, 27.11.2026).
+- Die KI-Suche ist seit dem 28.11.2026 öffentlich freigeschaltet (Phase F). Startentscheid
+  und KI-Zweitprüfung: Abschnitt 9.
+- **Die Vertragsfragen in 6.3 und 6.2 bleiben offen.** Der Startentscheid ist keine
+  rechtliche Klärung.
 - Die Angaben unten geben wieder, was die gelesenen Quellen sagen. Rechtliche Sicherheit
   wird damit nicht behauptet.
 - Wo eine Quelle schweigt oder mehrdeutig ist, steht das ausdrücklich da (Abschnitt 4).
@@ -412,7 +415,7 @@ bestätigen; eine Zustimmung des PO klärt die offene Stelle nicht.
   - Gemildert wird das durch den Hinweis, die fehlende Kontozuordnung bei OpenAI und die
     kurze Speicherung bei KursNavi.
 
-## 7. Veröffentlichung in allen vier Sprachen (umgesetzt in PR #203, erweitert in PR #204, noch nicht gemergt)
+## 7. Veröffentlichung in allen vier Sprachen (umgesetzt in PR #203, erweitert in PR #204, gemergt am 27.11.2026)
 
 **Nachtrag 27.11.2026:** PR #204 enthält #203 und passt die Texte an die Erwachsenenregel an:
 - AGB Ziff. 3.5 a/b;
@@ -558,6 +561,8 @@ gegenlesen.
   (Fragen 1–5).
 - **Die Antwort steht aus.** Bis dahin gelten 6.3 (Schweizer Grundlage der US-Weitergabe)
   und 6.2 (Klausel 3.3 c) als offen.
+- Seit dem 28.11.2026 ist die Antwort **keine Startbedingung** mehr (Entscheid des PO,
+  Abschnitt 9). Sie wird nachgetragen, sobald sie eintrifft.
 - Keine weitere Nachricht ohne neuen Entscheid des PO.
 - Organisation und Name hat der PO beim Versand eingesetzt; sie stehen nicht in diesem
   öffentlichen Dokument.
@@ -612,3 +617,42 @@ gegenlesen.
 
 Die Anfrage enthält keine Nutzerdaten. Organisation und Name werden erst beim Versand
 eingesetzt.
+
+## 9. Startentscheid vom 28.11.2026 und KI-Zweitprüfung
+
+**Entscheid des PO (28.11.2026):** Phase F wird gemäss Produktionspaket freigegeben. Die
+ausstehende Antwort von OpenAI (Abschnitt 8) ist keine Startbedingung mehr.
+
+**Grundlage laut PO:**
+- Eine separate, quellenbasierte **KI-Zweitprüfung** bewertet den Start als vertretbar,
+  und zwar für zwei Punkte:
+  - die Schweizer Datenübermittlung;
+  - die Selbstauskunft „18+“.
+- Die Zweitprüfung selbst liegt im Repository nicht vor. Wiedergegeben ist ihr Ergebnis, wie
+  der PO es mitgeteilt hat.
+- Sie ist **keine anwaltliche Prüfung**, **keine individuelle Bestätigung durch OpenAI**
+  und **keine verbindliche Rechtsfreigabe**.
+
+**Offizielle Quellen:**
+
+| Quelle | Stand | Für den Entscheid relevante Angaben |
+|---|---|---|
+| [Data Processing Addendum](https://openai.com/policies/data-processing-addendum/) | „Updated: December 1, 2025“, „Effective: January 1, 2026“ (gelesen 25. und 27.11.2026) | OpenAI Ireland Ltd. ist Vertragspartner für Kunden im EWR und in der Schweiz und bearbeitet „EEA and Swiss Data“ (Präambel, 4.1). OpenAI ist Auftragsbearbeiter (1.1, 1.2). Für Übermittlungen sind SCC vorgesehen. Schweizer Anpassungen (DSG/FADP, EDÖB) stehen im öffentlichen Text **nicht**, für das Vereinigte Königreich gibt es dagegen ein eigenes Addendum. Einzelheiten: 6.2, 6.3. |
+| [Sub-processor List](https://openai.com/policies/sub-processor-list/) | „Last updated: October 14, 2026“ (gelesen 28.11.2026) | Die Liste gilt für Customer Data im Sinne des DPA und für die API. Darin aufgeführt sind unter anderem: <br>- **OpenAI, OpCo, LLC** und OAI International, Inc. (beide USA) als verbundene Unternehmen für „technical and operational support for the Services“, neben OpenAI Ireland Ltd.; <br>- Cloud-Infrastruktur von Microsoft, CoreWeave, Oracle, Google Cloud, AWS und Cerebras, mit Standorten unter anderem in den USA und Europa. <br>Zwischen den verbundenen Unternehmen: „We use the Standard Contractual Clauses as a valid transfer mechanism among affiliates.“ Über neue Unterauftragsverarbeiter informiert OpenAI per Anmeldeformular; eine Frist ist nicht genannt. |
+| [Services Agreement](https://openai.com/policies/services-agreement/) | „Updated: December 1, 2025“, „Effective: January 1, 2026“ | Das DPA ist Vertragsbestandteil (5.3). Kein Training mit Kundeninhalten ohne Zustimmung (4.2). 3.3(c): Minderjährige dürfen OpenAI-Dienste nicht ohne Zustimmung der Eltern nutzen. KursNavi lässt eigene Konten nur ab 18 zu, belegt durch Selbstauskunft und serverseitige Sperre (6.2). |
+
+**Weiterhin dokumentierte Unsicherheiten:**
+1. **Nicht öffentliche SCC-Anlagen.** Die Liste bestätigt SCC zwischen den verbundenen
+   Unternehmen. Folgende Punkte sind öffentlich aber nicht belegt:
+   - die konkreten Anlagen (Modul, Parteien, Transferbeschreibung);
+   - die Schweizer Anpassungen (Anwendbarkeit des DSG, EDÖB als Aufsicht, Klagemöglichkeit in
+     der Schweiz).
+
+   Dass sie fehlen, ist damit nicht nachgewiesen (6.3). Die Unsicherheit bleibt bestehen.
+2. **Selbstauskunft „18+“ und Ziffer 3.3(c).** Es gibt keine Altersprüfung. Ob die
+   Massnahmen der Klausel genügen, hat OpenAI nicht bestätigt (Frage 5 in Abschnitt 8).
+3. **Antwort von OpenAI ausstehend.** Sie wird nachgetragen. Der Start setzt sie nicht
+   voraus.
+
+Der Startentscheid ist eine unternehmerische Abwägung des PO. Er löst die offenen Punkte
+nicht auf und wird nicht als rechtliche Klärung dargestellt.
