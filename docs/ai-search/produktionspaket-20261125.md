@@ -10,7 +10,7 @@
 | D Index, Embeddings, Aktivierung | erledigt | 702/702 Kurse, 2481/2481 Abschnitte mit Embedding, aktiv `text-embedding-3-small@1024`, K1–K3 ok; Kosten Ersteinbettung ca. USD 0.005 (Schätzung) |
 | E Laufender Betrieb | erledigt | Vercel Cron `/api/cron-ai-ops` alle 15 min (PR #202, `70f1f69`), GitHub-Zeitplan aus; Läufe 6–9 (09:30–10:15 UTC) ok, Abschluss und Endkontrolle bestätigt, 0 kritische Alarme. Region: Die Logs nennen `iad1`. Die Ausführungsregion `fra1` ist **aus der Konfiguration abgeleitet** (Projekt `regions: ["fra1"]`, keine eigene Regionsangabe für den Cron-Pfad). Direkt gemessen ist sie nur an `/api/sitemap`: Eingang `iad1`, Ausführung `fra1` laut `x-vercel-id`. Für den Cron-Pfad selbst ist sie nicht direkt nachgewiesen. |
 | F1 Erwachsenenregel und Rechtstexte | erledigt | PR #204 gemergt (`59b28cf`): AGB Ziff. 3.5 und Datenschutzerklärung DE/EN/FR/IT live, Pflicht-Häkchen 18+, KI-Bestätigung bestehender Konten, Hinweiszeile. Migration M8 in Produktion angewendet am 27.11.2026 um 16:00 UTC (Workflow-Lauf `46029398326`, Plan-Lauf `46027896656`, Code-Stand `7820f19` aus PR #205); Gesamtprüfung ok, 0 rückwirkende Bestätigungen. Details: [volljaehrigkeit-migration-rueckweg.md](volljaehrigkeit-migration-rueckweg.md) |
-| F2–F4 Freischaltung | **erledigt 28.11.2026** | Freigabe des PO am 28.11.2026. <br>- F2: `AI_SEARCH_PRODUCTION_ENABLED` und `VITE_AI_SEARCH_PRODUCTION` gesetzt, nur Production. <br>- F3: Redeploy von `0aadd67` als `dpl_72SfXsvqJf41kK3sjgVr7dfkMWbN`, READY, Region `fra1`, auf kursnavi.ch. <br>- F4: siehe „Ergebnis F4“ unten. <br>R0-Ziel bleibt `dpl_FoBcP8MSo7sJhmcsocXGhii9cRSU`. |
+| F2–F4 Freischaltung | **funktional abgeschlossen 28.11.2026; Kostenabgleich bestanden** | Freigabe des PO am 28.11.2026. <br>- F2: `AI_SEARCH_PRODUCTION_ENABLED` und `VITE_AI_SEARCH_PRODUCTION` gesetzt, nur Production. <br>- F3: Redeploy von `0aadd67` als `dpl_72SfXsvqJf41kK3sjgVr7dfkMWbN`, READY, Region `fra1`, auf kursnavi.ch. <br>- F4: siehe „Ergebnis F4“ unten. <br>R0-Ziel bleibt `dpl_FoBcP8MSo7sJhmcsocXGhii9cRSU`. |
 | G Beobachtung | läuft | Kontrollen nach 1 h, 24 h und 7 Tagen (Abschnitt 5.2) |
 
 **Ergebnis F4 (28.11.2026, internes Konto, nur lesend nachgeprüft):**
@@ -21,13 +21,14 @@
 | Angemeldeter GET (`models.enabled`, `adult.confirmed`, Kontingent) | **nicht direkt belegt** | Es liegen keine Ausgaben des GET-Aufrufs vor. Indirekt belegt: <br>- vor der Bestätigung 0 Einträge in `account_adult_confirmations`; <br>- Modellaufrufe tatsächlich erfolgt (`luna: true`, 18 Aufrufe, 0 fehlgeschlagen), was nur bei `models.enabled` möglich ist; <br>- vor der ersten Suche 0 Nutzungszeilen. |
 | Erwachsenenbestätigung | bestanden | Genau 1 Eintrag `ai_search`, Version `2026-11-27`, 19:32:02 UTC. Die erste Nutzungszeile entsteht erst um 19:32:19, die Bestätigung verbrauchte also keine Suche. |
 | Drei Suchen | bestanden (PO-Sichtprüfung und Daten) | Jeweils „Luna-Bewertung mit belegten Zitaten“, 0 Treffer ohne Begründung. <br>1. Ohne Vorgaben: 7 Treffer. <br>2. Muss Kanton Zürich: 4 Treffer, alle mit Muss-Status `confirmed` und Kanton „Zürich“ in den indexierten Kursdaten, 49 durch die Vorgabe ausgeschlossen. <br>3. Unsinnsanfrage: 0 Treffer. |
-| Kontingent und Wiederabruf | bestanden | 3 Nutzungszeilen `completed` mit je eigenem Ergebnis, Rest 7/10 (nachgerechnet nach `ai_search_quota_used`, da die Leserolle die Funktion nicht ausführen darf). Neu laden ohne zweite Belastung: keine vierte Nutzungszeile. Die Seite stellt das Ergebnis aus dem Tab-Speicher wieder her; der serverseitige Wiederabruf mit Statusprüfung wurde dabei nicht ausgelöst. |
+| Kontingent | bestanden | 3 Nutzungszeilen `completed` mit je eigenem Ergebnis, Rest 7/10. Nachgerechnet nach der Definition von `ai_search_quota_used`, weil die Leserolle die Funktion nicht ausführen darf. |
+| Wiederherstellung aus dem Browser-Tab | bestanden | Nach dem Neuladen stellt die Seite das Ergebnis aus dem Tab-Speicher (`sessionStorage`) wieder her. Keine zusätzliche Belastung: keine vierte Nutzungszeile. |
+| Serverseitiger Wiederabruf mit Statusprüfung | **in F4 nicht ausgelöst** | Der Pfad `recheckStoredResult` wurde bei diesem Test nicht durchlaufen. Er ist durch automatisierte Tests abgedeckt (L7), in Produktion aber nicht beobachtet. |
 | Gespeicherte Ergebnisse | bestanden | 3 Einträge, Ablauf jeweils nach 24 h |
 | Produktionskonfiguration | bestanden | Logzeile „ai-search timing+usage“: `region: global`, `effort: none`, `batch: 5`, `distribution: stripe`, `mode: single`, `environment=production`, `fra1`. Keine Fehler oder Warnungen im Deployment. |
-| Kosten | **Abrechnung nicht belegt** | Tokens laut Anbieterantwort: Luna 44'194 Eingabe, 2'866 Ausgabe, 0 Reasoning; Embeddings 18. Unter der dokumentierten Annahme von höchstens USD 0.003 je Suche ergeben sich ≤ USD 0.009. Ein bestätigter Luna-Preis je Token liegt nicht vor. Je Suche wurden rund 18 % mehr Eingabetokens verbraucht als in der Referenz (12'500); linear hochgerechnet wären es etwa USD 0.011. Massgeblich ist die Abrechnung im OpenAI-Projekt (Prüfung 8, Sicht des PO); das Projektlimit ist unverändert. |
+| Kosten | **Abgleich bestanden** | **Anzeige im OpenAI-Dashboard, keine Schlussrechnung.** Abgelesen vom PO: Projekt „KursNavi Produktion“, 28.11.2026, alle Modelle und API-Quellen. <br>- Total spend USD 0.007 <br>- Total tokens 47'060 <br>- Total requests 18 <br>- Projektlimit unverändert USD 10 <br>Der Rahmen von USD 0.01 für die Funktionsprüfungen ist nach diesem Anzeigestand eingehalten. Die Anzeige stimmt mit den protokollierten Luna-Werten überein: 44'194 Eingabe- plus 2'866 Ausgabetokens ergeben 47'060, bei 18 Aufrufen. Die 3 Embedding-Aufrufe mit zusammen 18 Tokens sind in diesen Zahlen nicht erkennbar enthalten; wie die Anzeige abgrenzt, ist nicht geklärt, der Betrag ist vernachlässigbar. <br>Aus drei Suchen folgt **keine Kostengarantie** für zukünftige Suchen. USD 0.003 je Suche ist eine Planungsannahme, keine nachgewiesene Obergrenze. |
 
 **Offen nach Phase F:**
-- Prüfung 8: Kosten im OpenAI-Projekt ablesen (PO).
 - Phase G: Kontrollen nach 1 h, 24 h und 7 Tagen.
 - **Die Vertragsfragen bleiben offen** (`datenschutz-ki-suche-entwurf.md`, Abschnitte 6.2, 6.3
   und 9). Zu nennen sind die nicht öffentlichen SCC-Anlagen und Schweizer Anpassungen sowie
@@ -575,8 +576,8 @@ Einrichtungsschritte oder spätere Verbesserungen.
 | Posten | Schätzung | Grundlage |
 |---|---|---|
 | Ersteinbettung | ≈ USD 0.005 (Stoppschwelle 0.05) | gemessen am gleichen Katalog: 228'295 Tokens |
-| Funktionsprüfungen | ≈ USD 0.01 | 3 Suchen × 0.003 |
-| Je Suche | ≈ USD 0.003 | Abnahme: rund 12'500 Eingabe- und 700 Ausgabetokens je Suche |
+| Funktionsprüfungen | Planung ≈ USD 0.01; **Dashboard-Anzeige 28.11.2026: USD 0.007** (keine Schlussrechnung) | 3 Suchen, 47'060 Tokens, 18 Aufrufe |
+| Je Suche | ≈ USD 0.003 (Planungsannahme, **keine nachgewiesene Obergrenze**, keine Kostengarantie) | Abnahme: rund 12'500 Eingabe- und 700 Ausgabetokens je Suche; in F4 durchschnittlich rund 14'700 Eingabe- und 955 Ausgabetokens |
 | Laufende Embedding-Deltas | wenige Cent je Monat | nur geänderte Abschnitte; Stoppschwelle 0.01 je Lauf, 2 je Monat |
 | Obergrenze | USD 10 je Monat | hartes Projektlimit (4.1), mit kleinem möglichem Überlauf |
 | GitHub Actions | im Rahmen des Repositorys | etwa 96 kurze Läufe pro Tag |
