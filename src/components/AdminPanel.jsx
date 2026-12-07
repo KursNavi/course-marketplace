@@ -445,7 +445,7 @@ const AdminPanel = ({ t, courses, showNotification, fetchCourses, setView, user,
                                                 Letzter Login<SortIcon field="last_sign_in_at" />
                                             </th>
                                         )}
-                                        <th className="px-6 py-4 font-semibold text-gray-600 text-right">{t.admin_col_actions || "Aktionen"}</th>
+                                        <th className="px-6 py-4 font-semibold text-gray-600 text-right sticky right-0 z-10 bg-gray-50 shadow-[-6px_0_8px_-6px_rgba(0,0,0,0.15)]">{t.admin_col_actions || "Aktionen"}</th>
                                     </tr>
                                 </thead>
                                 <tbody className="divide-y divide-gray-100">
@@ -454,7 +454,7 @@ const AdminPanel = ({ t, courses, showNotification, fetchCourses, setView, user,
                                         const plan = PLANS.find(p => p.id === planId) || PLANS[0];
 
                                         return (
-                                            <tr key={user.id} className="hover:bg-gray-50">
+                                            <tr key={user.id} className="group hover:bg-gray-50">
                                                 <td className="px-6 py-4">
                                                     <div className="font-bold">{user.full_name}</div>
                                                     {user.certificates && user.certificates.length > 0 && (
@@ -517,7 +517,7 @@ const AdminPanel = ({ t, courses, showNotification, fetchCourses, setView, user,
                                                 <td className="px-6 py-4 text-sm text-gray-500 whitespace-nowrap">{fmtDate(user.created_at)}</td>
                                                 <td className="px-6 py-4 text-sm text-gray-500 whitespace-nowrap">{fmtDate(user.last_sign_in_at)}</td>
 
-                                                <td className="px-6 py-4 text-right">
+                                                <td className="px-6 py-4 text-right sticky right-0 z-10 bg-white group-hover:bg-gray-50 shadow-[-6px_0_8px_-6px_rgba(0,0,0,0.15)]">
                                                     <div className="flex flex-wrap items-center justify-end gap-1.5">
                                                         <button
                                                             onClick={() => handleImpersonate(user, 'teachers')}
@@ -563,14 +563,14 @@ const AdminPanel = ({ t, courses, showNotification, fetchCourses, setView, user,
                                     })}
 
                                     {activeTab === 'students' && profiles.map(user => (
-                                        <tr key={user.id} className="hover:bg-gray-50">
+                                        <tr key={user.id} className="group hover:bg-gray-50">
                                             <td className="px-6 py-4 font-bold">{user.full_name}</td>
                                             <td className="px-6 py-4 text-gray-500">{user.email}</td>
                                             <td className="px-6 py-4">{user.city}, {user.canton}</td>
                                             <td className="px-6 py-4"><span className="bg-gray-100 text-gray-600 px-2 py-1 rounded text-xs">Student</span></td>
                                             <td className="px-6 py-4 text-sm text-gray-500 whitespace-nowrap">{fmtDate(user.created_at)}</td>
                                             <td className="px-6 py-4 text-sm text-gray-500 whitespace-nowrap">{fmtDate(user.last_sign_in_at)}</td>
-                                            <td className="px-6 py-4 text-right">
+                                            <td className="px-6 py-4 text-right sticky right-0 z-10 bg-white group-hover:bg-gray-50 shadow-[-6px_0_8px_-6px_rgba(0,0,0,0.15)]">
                                                 <button
                                                     onClick={() => handleImpersonate(user, 'students')}
                                                     className="text-xs px-2 py-1 rounded-md font-medium bg-purple-50 text-purple-700 hover:bg-purple-100 transition flex items-center gap-1 ml-auto"
@@ -582,12 +582,12 @@ const AdminPanel = ({ t, courses, showNotification, fetchCourses, setView, user,
                                         </tr>
                                     ))}
                                     {activeTab === 'courses' && adminCourses.map(course => (
-                                        <tr key={course.id} className="hover:bg-gray-50">
+                                        <tr key={course.id} className="group hover:bg-gray-50">
                                             <td className="px-6 py-4 font-bold">{course.title}</td>
                                             <td className="px-6 py-4 text-gray-500">{course.instructor_name}</td>
                                             <td className="px-6 py-4">CHF {formatPriceCHF(course.price)}</td>
                                             <td className="px-6 py-4 text-sm text-gray-500">{new Date(course.created_at).toLocaleDateString()}</td>
-                                            <td className="px-6 py-4 text-right">
+                                            <td className="px-6 py-4 text-right sticky right-0 z-10 bg-white group-hover:bg-gray-50 shadow-[-6px_0_8px_-6px_rgba(0,0,0,0.15)]">
                                                 <button onClick={() => handleAdminCourseEdit(course)} className="text-blue-500 hover:underline text-sm mr-3">Edit</button>
                                             </td>
                                         </tr>
