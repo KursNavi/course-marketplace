@@ -99,8 +99,8 @@ describe('K2: bekannte Widersprüche zu zwingenden Vorgaben', () => {
 
   it('Termine ohne Ortsangabe: bekannter Kursort entscheidet', () => {
     const course = { canton: 'Luzern', course_events: [{ start_date: '2026-12-05', canton: null, location: null }] };
-    expect(checkCourseMusts(course, bern).result).toBe(MUST_RESULT.FAILED);
-    expect(checkCourseMusts(course, { location: 'Luzern', onlineAllowed: false }).result).toBe(MUST_RESULT.CONFIRMED);
+    expect(checkCourseMusts(course, bern, { today: NOW }).result).toBe(MUST_RESULT.FAILED);
+    expect(checkCourseMusts(course, { location: 'Luzern', onlineAllowed: false }, { today: NOW }).result).toBe(MUST_RESULT.CONFIRMED);
   });
 
   it('Budget: kleinster Freitextbetrag über dem Budget → Verstoss; sonst offen', () => {
