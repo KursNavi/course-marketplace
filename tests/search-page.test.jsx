@@ -15,8 +15,11 @@ import React from 'react';
 vi.mock('../src/hooks/useTaxonomy', () => ({
   useTaxonomy: () => ({ areas: [], types: [], specialties: [], focuses: [], courseCounts: { level1: {}, level2: {}, level3: {}, level4: {} } }),
 }));
+const { mockSupabaseInsert } = vi.hoisted(() => ({
+  mockSupabaseInsert: vi.fn(() => Promise.resolve({ error: null })),
+}));
 vi.mock('../src/lib/supabase', () => ({
-  supabase: { from: () => ({ insert: () => Promise.resolve({ error: null }) }) },
+  supabase: { from: () => ({ insert: mockSupabaseInsert }) },
 }));
 vi.mock('../src/lib/siteConfig', () => ({
   BASE_URL: 'https://kursnavi.ch',
@@ -1185,5 +1188,28 @@ describe('Segment switch from banner', () => {
     expect(setType).toHaveBeenCalledWith('beruflich');
     expect(setArea).toHaveBeenCalledWith('');
     expect(setAutoTypeFn).toHaveBeenCalledWith(false);
+  });
+});
+
+describe('Impression-Zählung ohne Browser-Speicher', () => {
+  // Cookiebot meldete Einträge im Browser-Speicher vor der Zustimmung. Die
+  // Zählung für die Anbieter-Statistik muss weiterlaufen, darf aber keine
+  // imp_*-Einträge mehr in sessionStorage anlegen.
+  it('zählt jeden Kurs einmal und schreibt nichts in sessionStorage', async () => {
+    mockSupabaseInsert.mockClear();
+    const courses = [makeCourse('imp-a'), makeCourse('imp-b')];
+    const props = makeProps({ courses, filteredCourses: courses, filteredCoursesPreCategory: courses });
+
+    const { rerender } = render(<SearchPageView {...props} />);
+    await waitFor(() => expect(mockSupabaseInsert).toHaveBeenCalledTimes(1));
+    expect(mockSupabaseInsert.mock.calls[0][0].map((row) => row.course_id)).toEqual(['imp-a', 'imp-b']);
+    expect(mockSupabaseInsert.mock.calls[0][0][0].view_type).toBe('impression');
+
+    // Dieselben Kurse erneut angezeigt: keine zweite Zählung.
+    rerender(<SearchPageView {...props} filteredCourses={[...courses]} />);
+    expect(mockSupabaseInsert).toHaveBeenCalledTimes(1);
+
+    const storedKeys = Object.keys(window.sessionStorage);
+    expect(storedKeys.filter((key) => key.startsWith('imp_'))).toEqual([]);
   });
 });

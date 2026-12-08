@@ -222,7 +222,9 @@ export function buildCourseStructuredData(course, baseUrl, { now = new Date() } 
       },
     };
 
-    if (nextSchemaEvent.end_date) educationEvent.endDate = nextSchemaEvent.end_date;
+    // Google verlangt für Events ein endDate (Search Console: «Missing field
+    // "endDate"»). Ohne eingetragenes Enddatum gilt der Termin als eintägig.
+    educationEvent.endDate = nextSchemaEvent.end_date || nextSchemaEvent.start_date;
     if (hasValidPrice) educationEvent.offers.price = priceVal;
 
     const futureSchemaEvents = activeSchemaEvents.filter((ev) => isEventUpcoming(ev.start_date, now));

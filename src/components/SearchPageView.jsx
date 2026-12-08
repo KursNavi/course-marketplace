@@ -30,6 +30,12 @@ const CourseMap = React.lazy(() => import('./CourseMap'));
 import { DEFAULT_COURSE_IMAGE } from '../lib/imageUtils';
 const fallbackImage = DEFAULT_COURSE_IMAGE;
 
+// Bereits gezählte Kurs-Impressionen dieser Seitensitzung. Bewusst nur im
+// Arbeitsspeicher statt in sessionStorage: Einträge im Browser-Speicher vor
+// der Cookie-Zustimmung meldet Cookiebot als nicht zustimmungskonform.
+// Ein Neuladen der Seite setzt die Zählung zurück.
+const trackedImpressionIds = new Set();
+
 // Map URL slugs to database slugs (URL uses legacy slugs, DB uses new consolidated slugs)
 const URL_TO_DB_TYPE = {
     'beruflich': 'professionell',
@@ -316,14 +322,14 @@ const SearchPageView = ({
         previousFilterStateRef.current = filterStateSignature;
     }, [filterStateSignature, loading]);
 
-    // Track impressions for rendered course cards (session-deduplicated, batch insert)
+    // Track impressions for rendered course cards (page-session-deduplicated, batch insert)
     useEffect(() => {
         if (loading || !filteredCourses.length) return;
 
-        const untracked = filteredCourses.filter(c => !sessionStorage.getItem(`imp_${c.id}`));
+        const untracked = filteredCourses.filter(c => !trackedImpressionIds.has(String(c.id)));
         if (untracked.length === 0) return;
 
-        untracked.forEach(c => sessionStorage.setItem(`imp_${c.id}`, '1'));
+        untracked.forEach(c => trackedImpressionIds.add(String(c.id)));
 
         const cvSource = sessionStorage.getItem('cv_source') || 'search';
         const rows = untracked.map(c => ({

@@ -902,7 +902,8 @@ describe('Fail-safe: systemische Fehler brechen den Build ab', () => {
     expect(pageExists(COURSE_PATH)).toBe(true);
     const event = readJsonLd(COURSE_PATH).find((s) => s['@type'] === 'EducationEvent');
     expect(event.startDate).toBe(FUTURE_DATE);
-    expect(event.endDate).toBeUndefined();
+    // Ohne lesbares end_date fällt endDate auf das Startdatum zurück.
+    expect(event.endDate).toBe(FUTURE_DATE);
     expect(console.warn).toHaveBeenCalledWith(
       expect.stringContaining('Optionale Spalten für Kurstermine nicht verfügbar')
     );

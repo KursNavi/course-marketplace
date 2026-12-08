@@ -589,7 +589,7 @@ describe('DetailView', () => {
     expect(courseSchema.name).toBe('Yoga Kurs');
   });
 
-  it('JSON-LD: EducationEvent mit startDate wenn zukünftiger Termin vorhanden', () => {
+  it('JSON-LD: EducationEvent mit startDate und endDate=startDate, wenn der Termin kein Enddatum hat', () => {
     const futureDate = new Date();
     futureDate.setDate(futureDate.getDate() + 14);
     const futureDateStr = futureDate.toISOString().split('T')[0];
@@ -620,7 +620,9 @@ describe('DetailView', () => {
     const eventSchema = schemas.find(s => s['@type'] === 'EducationEvent');
     expect(eventSchema).toBeDefined();
     expect(eventSchema.startDate).toBe(futureDateStr);
-    expect(eventSchema.endDate).toBeUndefined();
+    // Ohne Enddatum gilt der Termin für Google als eintägig (Search Console
+    // verlangt endDate).
+    expect(eventSchema.endDate).toBe(futureDateStr);
   });
 
   it('JSON-LD: kein EducationEvent ohne Termin (flexibler Kurs)', () => {
