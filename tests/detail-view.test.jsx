@@ -2,10 +2,14 @@ import { afterEach, describe, it, expect, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import React from 'react';
 
+const { mockInsert } = vi.hoisted(() => ({
+  mockInsert: vi.fn(() => Promise.resolve({ error: null }))
+}));
+
 vi.mock('../src/lib/supabase', () => ({
   supabase: {
     from: () => ({
-      insert: () => Promise.resolve({ error: null })
+      insert: mockInsert
     }),
     rpc: () => Promise.resolve({ data: [], error: null })
   }
@@ -853,5 +857,51 @@ describe('DetailView', () => {
     expect(screen.getByText('Termine')).toBeInTheDocument();
     // Must NOT show the "no events" fallback
     expect(screen.queryByText('Keine aktuellen Termine')).not.toBeInTheDocument();
+  });
+});
+
+describe('DetailView: Aufruf-Zählung ohne Browser-Speicher', () => {
+  // Cookiebot meldete pro Kurs einen det_*-Eintrag im Browser-Speicher vor
+  // der Zustimmung. Die Zählung für die Anbieter-Statistik muss weiterlaufen,
+  // darf aber nichts mehr in sessionStorage anlegen.
+  it('zählt einen Kurs einmal und schreibt keine det_*-Einträge', async () => {
+    mockInsert.mockClear();
+    window.sessionStorage.clear();
+    const course = {
+      id: 'det-zaehlung-1',
+      title: 'Zählkurs',
+      description: 'Kurs für die Zählung.',
+      objectives: [],
+      instructor_name: 'Test Anbieter',
+      booking_type: 'lead',
+      price: 20,
+      canton: 'Zürich',
+      address: 'Zürich',
+      category_type: 'privat',
+      all_categories: [],
+    };
+    const props = {
+      course,
+      courses: [],
+      setView: vi.fn(),
+      t: { lbl_description: 'Beschreibung', lbl_learn_goals: 'Lernziele', btn_book: 'Jetzt buchen' },
+      setSelectedTeacher: vi.fn(),
+      user: null,
+      savedCourseIds: [],
+      onToggleSaveCourse: vi.fn(),
+      showNotification: vi.fn(),
+    };
+
+    const { unmount } = render(<DetailView {...props} />);
+    await waitFor(() => expect(mockInsert).toHaveBeenCalledTimes(1));
+    expect(mockInsert.mock.calls[0][0]).toMatchObject({ course_id: 'det-zaehlung-1', view_type: 'detail' });
+
+    // Derselbe Kurs erneut geöffnet: keine zweite Zählung.
+    unmount();
+    render(<DetailView {...props} />);
+    expect(mockInsert).toHaveBeenCalledTimes(1);
+
+    const storedKeys = Object.keys(window.sessionStorage);
+    expect(storedKeys.filter((key) => key.startsWith('det_'))).toEqual([]);
   });
 });

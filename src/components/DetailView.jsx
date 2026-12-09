@@ -25,7 +25,10 @@ import { getRelatedCourses } from '../lib/courseRecommendations';
 import { buildLeadConfirmationPath } from '../lib/leadConfirmation';
 import CourseLocationMap from './CourseLocationMap';
 import { isRelevantEvent } from '../lib/eventDates';
-import { writeStored, readSession, writeSession, removeSession } from '../lib/safeStorage';
+import { writeStored, readSession, removeSession } from '../lib/safeStorage';
+
+// Kurse, deren Detailansicht in diesem Seitenaufruf schon gezählt wurde.
+const trackedDetailViewIds = new Set();
 
 const DetailView = ({ course, courses, setView, t, setSelectedTeacher, user, setUser, savedCourseIds, onToggleSaveCourse, showNotification, refreshBookings }) => {
     const [showLeadModal, setShowLeadModal] = useState(false);
@@ -105,12 +108,14 @@ const DetailView = ({ course, courses, setView, t, setSelectedTeacher, user, set
         window.scrollTo(0, 0);
     }, [course?.id]);
 
-    // Track detail view (session-deduplicated)
+    // Track detail view (einmal pro Kurs und Seitenaufruf). Bewusst ohne
+    // sessionStorage: Cookiebot meldete sonst pro Kurs einen det_*-Eintrag
+    // vor der Zustimmung (gleiches Muster wie trackedImpressionIds in der Suche).
     useEffect(() => {
         if (!course?.id) return;
-        const key = `det_${course.id}`;
-        if (readSession(key)) return;
-        writeSession(key, '1');
+        const courseKey = String(course.id);
+        if (trackedDetailViewIds.has(courseKey)) return;
+        trackedDetailViewIds.add(courseKey);
         trackCourseView(course);
 
         supabase.from('course_views').insert({
