@@ -78,18 +78,17 @@ async function openCaptureServiceModal(page, packageTier) {
   return modal;
 }
 
-async function expectCaptureRequest(getInterceptedRequests, expected) {
+// Preis und Kontingent berechnet der Server verbindlich (api/create-capture-service-checkout.js);
+// der Browser sendet nur die Einträge. Den angezeigten Preis prüft die Button-Beschriftung.
+async function expectCaptureRequest(getInterceptedRequests) {
   await expect(async () => {
     const requests = getInterceptedRequests();
     const captureReq = requests.find(r => r.path === '/api/create-capture-service-checkout');
     expect(captureReq).toBeTruthy();
     expect(captureReq.method).toBe('POST');
-    expect(captureReq.body).toHaveProperty('courses');
+    expect(Object.keys(captureReq.body)).toEqual(['courses']);
     expect(captureReq.body.courses).toHaveLength(1);
     expect(captureReq.body.courses[0].url).toBe(TEST_COURSE_URL);
-    expect(captureReq.body.totalAmount).toBe(expected.totalAmount);
-    expect(captureReq.body.freeCount).toBe(expected.freeCount);
-    expect(captureReq.body.paidCount).toBe(expected.paidCount);
     expect(captureReq.headers['authorization']).toMatch(/^Bearer /);
   }).toPass({ timeout: 5_000 });
 }
@@ -115,11 +114,7 @@ test.describe('Capture Service / Listungsservice (hybrid app-e2e)', () => {
     await expect(submitButton).toHaveText(/zur zahlung/i);
     await submitButton.click();
 
-    await expectCaptureRequest(getInterceptedRequests, {
-      totalAmount: 30,
-      freeCount: 0,
-      paidCount: 1,
-    });
+    await expectCaptureRequest(getInterceptedRequests);
     await expect.poll(() => redirectUrl).toBe(MOCK_STRIPE_URL);
   });
 
@@ -142,11 +137,7 @@ test.describe('Capture Service / Listungsservice (hybrid app-e2e)', () => {
     await expect(submitButton).toHaveText(/kostenlos buchen/i);
     await submitButton.click();
 
-    await expectCaptureRequest(getInterceptedRequests, {
-      totalAmount: 0,
-      freeCount: 1,
-      paidCount: 0,
-    });
+    await expectCaptureRequest(getInterceptedRequests);
     await expect(modal).toBeHidden({ timeout: 5_000 });
     await expect(page.getByText('Erfassungsservice erfolgreich gebucht!')).toBeVisible({ timeout: 5_000 });
     expect(redirectUrl).toBeNull();

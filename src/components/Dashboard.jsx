@@ -1,4 +1,4 @@
-﻿import React, { useState, useEffect } from 'react';
+﻿import React, { useState, useEffect, useCallback } from 'react';
 import { formatPriceCHF } from '../lib/formatPrice';
 import {
     Loader, Settings, Save, Lock, CheckCircle, XCircle, Clock,
@@ -21,6 +21,7 @@ import ProviderProfileEditor from './ProviderProfileEditor';
 import AnalyticsDashboard from './AnalyticsDashboard';
 import PlanCardGrid from './PlanCardGrid';
 import { getEventCutoffDate } from '../lib/eventDates';
+import { calculateCaptureServicePricing, NEW_COURSE_PRICE, UPDATE_PRICE } from '../lib/captureServicePricing';
 
 // --- HELPER COMPONENT: User Profile Settings ---
 const UserProfileSection = ({ user, setUser, showNotification, setLang, t, isImpersonating }) => {
@@ -1147,53 +1148,19 @@ const SubscriptionSection = ({ user, currentTier, packageExpiresAt, pendingPacka
 
 // --- MAIN DASHBOARD COMPONENT ---
 // --- CAPTURE SERVICE BOOKING MODAL ---
-const CaptureServiceModal = ({ isOpen, onClose, user, includedServices, usedServices, showNotification }) => {
+const CaptureServiceModal = ({ isOpen, onClose, user, includedServices, usedServices, showNotification, onBooked }) => {
     const [courses, setCourses] = useState([{ url: '', notes: '', type: 'new' }]);
     const [isLoading, setIsLoading] = useState(false);
 
-    // Preisberechnung: CHF 30 pro neuem Kurs, CHF 15 pro einfacher Aktualisierung
-    // 2 einfache Aktualisierungen = 1 Kursservice-Einheit (Kontingent-Zählung)
+    // Preisberechnung aus src/lib/captureServicePricing.js – dieselbe Funktion
+    // rechnet verbindlich auf dem Server.
     const calculatePrice = () => {
-        const availableServices = Math.max(0, includedServices - usedServices);
-        const newCount = courses.filter(c => c.type !== 'update').length;
-        const updateCount = courses.filter(c => c.type === 'update').length;
-
-        // Kontingent-Zählung: 2 Aktualisierungen = 1 Einheit
-        const serviceUnits = newCount + Math.ceil(updateCount / 2);
-        const freeServiceUnits = Math.min(availableServices, serviceUnits);
-
-        // Kostenlose Einheiten: erst neue Kurse (teurer), dann Aktualisierungen
-        const freeNew = Math.min(freeServiceUnits, newCount);
-        const freeUpdates = Math.min(updateCount, (freeServiceUnits - freeNew) * 2);
-
-        const paidNew = newCount - freeNew;
-        const paidUpdates = updateCount - freeUpdates;
-        const total = paidNew * 30 + paidUpdates * 15;
-        const freeCount = freeNew + freeUpdates;
-        const paidCount = paidNew + paidUpdates;
-
-        // Pro-Eintrag-Flag: neue Kurse zuerst als kostenlos markieren, dann Aktualisierungen
-        let freeNewLeft = freeNew;
-        let freeUpdatesLeft = freeUpdates;
-        const freeFlags = courses.map(c => {
-            if (c.type !== 'update' && freeNewLeft > 0) { freeNewLeft--; return true; }
-            if (c.type === 'update' && freeUpdatesLeft > 0) { freeUpdatesLeft--; return true; }
-            return false;
-        });
-
-        const paidBreakdown = courses
-            .filter((_, i) => !freeFlags[i])
-            .map(c => c.type === 'update' ? 15 : 30);
-
+        const result = calculateCaptureServicePricing(courses, includedServices - usedServices);
+        const priceOf = (c) => (c.type === 'update' ? UPDATE_PRICE : NEW_COURSE_PRICE);
         return {
-            total,
-            freeCount,
-            paidCount,
-            freeFlags,
-            serviceUnits,
-            freeServiceUnits,
-            breakdown: courses.map(c => c.type === 'update' ? 15 : 30),
-            paidBreakdown,
+            ...result,
+            breakdown: courses.map(priceOf),
+            paidBreakdown: courses.filter((_, i) => !result.freeFlags[i]).map(priceOf),
         };
     };
 
@@ -1240,30 +1207,27 @@ const CaptureServiceModal = ({ isOpen, onClose, user, includedServices, usedServ
                     'Content-Type': 'application/json',
                     'Authorization': `Bearer ${session.access_token}`
                 },
-                body: JSON.stringify({
-                    userId: user?.id,
-                    userEmail: user?.email,
-                    courses: courses,
-                    totalAmount: pricing.total,
-                    freeCount: pricing.freeCount,
-                    paidCount: pricing.paidCount
-                })
+                // Preis und Kontingent berechnet der Server verbindlich selbst.
+                body: JSON.stringify({ courses })
             });
 
-            const data = await response.json();
+            const data = await response.json().catch(() => ({}));
 
-            if (data.url) {
+            if (response.ok && data.url) {
                 window.location.href = data.url;
-            } else if (data.success && pricing.total === 0) {
-                // Komplett kostenlos - direkt bestätigen
-                showNotification('Erfassungsservice erfolgreich gebucht!', 'success');
+            } else if (response.ok && data.success) {
+                // Vollständig durch das Kontingent gedeckt und gespeichert.
+                showNotification('Erfassungsservice erfolgreich gebucht! Du erhältst eine Bestätigung per E-Mail.', 'success');
+                onBooked?.(Number(data.usedServices));
+                setCourses([{ url: '', notes: '', type: 'new' }]);
                 onClose();
             } else {
-                throw new Error(data.error || 'Checkout konnte nicht erstellt werden');
+                if (response.status === 409) onBooked?.(undefined); // Kontingent neu laden
+                throw new Error(data.error || 'Die Bestellung konnte nicht abgeschlossen werden. Bitte versuche es erneut.');
             }
         } catch (error) {
             console.error('Checkout error:', error);
-            showNotification('Fehler beim Erstellen des Checkouts: ' + error.message, 'error');
+            showNotification(error.message, 'error');
         } finally {
             setIsLoading(false);
         }
@@ -2269,6 +2233,27 @@ const Dashboard = ({ user, setUser, t, setView, courses, teacherEarnings, myBook
         return () => { cancelled = true; };
     }, [uid, user?.role]);
 
+    // 1b. Verbrauchte Kursservice-Einheiten (eigene Abfrage, damit ein Fehler
+    // hier die Paketanzeige nicht beeinträchtigt; verbindlich rechnet der Server).
+    const loadUsedCaptureServices = useCallback(async () => {
+        if (!uid) return;
+        const { data, error } = await supabase
+            .from('profiles')
+            .select('used_capture_services')
+            .eq('id', uid)
+            .maybeSingle();
+        if (error) {
+            console.warn('Kursservice-Verbrauch nicht lesbar:', error.message);
+            return;
+        }
+        setUsedCaptureServices(Math.max(0, Number(data?.used_capture_services) || 0));
+    }, [uid]);
+
+    useEffect(() => {
+        if (user?.role !== 'teacher') return;
+        loadUsedCaptureServices();
+    }, [loadUsedCaptureServices, user?.role]);
+
     // 2. Fetch Prio-Kurse Status aus der DB und setze Default-Auswahl
     useEffect(() => {
         if (user?.role !== 'teacher') return;
@@ -3204,6 +3189,10 @@ const Dashboard = ({ user, setUser, t, setView, courses, teacherEarnings, myBook
                 includedServices={currentPlan?.includedCaptureServices || 0}
                 usedServices={usedCaptureServices}
                 showNotification={showNotification}
+                onBooked={(usedAfter) => {
+                    if (Number.isFinite(usedAfter)) setUsedCaptureServices(usedAfter);
+                    else loadUsedCaptureServices();
+                }}
             />
 
             {/* PACKAGE UPGRADE / SCHEDULED DOWNGRADE SUCCESS MODAL */}
