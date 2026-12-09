@@ -26,6 +26,7 @@
     "test:watch": "vitest",
     "retest:security": "node scripts/security-retest.mjs",
     "test:ai-db": "node scripts/ai-search-db-tests.mjs",
+    "test:db-schutz": "node scripts/db-schreibschutz-tests.mjs",
     "backfill:ai-test": "node scripts/ai-search-backfill-test.mjs",
     "embed:ai-test": "node scripts/ai-search-embed-test.mjs",
     "ops:ai-test": "node scripts/ai-search-ops.mjs",
