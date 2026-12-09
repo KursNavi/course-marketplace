@@ -7,6 +7,7 @@ import { getEmailConfig, resolveUserEmail, sendEmailOrThrow } from './_lib/email
 import { getRequiredSanitizedEnv } from './_lib/env.js';
 import { restoreRefundedFlexBooking } from './_lib/rebook-flex.js';
 import { COLORS, generateEmailHtml } from './_lib/email-template.js';
+import { sendCaptureServiceEmails } from './_lib/capture-service.js';
 
 export const config = {
   api: {
@@ -836,108 +837,63 @@ export default async function handler(req, res) {
     if (metadata.type === 'capture_service') {
         const userId = metadata.userId;
         const requestId = metadata.requestId;
-        const courseCount = parseInt(metadata.courseCount || '0', 10);
-        const customerEmail = session.customer_details?.email;
+        const customerEmail = session.customer_details?.email || null;
+        const amountChf = (session.amount_total || 0) / 100;
 
-        // Idempotency guard #1: already linked via stripe_session_id
-        const { data: existingCaptureSession } = await supabase
-            .from('capture_service_requests')
-            .select('id')
-            .eq('stripe_session_id', session.id)
-            .limit(1)
-            .maybeSingle();
-        if (existingCaptureSession) {
-            return res.status(200).json({ received: true, note: 'Capture service already processed (session)' });
-        }
-
-        // 1. Update Request Status
-        if (requestId && requestId !== 'new') {
-            const { data: requestRow } = await supabase
+        // Auftrag genau einmal auf "bezahlt" setzen: Die Bedingung status=pending
+        // macht doppelte Zustellungen desselben Events wirkungslos.
+        let request = null;
+        if (requestId) {
+            const { data: updatedRows, error: updateError } = await supabase
                 .from('capture_service_requests')
-                .select('id, status, stripe_session_id')
+                .update({ status: 'paid', paid_at: new Date().toISOString(), stripe_session_id: session.id })
                 .eq('id', requestId)
-                .maybeSingle();
-
-            // Idempotency guard #2: same request already processed
-            if (requestRow?.stripe_session_id === session.id) {
-                return res.status(200).json({ received: true, note: 'Capture service already processed (request)' });
-            }
-            // Defensive: request already paid with another session, do not increment twice
-            if (requestRow?.status === 'paid' && requestRow?.stripe_session_id && requestRow.stripe_session_id !== session.id) {
-                return res.status(200).json({ received: true, note: 'Capture request already paid' });
-            }
-
-            const { error: updateError } = await supabase
-                .from('capture_service_requests')
-                .update({
-                    status: 'paid',
-                    paid_at: new Date().toISOString(),
-                    stripe_session_id: session.id
-                })
-                .eq('id', requestId);
-
+                .eq('status', 'pending')
+                .select('id, user_id, user_email, courses, total_courses, free_courses, paid_courses, free_units');
             if (updateError) {
                 console.error('Failed to update capture_service_requests:', updateError);
+                // 500 → Stripe stellt das Event erneut zu.
+                return res.status(500).json({ error: 'Capture service request update failed' });
+            }
+            request = Array.isArray(updatedRows) ? updatedRows[0] : null;
+            if (!request) {
+                const { data: existing } = await supabase
+                    .from('capture_service_requests')
+                    .select('id, status')
+                    .eq('id', requestId)
+                    .maybeSingle();
+                if (existing?.status === 'paid') {
+                    return res.status(200).json({ received: true, note: 'Capture service already processed' });
+                }
+                console.error('Capture service request not found or not pending:', requestId, existing?.status);
             }
         }
 
-        // 2. Update used_capture_services in profiles
-        const { data: profile } = await supabase
-            .from('profiles')
-            .select('used_capture_services')
-            .eq('id', userId)
-            .maybeSingle();
-
-        const currentUsed = profile?.used_capture_services || 0;
-
-        const { error: profileError } = await supabase
-            .from('profiles')
-            .update({
-                used_capture_services: currentUsed + courseCount
-            })
-            .eq('id', userId);
-
-        if (profileError) {
-            console.error('Failed to update used_capture_services:', profileError);
-        }
-
-        // 3. Send Confirmation Email to User
-        try {
-            await sendEmailOrThrow(resend, 'webhook-capture-service-customer', {
-                from: emailConfig.from,
-                to: customerEmail,
-                subject: 'Kurserfassungs-Service bestätigt',
-                html: generateEmailHtml(
-                    'Deine Bestellung ist eingegangen! 🎉',
-                    `<p>Vielen Dank für deine Bestellung des Kurserfassungs-Services.</p>
-                     <p>Wir erfassen <strong>${courseCount} Kurs(e)</strong> für dich mit professioneller SEO-Optimierung, Bild-Bearbeitung und Qualitäts-Check.</p>
-                     <p>Unser Team wird sich innerhalb von 2-3 Werktagen bei dir melden.</p>`,
-                    'Zum Dashboard'
-                )
+        // Inklusive Einheiten dieses Auftrags dem Kontingent anrechnen (atomar).
+        if (request && request.free_units > 0) {
+            const { error: usageError } = await supabase.rpc('adjust_capture_service_usage', {
+                p_user_id: request.user_id || userId,
+                p_delta: request.free_units,
             });
-        } catch (emailError) {
-            console.error('Capture service email failed:', emailError);
+            if (usageError) console.error('Failed to update used_capture_services:', usageError);
         }
 
-        // 4. Notify Admin
-        try {
-            await sendEmailOrThrow(resend, 'webhook-capture-service-admin', {
-                from: emailConfig.from,
-                to: emailConfig.adminEmail,
-                subject: `🎯 Neuer Erfassungsservice: ${courseCount} Kurse`,
-                html: generateEmailHtml(
-                    'Neuer Kurserfassungs-Service Auftrag',
-                    `<p><strong>Kunde:</strong> ${customerEmail}</p>
-                     <p><strong>Anzahl Kurse:</strong> ${courseCount}</p>
-                     <p><strong>Request ID:</strong> ${requestId || 'N/A'}</p>
-                     <p><strong>Betrag:</strong> CHF ${(session.amount_total / 100).toFixed(2)}</p>`,
-                    'Admin Panel öffnen',
-                    'https://kursnavi.ch/admin'
-                )
-            });
-        } catch (adminEmailError) {
-            console.error('Admin notification failed:', adminEmailError);
-        }
+        await sendCaptureServiceEmails({
+            resend,
+            emailConfig,
+            customerEmail,
+            // Ohne gespeicherten Auftrag (z. B. Altbestellung) wenigstens die Eckdaten melden.
+            request: request || {
+                id: requestId || null,
+                user_email: customerEmail,
+                total_courses: parseInt(metadata.courseCount || '0', 10),
+                free_courses: parseInt(metadata.freeCount || '0', 10),
+                paid_courses: parseInt(metadata.paidCount || '0', 10),
+                courses: [],
+            },
+            amountChf,
+            labelPrefix: 'webhook-capture-service',
+        });
     }
   }
 

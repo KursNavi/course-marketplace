@@ -60,7 +60,7 @@ async function main() {
 
     const readProfile = async () => {
       const { data, error } = await service.from('profiles')
-        .select('role, package_tier, package_expires_at, credit_balance_cents, is_professional, verification_status, bio_text')
+        .select('role, package_tier, package_expires_at, credit_balance_cents, is_professional, verification_status, bio_text, used_capture_services')
         .eq('id', uid).single();
       if (error) throw new Error(`Profil nicht lesbar: ${error.message}`);
       return data;
@@ -88,13 +88,13 @@ async function main() {
     const { error: updError } = await user.from('profiles').update({
       role: 'admin', package_tier: 'enterprise', package_expires_at: '2099-01-01T00:00:00Z',
       credit_balance_cents: 99999, is_professional: true, verification_status: 'verified',
-      bio_text: 'Schutztest Bio',
+      used_capture_services: -5, bio_text: 'Schutztest Bio',
     }).eq('id', uid);
     check('Update ohne Fehler', !updError, updError?.message);
     p = await readProfile();
     check('geschützte Felder unverändert', p.role === 'teacher' && p.package_tier === 'basic'
       && p.package_expires_at === null && p.credit_balance_cents === 0 && p.is_professional === false
-      && p.verification_status === 'none', JSON.stringify(p));
+      && p.verification_status === 'none' && p.used_capture_services === 0, JSON.stringify(p));
     check('normales Feld geändert (bio_text)', p.bio_text === 'Schutztest Bio', p.bio_text);
     await user.from('profiles').update({ verification_status: 'pending' }).eq('id', uid);
     p = await readProfile();

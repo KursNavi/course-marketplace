@@ -1,7 +1,24 @@
 import Stripe from 'stripe';
 import { createClient } from '@supabase/supabase-js';
+import { Resend } from 'resend';
 import { getRequiredSanitizedEnv } from './_lib/env.js';
 import { getBaseUrl } from './_lib/base-url.js';
+import { getEmailConfig } from './_lib/email-config.js';
+import { normalizeCaptureCourses, sendCaptureServiceEmails } from './_lib/capture-service.js';
+import {
+    calculateCaptureServicePricing,
+    includedCaptureServicesForTier,
+} from '../src/lib/captureServicePricing.js';
+
+const GENERIC_ERROR = 'Es ist ein Fehler aufgetreten. Bitte versuche es später erneut.';
+
+/** Wie Dashboard und Schreibschutz: abgelaufene Pakete (ausser Enterprise) zählen als Basic. */
+function effectiveTier(profile, now = new Date()) {
+    const tier = String(profile?.package_tier || 'basic').toLowerCase().trim();
+    const expires = profile?.package_expires_at ? new Date(profile.package_expires_at) : null;
+    if (tier !== 'enterprise' && expires && expires < now) return 'basic';
+    return tier;
+}
 
 export default async function handler(req, res) {
     if (req.method !== 'POST') {
@@ -14,9 +31,6 @@ export default async function handler(req, res) {
         if (!supabaseUrl || !supabaseServiceKey) {
             return res.status(500).json({ error: 'Missing SUPABASE_URL or SUPABASE_SERVICE_ROLE_KEY' });
         }
-
-        const stripe = new Stripe(getRequiredSanitizedEnv('STRIPE_SECRET_KEY'));
-        const { courses } = req.body;
         const supabase = createClient(supabaseUrl, supabaseServiceKey);
 
         const authHeader = req.headers.authorization;
@@ -24,160 +38,151 @@ export default async function handler(req, res) {
             return res.status(401).json({ error: 'Missing or invalid authorization header' });
         }
         const token = authHeader.replace('Bearer ', '');
-        const { data: { user: authUser }, error: authError } = await supabase.auth.getUser(token);
+        const { data: { user: authUser } = {}, error: authError } = await supabase.auth.getUser(token);
         if (authError || !authUser) {
             return res.status(401).json({ error: 'Ungültiges oder abgelaufenes Token' });
         }
         const userId = authUser.id;
         const userEmail = (authUser.email || '').toLowerCase();
 
-        // Validierung
-        if (!userId || !courses || !Array.isArray(courses) || courses.length === 0) {
-            return res.status(400).json({ error: 'Missing required fields' });
+        const normalized = normalizeCaptureCourses(req.body?.courses);
+        if (!normalized.ok) {
+            return res.status(400).json({ error: normalized.error });
         }
+        const { courses } = normalized;
 
-        // Erstelle Beschreibung für Line Item
-        const courseUrls = courses.map((c, i) => `${c.type === 'update' ? 'Aktualisierung' : 'Neuer Kurs'} ${i + 1}: ${c.url}`).join('\n');
-        const _description = `Kursservice für ${courses.length} Kurs/Aktualisierung(en):\n${courseUrls}`;
-
-        const includedByTier = { basic: 0, pro: 5, premium: 15, enterprise: 30 };
         const { data: profile, error: profileError } = await supabase
             .from('profiles')
-            .select('package_tier, stripe_customer_id')
+            .select('package_tier, package_expires_at, stripe_customer_id, used_capture_services')
             .eq('id', userId)
             .single();
         if (profileError || !profile) {
-            console.error('Profile lookup error:', profileError);
-            return res.status(400).json({ error: 'Profil nicht gefunden' });
+            console.error('Capture service profile lookup error:', profileError);
+            return res.status(500).json({ error: GENERIC_ERROR });
         }
 
-        // used_capture_services may not exist yet — default to 0 if column missing
-        let usedCaptureServices = 0;
-        try {
-            const { data: captureData } = await supabase
-                .from('profiles')
-                .select('used_capture_services')
-                .eq('id', userId)
-                .maybeSingle();
-            usedCaptureServices = Number(captureData?.used_capture_services || 0);
-        } catch (_) { /* column may not exist */ }
+        // Verbindliche Berechnung auf dem Server (Werte aus dem Browser werden ignoriert).
+        const includedServices = includedCaptureServicesForTier(effectiveTier(profile));
+        const usedServices = Math.max(0, Number(profile.used_capture_services) || 0);
+        const pricing = calculateCaptureServicePricing(courses, includedServices - usedServices);
 
-        const tier = (profile.package_tier || 'basic').toLowerCase();
-        const includedServices = includedByTier[tier] || 0;
-        const usedServices = usedCaptureServices;
-        const availableServices = Math.max(0, includedServices - usedServices);
+        const baseRequest = {
+            user_id: userId,
+            user_email: userEmail,
+            courses,
+            total_courses: courses.length,
+            free_courses: pricing.freeCount,
+            paid_courses: pricing.paidCount,
+            free_units: pricing.freeServiceUnits,
+            total_amount: pricing.total,
+        };
 
-        // CHF 30 pro neuem Kurs, CHF 15 pro einfacher Aktualisierung
-        // 2 einfache Aktualisierungen = 1 Kursservice-Einheit (Kontingent-Zählung)
-        const newCount = courses.filter(c => c.type !== 'update').length;
-        const updateCount = courses.filter(c => c.type === 'update').length;
-        const serviceUnits = newCount + Math.ceil(updateCount / 2);
-        const freeServiceUnits = Math.min(availableServices, serviceUnits);
-
-        // Kostenlose Einheiten: erst neue Kurse (teurer), dann Aktualisierungen
-        const freeNew = Math.min(freeServiceUnits, newCount);
-        const freeUpdates = Math.min(updateCount, (freeServiceUnits - freeNew) * 2);
-        const paidNew = newCount - freeNew;
-        const paidUpdates = updateCount - freeUpdates;
-        const freeCount = freeNew + freeUpdates;
-        const paidCount = paidNew + paidUpdates;
-        const totalAmount = paidNew * 30 + paidUpdates * 15;
-
-        // Speichere Anfrage in Supabase
-        let requestId = null;
-        let customerId = null;
-        // Get or create Stripe customer
-        if (profile.stripe_customer_id) {
-            customerId = profile.stripe_customer_id;
-        } else {
-            const customer = await stripe.customers.create({
-                email: userEmail,
-                metadata: { userId },
+        // --- Vollständig durch das Kontingent gedeckt -------------------------
+        if (pricing.total === 0) {
+            const { data: reservation, error: reserveError } = await supabase.rpc('reserve_capture_service_units', {
+                p_user_id: userId,
+                p_units: pricing.serviceUnits,
+                p_included: includedServices,
             });
-            customerId = customer.id;
-            await supabase
-                .from('profiles')
-                .update({ stripe_customer_id: customerId })
-                .eq('id', userId);
-        }
+            const reserved = Array.isArray(reservation) ? reservation[0] : reservation;
+            if (reserveError) {
+                console.error('Capture service reserve error:', reserveError);
+                return res.status(500).json({ error: GENERIC_ERROR });
+            }
+            if (!reserved?.reserved) {
+                return res.status(409).json({
+                    error: 'Dein inklusives Kursservice-Kontingent hat sich inzwischen geändert. Bitte lade die Seite neu und prüfe die Bestellung.',
+                });
+            }
 
-        const { data: insertData, error: insertError } = await supabase
-            .from('capture_service_requests')
-            .insert({
-                user_id: userId,
-                user_email: userEmail,
-                courses: courses,
-                total_courses: courses.length,
-                free_courses: freeCount,
-                paid_courses: paidCount,
-                total_amount: totalAmount,
-                status: totalAmount === 0 ? 'paid' : 'pending',
-                created_at: new Date().toISOString()
-            })
-            .select('id')
-            .single();
+            const { data: request, error: insertError } = await supabase
+                .from('capture_service_requests')
+                .insert({ ...baseRequest, status: 'paid', paid_at: new Date().toISOString() })
+                .select('id, user_email, courses, total_courses, free_courses, paid_courses')
+                .single();
+            if (insertError || !request) {
+                console.error('Capture service request insert error:', insertError);
+                // Reservierung zurückgeben, damit kein Kontingent verloren geht.
+                const { error: rollbackError } = await supabase.rpc('adjust_capture_service_usage', {
+                    p_user_id: userId,
+                    p_delta: -pricing.serviceUnits,
+                });
+                if (rollbackError) console.error('Capture service usage rollback failed:', rollbackError);
+                return res.status(500).json({ error: 'Deine Bestellung konnte nicht gespeichert werden. Bitte versuche es erneut.' });
+            }
 
-        if (!insertError && insertData) {
-            requestId = insertData.id;
-        }
-
-        // Wenn komplett kostenlos: used_capture_services updaten
-        if (totalAmount === 0) {
-            await supabase
-                .from('profiles')
-                .update({
-                    used_capture_services: usedServices + serviceUnits
-                })
-                .eq('id', userId);
+            await sendCaptureServiceEmails({
+                resend: new Resend(process.env.RESEND_API_KEY),
+                emailConfig: getEmailConfig(),
+                customerEmail: userEmail,
+                request,
+                amountChf: 0,
+                labelPrefix: 'capture-service-free',
+            });
 
             return res.status(200).json({
                 success: true,
                 message: 'Kostenlos gebucht - inkludierte Services verwendet',
-                requestId
+                requestId: request.id,
+                usedServices: reserved.used_after,
             });
         }
 
-        // Wenn Zahlung erforderlich: Stripe Checkout Session erstellen
-        if (totalAmount > 0) {
-            const baseUrl = getBaseUrl(req);
-            const session = await stripe.checkout.sessions.create({
-                customer: customerId,
-                line_items: [
-                    {
-                        price_data: {
-                            currency: 'chf',
-                            product_data: {
-                                name: `Kursservice (${courses.length} Einträge)`,
-                                description: freeCount > 0
-                                    ? `${paidCount} kostenpflichtige Einträge (${freeCount} inklusive Kursservice-Einträge bereits angerechnet)`
-                                    : `${courses.length} Einträge (neue Kurse / Aktualisierungen)`,
-                            },
-                            unit_amount: Math.round(totalAmount * 100), // Cents
+        // --- Zahlung erforderlich ---------------------------------------------
+        const stripe = new Stripe(getRequiredSanitizedEnv('STRIPE_SECRET_KEY'));
+        let customerId = profile.stripe_customer_id;
+        if (!customerId) {
+            const customer = await stripe.customers.create({ email: userEmail, metadata: { userId } });
+            customerId = customer.id;
+            await supabase.from('profiles').update({ stripe_customer_id: customerId }).eq('id', userId);
+        }
+
+        // Auftrag zuerst speichern: ohne gespeicherten Auftrag keine Zahlung.
+        const { data: request, error: insertError } = await supabase
+            .from('capture_service_requests')
+            .insert({ ...baseRequest, status: 'pending' })
+            .select('id')
+            .single();
+        if (insertError || !request) {
+            console.error('Capture service request insert error:', insertError);
+            return res.status(500).json({ error: 'Deine Bestellung konnte nicht gespeichert werden. Bitte versuche es erneut.' });
+        }
+
+        const baseUrl = getBaseUrl(req);
+        const session = await stripe.checkout.sessions.create({
+            customer: customerId,
+            line_items: [
+                {
+                    price_data: {
+                        currency: 'chf',
+                        product_data: {
+                            name: `Kursservice (${courses.length} Einträge)`,
+                            description: pricing.freeCount > 0
+                                ? `${pricing.paidCount} kostenpflichtige Einträge (${pricing.freeCount} inklusive Kursservice-Einträge bereits angerechnet)`
+                                : `${courses.length} Einträge (neue Kurse / Aktualisierungen)`,
                         },
-                        quantity: 1,
+                        unit_amount: Math.round(pricing.total * 100),
                     },
-                ],
-                mode: 'payment',
-                success_url: `${baseUrl}/dashboard?capture_service=success&request_id=${requestId || 'new'}`,
-                cancel_url: `${baseUrl}/dashboard?capture_service=cancelled`,
-                metadata: {
-                    userId,
-                    requestId: requestId || '',
-                    courseCount: courses.length.toString(),
-                    freeCount: freeCount.toString(),
-                    paidCount: paidCount.toString(),
-                    type: 'capture_service'
+                    quantity: 1,
                 },
-            });
+            ],
+            mode: 'payment',
+            success_url: `${baseUrl}/dashboard?capture_service=success&request_id=${request.id}`,
+            cancel_url: `${baseUrl}/dashboard?capture_service=cancelled`,
+            metadata: {
+                userId,
+                requestId: request.id,
+                courseCount: courses.length.toString(),
+                freeCount: pricing.freeCount.toString(),
+                paidCount: pricing.paidCount.toString(),
+                freeUnits: pricing.freeServiceUnits.toString(),
+                type: 'capture_service',
+            },
+        });
 
-            return res.status(200).json({ id: session.id, url: session.url });
-        }
-
-        // Fallback
-        return res.status(200).json({ success: true, message: 'Anfrage verarbeitet' });
-
+        return res.status(200).json({ id: session.id, url: session.url });
     } catch (error) {
         console.error('Capture Service Checkout Error:', error);
-        return res.status(500).json({ error: 'Es ist ein Fehler aufgetreten. Bitte versuche es später erneut.' });
+        return res.status(500).json({ error: GENERIC_ERROR });
     }
 }

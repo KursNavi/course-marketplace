@@ -178,3 +178,46 @@ describe('Preis-Zuweisung mit inkludierten Services', () => {
     expect(result.total).toBe(30); // 2 × CHF 15
   });
 });
+
+// --- Gemeinsame Berechnung (src/lib/captureServicePricing.js) ---------------
+import {
+  calculateCaptureServicePricing,
+  includedCaptureServicesForTier,
+  NEW_COURSE_PRICE,
+  UPDATE_PRICE,
+} from '../src/lib/captureServicePricing.js';
+
+describe('captureServicePricing: einzige Quelle für Dashboard und Server', () => {
+  it('Preise entsprechen SERVICE_PRICING', () => {
+    expect(NEW_COURSE_PRICE).toBe(SERVICE_PRICING.new_course_price);
+    expect(UPDATE_PRICE).toBe(SERVICE_PRICING.update_price);
+  });
+
+  it('inklusive Einheiten kommen aus PLANS', () => {
+    for (const plan of PLANS) {
+      expect(includedCaptureServicesForTier(plan.id)).toBe(plan.includedCaptureServices);
+    }
+    expect(includedCaptureServicesForTier('PRO ')).toBe(5);
+    expect(includedCaptureServicesForTier('unbekannt')).toBe(0);
+  });
+
+  it('stimmt mit der bisherigen Berechnung überein', () => {
+    const cases = [
+      [[{ type: 'new' }, { type: 'update' }, { type: 'update' }], 5],
+      [[{ type: 'new' }, { type: 'new' }, { type: 'update' }], 1],
+      [[{ type: 'update' }, { type: 'update' }, { type: 'update' }], 1],
+      [[{ type: 'new' }], 0],
+    ];
+    for (const [courses, available] of cases) {
+      const expected = calcPricing(courses, available);
+      const actual = calculateCaptureServicePricing(courses, available);
+      expect(actual).toMatchObject(expected);
+      expect(actual.freeFlags.filter(Boolean)).toHaveLength(expected.freeNew + expected.freeUpdates);
+    }
+  });
+
+  it('negatives oder fehlendes Kontingent zählt als 0', () => {
+    expect(calculateCaptureServicePricing([{ type: 'new' }], -3).total).toBe(30);
+    expect(calculateCaptureServicePricing([{ type: 'new' }], undefined).freeServiceUnits).toBe(0);
+  });
+});
