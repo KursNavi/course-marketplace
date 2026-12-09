@@ -463,6 +463,18 @@ export default async function handler(req, res) {
             continue;
           }
 
+          // Basic enthält keine Hervorhebung (PLANS basic: maxPrioCourses 0).
+          // Das Dashboard räumt bei Limit 0 nicht auf – deshalb hier, genau
+          // beim automatischen Rückfall (Entscheid PO 09.12.2026).
+          const { error: prioError } = await supabase
+            .from('courses')
+            .update({ is_prio: false })
+            .eq('user_id', profile.id)
+            .eq('is_prio', true);
+          if (prioError) {
+            console.error(`Failed to clear prio courses for ${profile.id}:`, prioError);
+          }
+
           expiredPackages++;
 
           // Notify user about expiry

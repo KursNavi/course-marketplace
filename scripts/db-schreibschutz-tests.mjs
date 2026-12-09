@@ -16,6 +16,7 @@
  *      (basic 0, pro 5); Tausch innerhalb des Limits erlaubt.
  *   4. Buchung: selbst angelegt nie bezahlt.
  *   5. Serverrolle darf geschützte Felder weiterhin setzen.
+ *   6. Kursservice-Kontingent: Verlängerung setzt den Verbrauch auf 0.
  * Aufräumen aller eigenen Daten im finally-Block.
  */
 import { createClient } from '@supabase/supabase-js';
@@ -151,6 +152,16 @@ async function main() {
       .update({ credit_balance_cents: 1234, is_professional: true }).eq('id', uid);
     p = await readProfile();
     check('Serverrolle setzt Guthaben und Verifizierung', !serverError && p.credit_balance_cents === 1234 && p.is_professional === true, JSON.stringify(p));
+
+    // --- 6. Kontingent-Reset bei neuer Paketperiode (Migration 20261209180000)
+    console.log('6. Kursservice-Kontingent bei Verlängerung');
+    await service.rpc('adjust_capture_service_usage', { p_user_id: uid, p_delta: 3 });
+    await service.from('profiles').update({ bio_text: 'Schutztest Bio 2' }).eq('id', uid);
+    p = await readProfile();
+    check('normale Änderung behält den Verbrauch', p.used_capture_services === 3, JSON.stringify(p));
+    await service.from('profiles').update({ package_expires_at: '2100-01-01T00:00:00Z' }).eq('id', uid);
+    p = await readProfile();
+    check('Verlängerung setzt den Verbrauch auf 0', p.used_capture_services === 0, JSON.stringify(p));
   } catch (error) {
     failures += 1;
     console.error('FEHLER im Lauf:', error.message || error);
