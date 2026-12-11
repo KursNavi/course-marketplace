@@ -1,7 +1,11 @@
 /**
- * Warnmail an KursNavi, wenn eine Kursanfrage den Anbieter nicht erreicht.
+ * Interne Mails an KursNavi rund um Kursanfragen.
  *
- * Zwei Auslöser:
+ * sendTeamEventLeadNotice: Info bei jeder erfolgreich versandten
+ * Teamevent-/Gruppenanfrage, damit KursNavi nachfassen kann.
+ *
+ * sendLeadDeliveryAlert: Warnung, wenn eine Kursanfrage den Anbieter nicht
+ * erreicht. Zwei Auslöser:
  *  - api/send-lead.js: Resend nimmt die Anbieter-Mail gar nicht erst an.
  *  - api/resend-webhook.js: Resend meldet nachträglich bounced/failed/suppressed
  *    (z. B. weil die Anbieteradresse auf der Sperrliste steht).
@@ -106,6 +110,60 @@ export async function sendLeadDeliveryAlert({
     console.error('lead-admin-alert: Warnmail fehlgeschlagen', {
       leadId,
       reason,
+      message: error?.message || 'unknown error',
+    });
+    return false;
+  }
+}
+
+/**
+ * Kurze Info an KursNavi bei einer erfolgreich versandten Teamevent-Anfrage.
+ * Bewusst ohne Kontaktdaten der anfragenden Person — die stehen in der
+ * BCC-Kopie der Anbieter-Mail im Admin-Postfach. Wirft nie.
+ *
+ * @param {object} params
+ * @param {object} params.resend            Resend-Client
+ * @param {string} params.leadId
+ * @param {object} [params.course]          { id, title, url }
+ * @param {object} [params.provider]        { id, name }
+ * @param {number|null} [params.groupSize]
+ * @returns {Promise<boolean>} true, wenn die Infomail angenommen wurde
+ */
+export async function sendTeamEventLeadNotice({
+  resend,
+  leadId,
+  course = {},
+  provider = {},
+  groupSize = null,
+}) {
+  try {
+    const emailConfig = getEmailConfig();
+    const bodyHtml = `
+      <p><strong>Teamevent-Anfrage zum Nachfassen.</strong> Die Anfrage wurde erfolgreich an den Anbieter versandt.</p>
+      <table style="border-collapse:collapse; margin:16px 0;">
+        ${row('Lead-ID', leadId)}
+        ${row('Anliegen', 'Firmen-Teamevent / Privatgruppe (ab 5 Personen)')}
+        ${row('Kurs', course.title ? `${course.title}${course.id ? ` (ID ${course.id})` : ''}` : course.id)}
+        ${row('Kurs-Link', course.url)}
+        ${row('Anbieter', provider.name)}
+        ${row('Anbieter-ID', provider.id)}
+        ${row('Gruppengrösse', groupSize ? `ca. ${groupSize} Personen` : 'nicht angegeben')}
+      </table>
+      <p style="color:#6B7280; font-size:14px;">Die vollständige Anfrage liegt als BCC-Kopie im Admin-Postfach (Betreff „Neue Kursanfrage: ${escapeHtml(course.title || '')}").</p>
+    `;
+
+    await sendEmailOrThrow(resend, 'lead-team-event-notice', {
+      from: emailConfig.from,
+      to: LEAD_ALERT_RECIPIENT,
+      subject: `Teamevent-Anfrage zum Nachfassen: ${course.title || leadId}`,
+      html: course.url
+        ? generateEmailHtml('Neue Teamevent-Anfrage', bodyHtml, 'Kurs öffnen', course.url)
+        : generateEmailHtml('Neue Teamevent-Anfrage', bodyHtml, 'Zum Dashboard'),
+    });
+    return true;
+  } catch (error) {
+    console.error('lead-admin-alert: Teamevent-Info fehlgeschlagen', {
+      leadId,
       message: error?.message || 'unknown error',
     });
     return false;

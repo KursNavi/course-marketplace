@@ -7,7 +7,7 @@ import { providerMessageIdFromSendResult } from './_lib/lead-email-delivery.js';
 import { getBaseUrl } from './_lib/base-url.js';
 import { buildCanonicalCoursePath } from '../src/lib/courseUrl.js';
 import { COLORS, generateEmailHtml } from './_lib/email-template.js';
-import { sendLeadDeliveryAlert } from './_lib/lead-admin-alert.js';
+import { sendLeadDeliveryAlert, sendTeamEventLeadNotice } from './_lib/lead-admin-alert.js';
 
 /** Aufbewahrungsfrist des Anfragetextes. Der Lead-Datensatz selbst bleibt. */
 const MESSAGE_RETENTION_DAYS = 60;
@@ -482,6 +482,18 @@ export default async function handler(req, res) {
         await supabase.from('leads').update({ requester_confirmation_sent_at: new Date().toISOString() }).eq('id', lead.id);
       } catch (confirmationError) {
         console.error('send-lead: Bestätigung an anfragende Person fehlgeschlagen:', confirmationError?.message || 'unknown error');
+      }
+
+      // Teamevents sind für KursNavi besonders wertvoll: kurze Info zum
+      // Nachfassen. Wirft nie und ändert die Antwort an die Person nicht.
+      if (normalizedIntent === 'team_event') {
+        await sendTeamEventLeadNotice({
+          resend,
+          leadId: lead.id,
+          course: { id: course.id, title: course.title, url: courseUrl },
+          provider: { id: course.user_id, name: providerName },
+          groupSize: normalizedGroupSize,
+        });
       }
 
       return res.status(200).json({

@@ -10,6 +10,12 @@
 export const LEAD_INTENT_TEAM_EVENT = 'team_event';
 export const LEAD_INTENT_SINGLE = 'single_inquiry';
 
+/**
+ * Einheitliche Antwortzeit-Angabe für Formular und Bestätigung. Bewusst eine
+ * Spanne: Die Antwort kommt vom Anbieter, nicht von KursNavi.
+ */
+export const LEAD_RESPONSE_TIME_TEXT = 'in der Regel innert 24–48 Stunden';
+
 export const GROUP_SIZE_MIN = 1;
 export const GROUP_SIZE_MAX = 1000;
 

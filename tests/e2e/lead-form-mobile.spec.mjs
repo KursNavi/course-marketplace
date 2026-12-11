@@ -46,7 +46,7 @@ test('Teamevent-Häkchen zeigt die Gruppengrösse und sendet team_event', async 
 
   // Pflicht sind nur Name und E-Mail; kein Telefonfeld.
   await expect(page.getByRole('dialog').getByRole('textbox', { name: /Telefon/ })).toHaveCount(0);
-  await expect(page.getByText('Unverbindlich & kostenlos · Antwort direkt vom Anbieter in der Regel innert 24h')).toBeVisible();
+  await expect(page.getByText('Unverbindlich & kostenlos · Antwort direkt vom Anbieter in der Regel innert 24–48 Stunden')).toBeVisible();
 
   await expect(page.getByLabel(/Ungefähre Gruppengrösse/)).toHaveCount(0);
   await page.getByLabel('Anfrage für Firmen-Teamevent / Privatgruppe (ab 5 Personen)').check();
@@ -82,6 +82,44 @@ test('ohne Häkchen wird die Anfrage als Einzelanfrage gesendet', async ({ page 
   await expect.poll(() => payload).not.toBeNull();
   expect(payload.intent).toBe('single_inquiry');
   expect(payload).not.toHaveProperty('groupSize');
+  // Bestätigung nennt dieselbe Antwortzeit wie das Formular.
+  await expect(page.getByRole('dialog')).toContainText('Antwort erwartet: in der Regel innert 24–48 Stunden');
+});
+
+test('Werbe-Angaben überleben den Seitenwechsel bis zur späteren Cookie-Zustimmung', async ({ page }) => {
+  let payload = null;
+  await page.route('**/api/send-lead', async (route) => {
+    payload = route.request().postDataJSON();
+    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ success: true, lead_id: 'lead-utm', delivery_status: 'accepted' }) });
+  });
+  // Einstieg über eine Anzeige, Cookie-Banner noch offen.
+  await page.goto('/playwright/lead-form.html?consent_later=1&utm_source=google&utm_medium=cpc&utm_campaign=teamevents-zh&utm_term=teamevent%20zuerich&utm_content=ad-b&gclid=g-789');
+
+  // Wie in der App: Wechsel auf eine Kursseite ohne Neuladen; die Adresse
+  // enthält danach keine Werbe-Angaben mehr.
+  await page.evaluate(() => window.history.pushState({}, '', '/courses/kunst/bern/4242-schmuckkurs-silberring'));
+  // Vor der Zustimmung wird nichts im Browser gespeichert.
+  expect(await page.evaluate(() => window.sessionStorage.getItem('kn_attribution_v2'))).toBeNull();
+
+  // Zustimmung erst auf der Kursseite.
+  await page.evaluate(() => { window.Cookiebot.consent = { statistics: true, marketing: true }; });
+
+  await page.getByRole('button', { name: 'Kurs unverbindlich anfragen' }).first().click();
+  await page.getByLabel('Name').fill('Sara Muster');
+  await page.getByLabel('E-Mail-Adresse').fill('sara@example.com');
+  await page.getByRole('button', { name: 'Anfrage absenden' }).click();
+
+  await expect.poll(() => payload).not.toBeNull();
+  expect(payload.analyticsConsent).toBe(true);
+  expect(payload.attribution).toMatchObject({
+    source: 'google',
+    medium: 'cpc',
+    campaign: 'teamevents-zh',
+    term: 'teamevent zuerich',
+    content: 'ad-b',
+    gclid: 'g-789',
+    landingPage: '/playwright/lead-form.html',
+  });
 });
 
 test('zeigt einen Serverfehler im Formular und meldet ihn', async ({ page }) => {

@@ -215,6 +215,39 @@ describe('Google tracking consent boundaries', () => {
     expect(getLeadAttribution().attribution.campaign).toBe('schmuck-bern');
   });
 
+  it('keeps campaign data from a /search landing through SPA navigation to a course page', () => {
+    // Landing on the search page from an ad, cookie banner still open.
+    window.history.replaceState({}, '', '/search?utm_source=google&utm_medium=cpc&utm_campaign=teamevents&utm_term=teamevent&gclid=g-search');
+    resetLandingContextForTests();
+    trackPageView('/search', 'Suche');
+    trackSearch('yoga', 3);
+
+    // The search page rewrites its own URL, then the visitor opens a course
+    // without a page reload. Nothing is stored before consent.
+    window.history.pushState({}, '', '/search?q=yoga');
+    window.history.pushState({}, '', '/courses/sport/zuerich/12-yoga');
+    trackPageView('/courses/sport/zuerich/12-yoga', 'Kurs');
+    expect(window.sessionStorage.getItem('kn_attribution_v2')).toBeNull();
+
+    // Consent is given on the course page.
+    window.Cookiebot.consent = { statistics: true, marketing: true };
+    trackPageView('/courses/sport/zuerich/12-yoga', 'Kurs');
+
+    expect(getLeadAttribution().attribution).toEqual(expect.objectContaining({
+      source: 'google',
+      medium: 'cpc',
+      campaign: 'teamevents',
+      term: 'teamevent',
+      gclid: 'g-search',
+      landingPage: '/search',
+    }));
+    expect(JSON.parse(window.sessionStorage.getItem('kn_attribution_v2')).campaign).toBe('teamevents');
+
+    // A further internal page without parameters keeps the stored entry.
+    window.history.pushState({}, '', '/courses/sport/bern/13-pilates');
+    expect(getLeadAttribution().attribution.gclid).toBe('g-search');
+  });
+
   it('adds the click id once marketing consent follows statistics consent', () => {
     window.history.replaceState({}, '', '/?utm_source=google&gclid=g-456');
     resetLandingContextForTests();

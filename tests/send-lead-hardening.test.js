@@ -19,6 +19,7 @@ let leadInsertError;
 let payloadInsertError;
 let courseSelectError;
 let mockEmailShouldFail;
+let mockFailingEmailTags;
 let sentStatusUpdateErrors;
 
 vi.mock('@supabase/supabase-js', () => ({
@@ -36,6 +37,7 @@ vi.mock('../api/_lib/email-config.js', () => ({
   sendEmailOrThrow: async (_resend, _tag, payload) => {
     // Die Admin-Warnung soll auch dann ankommen, wenn nur die Anbieter-Mail scheitert.
     if (mockEmailShouldFail && _tag !== 'lead-delivery-alert') throw new Error('Resend down');
+    if (mockFailingEmailTags.has(_tag)) throw new Error(`${_tag} failed`);
     mockSentEmails.push({ ...payload, _tag });
     return { data: { id: 'resend-email-1' }, error: null };
   },
@@ -157,6 +159,7 @@ beforeEach(() => {
   payloadInsertError = null;
   courseSelectError = null;
   mockEmailShouldFail = false;
+  mockFailingEmailTags = new Set();
   sentStatusUpdateErrors = [];
   mockSupabase = buildSupabase();
 
@@ -436,6 +439,53 @@ describe('Teamevent / Privatgruppe', () => {
     expect(insertedLeads[1]).not.toHaveProperty('group_size_estimate');
     // Der Anbieter erfährt trotzdem, dass es um ein Teamevent geht.
     expect(mockSentEmails[0].html).toContain('ca. 8 Personen');
+  });
+});
+
+describe('Admin-Info bei Teamevent-Anfragen', () => {
+  const notices = () => mockSentEmails.filter((mail) => mail._tag === 'lead-team-event-notice');
+
+  it('informiert info@kursnavi.ch nach erfolgreichem Versand zum Nachfassen', async () => {
+    const res = await callHandler({ intent: 'team_event', groupSize: 25 });
+
+    expect(res._status).toBe(200);
+    expect(notices()).toHaveLength(1);
+    const [notice] = notices();
+    expect(notice.to).toBe('info@kursnavi.ch');
+    expect(notice.subject).toBe('Teamevent-Anfrage zum Nachfassen: Yoga für Anfänger');
+    expect(notice.html).toContain('Teamevent-Anfrage zum Nachfassen');
+    expect(notice.html).toContain('lead-1');
+    expect(notice.html).toContain('Yoga für Anfänger');
+    expect(notice.html).toContain('Atelier Glanz');
+    expect(notice.html).toContain('ca. 25 Personen');
+    // Keine Kontaktdaten der anfragenden Person — die stehen in der BCC-Kopie.
+    expect(notice.html).not.toContain('sara@example.com');
+    // Die Anbieter-Mail ging zuerst raus.
+    expect(mockSentEmails[0]._tag).toBe('lead-to-provider');
+  });
+
+  it('nennt eine fehlende Gruppengrösse ausdrücklich', async () => {
+    await callHandler({ intent: 'team_event' });
+    expect(notices()[0].html).toContain('nicht angegeben');
+  });
+
+  it('schickt bei Einzelanfragen keine Teamevent-Info', async () => {
+    await callHandler({ intent: 'single_inquiry', groupSize: 25 });
+    await callHandler();
+    expect(notices()).toHaveLength(0);
+  });
+
+  it('schickt keine Teamevent-Info, wenn die Anfrage den Anbieter nicht erreicht', async () => {
+    mockEmailShouldFail = true;
+    await callHandler({ intent: 'team_event', groupSize: 25 });
+    expect(notices()).toHaveLength(0);
+  });
+
+  it('meldet der anfragenden Person trotzdem Erfolg, wenn die Info scheitert', async () => {
+    mockFailingEmailTags.add('lead-team-event-notice');
+    const res = await callHandler({ intent: 'team_event', groupSize: 25 });
+    expect(res._status).toBe(200);
+    expect(res._body.success).toBe(true);
   });
 });
 

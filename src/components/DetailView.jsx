@@ -21,7 +21,7 @@ import {
     trackLeadSubmitted,
     trackPurchase,
 } from '../lib/analytics';
-import { GROUP_SIZE_MAX, buildLeadIntentFields, leadServerErrorType, validateLeadForm } from '../lib/leadForm';
+import { GROUP_SIZE_MAX, LEAD_RESPONSE_TIME_TEXT, buildLeadIntentFields, leadServerErrorType, validateLeadForm } from '../lib/leadForm';
 import { getRobotsPolicy } from '../lib/seoUtils';
 import { getRelatedCourses } from '../lib/courseRecommendations';
 import { buildLeadConfirmationPath } from '../lib/leadConfirmation';
@@ -1336,7 +1336,7 @@ const DetailView = ({ course, courses, setView, t, setSelectedTeacher, user, set
                                 <p><strong>Antwort erwartet:</strong>{' '}
                                     {leadResult?.responseDeadline
                                         ? new Date(leadResult.responseDeadline).toLocaleDateString('de-CH', { day: '2-digit', month: '2-digit', year: 'numeric' })
-                                        : 'innerhalb von 2 Werktagen'}
+                                        : LEAD_RESPONSE_TIME_TEXT}
                                 </p>
                                 {leadResult?.id && <p><strong>Referenz:</strong> <span className="break-all">{leadResult.id}</span></p>}
                                 <p>{leadResult?.confirmationEmailSent ? 'Du erhältst zusätzlich eine Bestätigung per E-Mail.' : 'Notiere dir bitte die Referenznummer für Rückfragen.'}</p>
@@ -1399,7 +1399,7 @@ const DetailView = ({ course, courses, setView, t, setSelectedTeacher, user, set
                                     </div>
                                 )}
                                 <div>
-                                    <p className="mb-2 text-center text-xs text-gray-600">Unverbindlich &amp; kostenlos · Antwort direkt vom Anbieter in der Regel innert 24h</p>
+                                    <p className="mb-2 text-center text-xs text-gray-600">Unverbindlich &amp; kostenlos · Antwort direkt vom Anbieter {LEAD_RESPONSE_TIME_TEXT}</p>
                                     <button type="submit" disabled={leadStatus === 'submitting'} className="w-full bg-primary text-white font-bold py-3 rounded-lg hover:bg-orange-600 transition flex items-center justify-center disabled:bg-gray-300 disabled:text-gray-500 disabled:cursor-not-allowed">
                                         {leadStatus === 'submitting'
                                             ? <><Loader className="w-4 h-4 mr-2 animate-spin" aria-hidden="true" /> Wird gesendet …</>

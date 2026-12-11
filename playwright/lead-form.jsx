@@ -1,4 +1,4 @@
-/* global window, document */
+/* global window, document, URLSearchParams */
 import React from 'react';
 import ReactDOM from 'react-dom/client';
 import '../src/index.css';
@@ -21,7 +21,9 @@ supabase.from = () => makeBuilder();
 supabase.rpc = () => Promise.resolve({ data: [], error: null });
 
 // Einwilligung erteilt, damit Tracking-Ereignisse im dataLayer landen.
-window.Cookiebot = { consent: { statistics: true, marketing: false } };
+// Mit ?consent_later startet die Seite ohne Einwilligung (Cookie-Banner offen).
+const consentLater = new URLSearchParams(window.location.search).has('consent_later');
+window.Cookiebot = { consent: { statistics: !consentLater, marketing: false } };
 window.__gtagCalls = [];
 window.gtag = (...args) => window.__gtagCalls.push(args);
 
