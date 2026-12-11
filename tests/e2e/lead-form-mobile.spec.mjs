@@ -122,6 +122,29 @@ test('Werbe-Angaben überleben den Seitenwechsel bis zur späteren Cookie-Zustim
   });
 });
 
+test('bei einem Kinderkurs fehlt das Teamevent-Häkchen, gesendet wird single_inquiry', async ({ page }) => {
+  let payload = null;
+  await page.route('**/api/send-lead', async (route) => {
+    payload = route.request().postDataJSON();
+    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ success: true, lead_id: 'lead-kids', delivery_status: 'accepted' }) });
+  });
+  await page.goto('/playwright/lead-form.html?course=kinder');
+  await page.getByRole('button', { name: 'Kurs unverbindlich anfragen' }).first().click();
+  await expect(page.getByRole('dialog')).toBeVisible();
+
+  await expect(page.getByLabel('Anfrage für Firmen-Teamevent / Privatgruppe (ab 5 Personen)')).toHaveCount(0);
+  await expect(page.getByLabel(/Ungefähre Gruppengrösse/)).toHaveCount(0);
+  // Der Rest des Formulars bleibt unverändert.
+  await expect(page.getByText('Unverbindlich & kostenlos · Antwort direkt vom Anbieter in der Regel innert 24–48 Stunden')).toBeVisible();
+
+  await page.getByLabel('Name').fill('Sara Muster');
+  await page.getByLabel('E-Mail-Adresse').fill('sara@example.com');
+  await page.getByRole('button', { name: 'Anfrage absenden' }).click();
+  await expect.poll(() => payload).not.toBeNull();
+  expect(payload.intent).toBe('single_inquiry');
+  expect(payload).not.toHaveProperty('groupSize');
+});
+
 test('zeigt einen Serverfehler im Formular und meldet ihn', async ({ page }) => {
   await page.route('**/api/send-lead', (route) => route.fulfill({
     status: 429,

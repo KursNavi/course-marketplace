@@ -27,13 +27,19 @@ window.Cookiebot = { consent: { statistics: !consentLater, marketing: false } };
 window.__gtagCalls = [];
 window.gtag = (...args) => window.__gtagCalls.push(args);
 
+// Standard: einmaliger Kunst-Workshop (Teamevent-Häkchen sichtbar).
+// Mit ?course=kinder ein Kinderkurs (Häkchen ausgeblendet).
+const kinderCourse = new URLSearchParams(window.location.search).get('course') === 'kinder';
+
 const course = {
   id: 4242,
   title: 'Schmuckkurs Silberring',
   booking_type: 'lead',
   instructor_name: 'Atelier Silber',
   canton: 'Bern',
-  category_area: 'kunst_handwerk',
+  category_type: kinderCourse ? 'kinder' : 'privat',
+  category_area: kinderCourse ? 'kreativitaet' : 'kunst',
+  privat_kursart: kinderCourse ? null : 'workshop_event',
   description: 'Einen eigenen Silberring schmieden.',
   base_price: 12000,
   price: 120,
