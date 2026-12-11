@@ -1206,3 +1206,78 @@ describe('Keine Impression-Zählung in der Suche', () => {
     expect(mockSupabaseInsert).not.toHaveBeenCalled();
   });
 });
+
+describe('Trefferliste: 24 Kurse + "Weitere Kurse laden"', () => {
+  function manyCourses(count, prefix) {
+    return Array.from({ length: count }, (_, index) => makeCourse(`${prefix}-${index + 1}`, `Kurs ${prefix} ${index + 1}`));
+  }
+  const renderedCards = () => screen.getByTestId('course-grid').querySelectorAll('article');
+
+  it('rendert zuerst 24 Karten, zeigt die echte Gesamtzahl und lädt in 24er-Schritten nach', () => {
+    const courses = manyCourses(60, 'mehr');
+    render(<SearchPageView {...makeProps({
+      courses, filteredCourses: courses, filteredCoursesPreCategory: courses, searchQuery: 'mehr-laden',
+    })} />);
+
+    expect(renderedCards()).toHaveLength(24);
+    expect(screen.getByText('60 Ergebnisse für «mehr-laden»')).toBeInTheDocument();
+    expect(screen.getByTestId('results-progress')).toHaveTextContent('24 von 60 Kursen angezeigt');
+
+    fireEvent.click(screen.getByTestId('btn-load-more'));
+    expect(renderedCards()).toHaveLength(48);
+    expect(screen.getByTestId('results-progress')).toHaveTextContent('48 von 60 Kursen angezeigt');
+
+    fireEvent.click(screen.getByTestId('btn-load-more'));
+    expect(renderedCards()).toHaveLength(60);
+    expect(screen.getByTestId('results-progress')).toHaveTextContent('60 von 60 Kursen angezeigt');
+    expect(screen.queryByTestId('btn-load-more')).toBeNull();
+  });
+
+  it('zeigt hervorgehobene Kurse auch dann zuerst, wenn sie im Katalog weit hinten stehen', () => {
+    const courses = manyCourses(50, 'prio');
+    courses[49] = { ...courses[49], title: 'Hervorgehoben ganz hinten', is_prio: true };
+    render(<SearchPageView {...makeProps({
+      courses, filteredCourses: courses, filteredCoursesPreCategory: courses,
+    })} />);
+
+    expect(renderedCards()).toHaveLength(24);
+    expect(renderedCards()[0]).toHaveTextContent('Hervorgehoben ganz hinten');
+  });
+
+  it('setzt bei einem Filterwechsel auf die ersten 24 Treffer zurück', () => {
+    const courses = manyCourses(60, 'reset');
+    const props = makeProps({
+      courses, filteredCourses: courses, filteredCoursesPreCategory: courses, searchQuery: 'reset-a',
+    });
+    const { rerender } = render(<SearchPageView {...props} />);
+    fireEvent.click(screen.getByTestId('btn-load-more'));
+    expect(renderedCards()).toHaveLength(48);
+
+    // Neue Treffermenge nach einem Kantonsfilter.
+    const narrowed = courses.slice(0, 40);
+    rerender(<SearchPageView {...props} selectedLocations={['Bern']} filteredCourses={narrowed} />);
+    expect(renderedCards()).toHaveLength(24);
+    expect(screen.getByTestId('results-progress')).toHaveTextContent('24 von 40 Kursen angezeigt');
+  });
+
+  it('klappt die Liste bei einer Hintergrund-Aktualisierung derselben Suche nicht zusammen', () => {
+    const courses = manyCourses(60, 'refresh');
+    const props = makeProps({
+      courses, filteredCourses: courses, filteredCoursesPreCategory: courses, searchQuery: 'refresh-a',
+    });
+    const { rerender } = render(<SearchPageView {...props} />);
+    fireEvent.click(screen.getByTestId('btn-load-more'));
+    rerender(<SearchPageView {...props} filteredCourses={[...courses]} />);
+    expect(renderedCards()).toHaveLength(48);
+  });
+
+  it('zeigt bei wenigen Treffern keinen Nachlade-Button', () => {
+    const courses = manyCourses(5, 'wenig');
+    render(<SearchPageView {...makeProps({
+      courses, filteredCourses: courses, filteredCoursesPreCategory: courses, searchQuery: 'wenig',
+    })} />);
+    expect(renderedCards()).toHaveLength(5);
+    expect(screen.getByTestId('results-progress')).toHaveTextContent('5 von 5 Kursen angezeigt');
+    expect(screen.queryByTestId('btn-load-more')).toBeNull();
+  });
+});
