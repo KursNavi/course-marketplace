@@ -16,10 +16,12 @@ import {
     trackBookingStart,
     trackCourseView,
     trackLeadDelivered,
+    trackLeadFormError,
     trackLeadFormStart,
     trackLeadSubmitted,
     trackPurchase,
 } from '../lib/analytics';
+import { GROUP_SIZE_MAX, buildLeadIntentFields, leadServerErrorType, validateLeadForm } from '../lib/leadForm';
 import { getRobotsPolicy } from '../lib/seoUtils';
 import { getRelatedCourses } from '../lib/courseRecommendations';
 import { buildLeadConfirmationPath } from '../lib/leadConfirmation';
@@ -35,6 +37,9 @@ const DetailView = ({ course, courses, setView, t, setSelectedTeacher, user, set
     const [leadStatus, setLeadStatus] = useState('idle'); // idle, submitting, success
     const [leadResult, setLeadResult] = useState(null);
     const [leadEventId, setLeadEventId] = useState(null);
+    const [leadTeamEvent, setLeadTeamEvent] = useState(false);
+    const [leadFieldErrors, setLeadFieldErrors] = useState({});
+    const [leadSubmitError, setLeadSubmitError] = useState(null);
 
     const [showSavePrompt, setShowSavePrompt] = useState(false);
     const [pendingExternalUrl, setPendingExternalUrl] = useState(null);
@@ -58,6 +63,9 @@ const DetailView = ({ course, courses, setView, t, setSelectedTeacher, user, set
         setLeadEventId(nextEventId);
         setLeadStatus('idle');
         setLeadResult(null);
+        setLeadTeamEvent(false);
+        setLeadFieldErrors({});
+        setLeadSubmitError(null);
         setShowLeadModal(true);
         trackLeadFormStart(course?.id, nextEventId);
     };
@@ -449,24 +457,51 @@ const DetailView = ({ course, courses, setView, t, setSelectedTeacher, user, set
 
     const handleLeadSubmit = async (e) => {
         e.preventDefault();
-        setLeadStatus('submitting');
-        const fd = new FormData(e.target);
+        if (leadStatus === 'submitting') return;
+        const form = e.target;
+        const fd = new FormData(form);
         const eventId = leadEventId || createAnalyticsEventId('lead');
+        const formValues = {
+            name: fd.get('name'),
+            email: fd.get('email'),
+            teamEvent: leadTeamEvent,
+            groupSize: fd.get('groupSize'),
+        };
+
+        // Eigene Prüfung statt Browser-Blasen: verständliche Texte direkt am
+        // Feld, auf dem Handy gut lesbar, und jeder Fehler wird gezählt.
+        const errors = validateLeadForm(formValues);
+        setLeadFieldErrors(errors);
+        setLeadSubmitError(null);
+        const invalidFields = Object.keys(errors);
+        if (invalidFields.length > 0) {
+            invalidFields.forEach((field) => {
+                trackLeadFormError(course.id, { field, errorType: errors[field].type, eventId });
+            });
+            const fieldIds = { name: 'lead-name', email: 'lead-email', groupSize: 'lead-group-size' };
+            form.querySelector(`#${fieldIds[invalidFields[0]]}`)?.focus();
+            return;
+        }
+
+        setLeadStatus('submitting');
         const consentAwareAttribution = getLeadAttribution();
+        let responseStatus = 0;
         try {
             const resp = await fetch('/api/send-lead', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({
                     courseId: course.id,
-                    name: fd.get('name'),
-                    email: fd.get('email'),
+                    name: formValues.name,
+                    email: String(formValues.email || '').trim(),
                     message: String(fd.get('message') || '').trim(),
+                    ...buildLeadIntentFields(formValues),
                     eventId,
                     _company: fd.get('_company') || '',
                     ...consentAwareAttribution,
                 })
             });
+            responseStatus = resp.status;
             const data = await resp.json().catch(() => ({}));
             if (!resp.ok) throw new Error(data.error || 'Anfrage konnte nicht gesendet werden.');
             setLeadStatus('success');
@@ -497,7 +532,11 @@ const DetailView = ({ course, courses, setView, t, setSelectedTeacher, user, set
         } catch (err) {
             console.error('Lead submit error:', err);
             setLeadStatus('idle');
-            if (typeof showNotification === 'function') showNotification(err.message || 'Anfrage konnte nicht gesendet werden. Bitte versuche es erneut.');
+            trackLeadFormError(course.id, { field: 'form', errorType: leadServerErrorType(responseStatus), eventId });
+            // Im offenen Formular sichtbar statt nur als Hinweis hinter dem Dialog.
+            setLeadSubmitError(responseStatus
+                ? (err.message || 'Anfrage konnte nicht gesendet werden. Bitte versuche es erneut.')
+                : 'Keine Verbindung. Bitte prüfe deine Internetverbindung und versuche es erneut.');
         }
     };
 
@@ -1283,8 +1322,10 @@ const DetailView = ({ course, courses, setView, t, setSelectedTeacher, user, set
             </div>
         )}
         {showLeadModal && (
-            <div className="fixed inset-0 bg-dark/60 backdrop-blur-sm z-[100] flex items-center justify-center p-4 animate-in fade-in duration-200" role="dialog" aria-modal="true" aria-labelledby="lead-modal-title">
-                <div className="bg-white rounded-2xl p-6 max-w-md w-full max-h-[calc(100vh-2rem)] overflow-y-auto relative shadow-2xl">
+            <div className="fixed inset-0 bg-dark/60 backdrop-blur-sm z-[100] flex items-center justify-center p-3 sm:p-4 animate-in fade-in duration-200" role="dialog" aria-modal="true" aria-labelledby="lead-modal-title">
+                {/* 100dvh: auf dem Handy bleibt der Dialog auch bei eingeblendeter
+                    Tastatur bzw. Browserleiste vollständig scrollbar. */}
+                <div className="bg-white rounded-2xl p-5 sm:p-6 max-w-md w-full max-h-[calc(100vh-1.5rem)] supports-[height:100dvh]:max-h-[calc(100dvh-1.5rem)] overflow-y-auto overscroll-contain relative shadow-2xl">
                     <button onClick={closeLeadModal} className="absolute top-4 right-4 text-gray-400 hover:text-dark transition-colors" aria-label="Schliessen"><X className="w-6 h-6" aria-hidden="true" /></button>
                     {leadStatus === 'success' ? (
                         <div className="text-center py-6 animate-in zoom-in duration-300">
@@ -1321,14 +1362,50 @@ const DetailView = ({ course, courses, setView, t, setSelectedTeacher, user, set
                             <h3 id="lead-modal-title" className="text-xl font-bold mb-1 font-heading">Kurs unverbindlich anfragen</h3>
                             <p className="text-sm text-gray-600 mb-1">Deine Anfrage geht direkt an {course.instructor_name}.</p>
                             <p id="lead-form-help" className="text-xs text-gray-500 mb-5">Nur Name und E-Mail sind erforderlich. Eine Nachricht ist optional.</p>
-                            <form onSubmit={handleLeadSubmit} className="space-y-4" aria-describedby="lead-form-help">
+                            {/* noValidate: eigene, verständliche Fehlermeldungen am Feld
+                                (siehe handleLeadSubmit) statt Browser-Blasen. */}
+                            <form onSubmit={handleLeadSubmit} noValidate className="space-y-4" aria-describedby="lead-form-help">
                                 {/* Honeypot: fuer Menschen unsichtbar, Bots fuellen es aus.
                                     Gleiches Feld wie im Kontaktformular. */}
                                 <input type="text" name="_company" style={{ display: 'none' }} tabIndex="-1" autoComplete="off" aria-hidden="true" />
-                                <div><label className="block text-sm font-semibold text-gray-700 mb-1" htmlFor="lead-name">Name</label><input id="lead-name" name="name" required autoFocus autoComplete="name" defaultValue={user?.user_metadata?.full_name || user?.user_metadata?.name || ''} placeholder="Vor- und Nachname" className="w-full p-3 bg-gray-50 rounded-lg border border-transparent focus:bg-white focus:border-primary outline-none transition" /></div>
-                                <div><label className="block text-sm font-semibold text-gray-700 mb-1" htmlFor="lead-email">E-Mail-Adresse</label><input id="lead-email" name="email" type="email" required autoComplete="email" defaultValue={user?.email || ''} placeholder="deine@email.ch" className="w-full p-3 bg-gray-50 rounded-lg border border-transparent focus:bg-white focus:border-primary outline-none transition" /></div>
-                                <div><label className="block text-sm font-semibold text-gray-700 mb-1" htmlFor="lead-message">Nachricht <span className="font-normal text-gray-500">(optional)</span></label><textarea id="lead-message" name="message" rows="3" className="w-full p-3 bg-gray-50 rounded-lg border border-transparent focus:bg-white focus:border-primary outline-none transition"></textarea></div>
-                                <button type="submit" disabled={leadStatus === 'submitting'} className="w-full bg-primary text-white font-bold py-3 rounded-lg hover:bg-orange-600 transition flex items-center justify-center disabled:bg-gray-300 disabled:text-gray-500 disabled:cursor-not-allowed"><Send className="w-4 h-4 mr-2"/> Anfrage absenden</button>
+                                <div>
+                                    <label className="block text-sm font-semibold text-gray-700 mb-1" htmlFor="lead-name">Name</label>
+                                    <input id="lead-name" name="name" required autoFocus autoComplete="name" defaultValue={user?.user_metadata?.full_name || user?.user_metadata?.name || ''} placeholder="Vor- und Nachname" aria-invalid={leadFieldErrors.name ? 'true' : undefined} aria-describedby={leadFieldErrors.name ? 'lead-name-error' : undefined} onInput={() => leadFieldErrors.name && setLeadFieldErrors(({ name: _removed, ...rest }) => rest)} className={`w-full p-3 text-base bg-gray-50 rounded-lg border focus:bg-white focus:border-primary outline-none transition ${leadFieldErrors.name ? 'border-red-500' : 'border-transparent'}`} />
+                                    {leadFieldErrors.name && <p id="lead-name-error" className="mt-1 text-sm text-red-600">{leadFieldErrors.name.message}</p>}
+                                </div>
+                                <div>
+                                    <label className="block text-sm font-semibold text-gray-700 mb-1" htmlFor="lead-email">E-Mail-Adresse</label>
+                                    <input id="lead-email" name="email" type="email" inputMode="email" required autoComplete="email" autoCapitalize="none" spellCheck="false" defaultValue={user?.email || ''} placeholder="deine@email.ch" aria-invalid={leadFieldErrors.email ? 'true' : undefined} aria-describedby={leadFieldErrors.email ? 'lead-email-error' : undefined} onInput={() => leadFieldErrors.email && setLeadFieldErrors(({ email: _removed, ...rest }) => rest)} className={`w-full p-3 text-base bg-gray-50 rounded-lg border focus:bg-white focus:border-primary outline-none transition ${leadFieldErrors.email ? 'border-red-500' : 'border-transparent'}`} />
+                                    {leadFieldErrors.email && <p id="lead-email-error" className="mt-1 text-sm text-red-600">{leadFieldErrors.email.message}</p>}
+                                </div>
+                                <div><label className="block text-sm font-semibold text-gray-700 mb-1" htmlFor="lead-message">Nachricht <span className="font-normal text-gray-500">(optional)</span></label><textarea id="lead-message" name="message" rows="3" className="w-full p-3 text-base bg-gray-50 rounded-lg border border-transparent focus:bg-white focus:border-primary outline-none transition"></textarea></div>
+                                <div>
+                                    <label htmlFor="lead-team-event" className="flex items-start gap-3 rounded-lg border border-gray-200 p-3 cursor-pointer hover:bg-gray-50 transition">
+                                        <input id="lead-team-event" name="teamEvent" type="checkbox" checked={leadTeamEvent} onChange={(event) => { setLeadTeamEvent(event.target.checked); if (!event.target.checked) setLeadFieldErrors(({ groupSize: _removed, ...rest }) => rest); }} className="mt-0.5 h-5 w-5 shrink-0 rounded border-gray-300 accent-primary" />
+                                        <span className="text-sm text-gray-700">Anfrage für Firmen-Teamevent / Privatgruppe (ab 5 Personen)</span>
+                                    </label>
+                                    {leadTeamEvent && (
+                                        <div className="mt-3">
+                                            <label className="block text-sm font-semibold text-gray-700 mb-1" htmlFor="lead-group-size">Ungefähre Gruppengrösse <span className="font-normal text-gray-500">(optional)</span></label>
+                                            <input id="lead-group-size" name="groupSize" type="number" inputMode="numeric" min="1" max={GROUP_SIZE_MAX} step="1" placeholder="z. B. 12" aria-invalid={leadFieldErrors.groupSize ? 'true' : undefined} aria-describedby={leadFieldErrors.groupSize ? 'lead-group-size-error' : undefined} onInput={() => leadFieldErrors.groupSize && setLeadFieldErrors(({ groupSize: _removed, ...rest }) => rest)} className={`w-full p-3 text-base bg-gray-50 rounded-lg border focus:bg-white focus:border-primary outline-none transition ${leadFieldErrors.groupSize ? 'border-red-500' : 'border-transparent'}`} />
+                                            {leadFieldErrors.groupSize && <p id="lead-group-size-error" className="mt-1 text-sm text-red-600">{leadFieldErrors.groupSize.message}</p>}
+                                        </div>
+                                    )}
+                                </div>
+                                {leadSubmitError && (
+                                    <div role="alert" className="flex items-start gap-2 rounded-lg bg-red-50 p-3 text-sm text-red-700">
+                                        <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+                                        <span>{leadSubmitError}</span>
+                                    </div>
+                                )}
+                                <div>
+                                    <p className="mb-2 text-center text-xs text-gray-600">Unverbindlich &amp; kostenlos · Antwort direkt vom Anbieter in der Regel innert 24h</p>
+                                    <button type="submit" disabled={leadStatus === 'submitting'} className="w-full bg-primary text-white font-bold py-3 rounded-lg hover:bg-orange-600 transition flex items-center justify-center disabled:bg-gray-300 disabled:text-gray-500 disabled:cursor-not-allowed">
+                                        {leadStatus === 'submitting'
+                                            ? <><Loader className="w-4 h-4 mr-2 animate-spin" aria-hidden="true" /> Wird gesendet …</>
+                                            : <><Send className="w-4 h-4 mr-2" aria-hidden="true" /> Anfrage absenden</>}
+                                    </button>
+                                </div>
                             </form>
                         </>
                     )}

@@ -1,7 +1,9 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import {
   getLeadAttribution,
+  resetLandingContextForTests,
   trackContactLead,
+  trackLeadFormError,
   trackLeadDelivered,
   trackNewsletterSignup,
   trackPageView,
@@ -17,6 +19,8 @@ describe('Google tracking consent boundaries', () => {
     calls = [];
     window.sessionStorage.clear();
     window.history.replaceState({}, '', '/');
+    Object.defineProperty(document, 'referrer', { value: '', configurable: true });
+    resetLandingContextForTests();
     window.gtag = (...args) => calls.push(args);
     window._uxa = [];
     window.Cookiebot = { consent: { statistics: false, marketing: false } };
@@ -177,5 +181,69 @@ describe('Google tracking consent boundaries', () => {
     window.Cookiebot.consent.marketing = true;
     window.sessionStorage.removeItem('kn_attribution_v1');
     expect(getLeadAttribution().attribution.gclid).toBe('abc');
+  });
+
+  it('keeps landing campaign data when consent is given after the URL was canonicalized', () => {
+    window.history.replaceState({}, '', '/courses/kunst/bern/77-schmuckkurs?utm_source=google&utm_medium=cpc&utm_campaign=schmuck-bern&utm_term=schmuckkurs%20bern&utm_content=ad-a&gclid=g-123');
+    Object.defineProperty(document, 'referrer', { value: 'https://www.google.com/search?q=privat', configurable: true });
+    resetLandingContextForTests();
+
+    // Landing before consent: nothing is stored or returned yet.
+    trackPageView('/courses/kunst/bern/77-schmuckkurs', 'Kurs');
+    expect(window.sessionStorage.getItem('kn_attribution_v2')).toBeNull();
+    expect(getLeadAttribution().attribution).toBeNull();
+
+    // The app replaces the URL with its canonical form, then the visitor consents.
+    window.history.replaceState({}, '', '/courses/kunst/bern/77-schmuckkurs-silberring');
+    window.Cookiebot.consent = { statistics: true, marketing: true };
+
+    const { analyticsConsent, attribution } = getLeadAttribution();
+    expect(analyticsConsent).toBe(true);
+    expect(attribution).toEqual(expect.objectContaining({
+      source: 'google',
+      medium: 'cpc',
+      campaign: 'schmuck-bern',
+      term: 'schmuckkurs bern',
+      content: 'ad-a',
+      gclid: 'g-123',
+      landingPage: '/courses/kunst/bern/77-schmuckkurs',
+      referrer: 'www.google.com',
+    }));
+
+    // Stays available after further SPA navigation.
+    window.history.replaceState({}, '', '/search');
+    expect(getLeadAttribution().attribution.campaign).toBe('schmuck-bern');
+  });
+
+  it('adds the click id once marketing consent follows statistics consent', () => {
+    window.history.replaceState({}, '', '/?utm_source=google&gclid=g-456');
+    resetLandingContextForTests();
+    window.history.replaceState({}, '', '/search');
+
+    window.Cookiebot.consent.statistics = true;
+    expect(getLeadAttribution().attribution.gclid).toBeNull();
+
+    window.Cookiebot.consent.marketing = true;
+    expect(getLeadAttribution().attribution.gclid).toBe('g-456');
+  });
+
+  it('ignores internal referrers and never stores referrer paths', () => {
+    Object.defineProperty(document, 'referrer', { value: `${window.location.origin}/search?q=yoga`, configurable: true });
+    resetLandingContextForTests();
+    window.Cookiebot.consent.statistics = true;
+    expect(getLeadAttribution().attribution.referrer).toBeNull();
+  });
+
+  it('tracks lead form errors with fixed identifiers only and only with consent', () => {
+    trackLeadFormError('course-1', { field: 'email', errorType: 'invalid', eventId: 'evt-1' });
+    expect(calls).toEqual([]);
+
+    window.Cookiebot.consent.statistics = true;
+    trackLeadFormError('course-1', { field: 'email', errorType: 'invalid', eventId: 'evt-1' });
+    expect(calls).toContainEqual([
+      'event',
+      'lead_form_error',
+      expect.objectContaining({ item_id: 'course-1', error_field: 'email', error_type: 'invalid', event_id: 'evt-1' }),
+    ]);
   });
 });

@@ -303,7 +303,9 @@ describe('DetailView', () => {
       message: '',
     }));
     expect(submitted).not.toHaveProperty('phone');
-    expect(submitted).not.toHaveProperty('intent');
+    // Ohne Teamevent-Häkchen ist jede Anfrage eine Einzelanfrage.
+    expect(submitted.intent).toBe('single_inquiry');
+    expect(submitted).not.toHaveProperty('groupSize');
     expect(screen.getByText(/lead-ref-123/)).toBeVisible();
     expect(screen.getByText('Du erhältst zusätzlich eine Bestätigung per E-Mail.')).toBeVisible();
     expect(screen.getByRole('dialog')).toBeVisible();

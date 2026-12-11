@@ -34,8 +34,9 @@ vi.mock('../api/_lib/email-config.js', () => ({
   getEmailConfig: () => ({ from: 'KursNavi <info@test.local>', adminEmail: 'admin@test.local' }),
   resolveUserEmail: async (_supabase, _userId, email) => email,
   sendEmailOrThrow: async (_resend, _tag, payload) => {
-    if (mockEmailShouldFail) throw new Error('Resend down');
-    mockSentEmails.push(payload);
+    // Die Admin-Warnung soll auch dann ankommen, wenn nur die Anbieter-Mail scheitert.
+    if (mockEmailShouldFail && _tag !== 'lead-delivery-alert') throw new Error('Resend down');
+    mockSentEmails.push({ ...payload, _tag });
     return { data: { id: 'resend-email-1' }, error: null };
   },
 }));
@@ -81,7 +82,7 @@ function buildSupabase({ providerTier = 'basic', leadEmail = null } = {}) {
           select: (columns) => {
             expect(columns).toContain('lead_email');
             return {
-              eq: () => ({ single: async () => ({ data: { email: 'anbieter@test.local', lead_email: leadEmail, package_tier: providerTier }, error: null }) }),
+              eq: () => ({ single: async () => ({ data: { email: 'anbieter@test.local', lead_email: leadEmail, package_tier: providerTier, full_name: 'Atelier Glanz' }, error: null }) }),
             };
           },
         };
@@ -94,10 +95,11 @@ function buildSupabase({ providerTier = 'basic', leadEmail = null } = {}) {
           }),
           insert: (values) => {
             insertedLeads.push(values);
+            const error = typeof leadInsertError === 'function' ? leadInsertError(values) : leadInsertError;
             return {
               select: () => ({
-                single: async () => leadInsertError
-                  ? { data: null, error: leadInsertError }
+                single: async () => error
+                  ? { data: null, error }
                   : { data: { id: 'lead-1' }, error: null },
               }),
             };
@@ -386,5 +388,77 @@ describe('Eingabeprüfung bleibt bestehen', () => {
     const res = makeRes();
     await handler({ method: 'GET', body: {} }, res);
     expect(res._status).toBe(405);
+  });
+});
+
+describe('Teamevent / Privatgruppe', () => {
+  it('speichert team_event mit Gruppengrösse und zeigt beides dem Anbieter', async () => {
+    const res = await callHandler({ intent: 'team_event', groupSize: 12 });
+
+    expect(res._status).toBe(200);
+    expect(insertedLeads[0]).toEqual(expect.objectContaining({
+      lead_intent: 'team_event',
+      group_size_estimate: 12,
+    }));
+    expect(mockSentEmails[0].html).toContain('Firmen-Teamevent / Privatgruppe');
+    expect(mockSentEmails[0].html).toContain('ca. 12 Personen');
+  });
+
+  it('speichert single_inquiry ohne Anliegen-Zeile und ohne Gruppengrösse', async () => {
+    const res = await callHandler({ intent: 'single_inquiry', groupSize: 30 });
+
+    expect(res._status).toBe(200);
+    expect(insertedLeads[0].lead_intent).toBe('single_inquiry');
+    expect(insertedLeads[0]).not.toHaveProperty('group_size_estimate');
+    expect(mockSentEmails[0].html).not.toContain('Anliegen:');
+    expect(mockSentEmails[0].html).not.toContain('Gruppengrösse:');
+  });
+
+  it('verwirft eine unplausible Gruppengrösse', async () => {
+    await callHandler({ intent: 'team_event', groupSize: 'viele' });
+    expect(insertedLeads[0]).not.toHaveProperty('group_size_estimate');
+    insertedLeads = [];
+    await callHandler({ intent: 'team_event', groupSize: 5000 });
+    expect(insertedLeads[0]).not.toHaveProperty('group_size_estimate');
+  });
+
+  it('speichert den Lead trotzdem, solange die Teamevent-Migration fehlt', async () => {
+    leadInsertError = (values) => (values.lead_intent === 'team_event'
+      ? { message: 'new row for relation "leads" violates check constraint "leads_lead_intent_check"' }
+      : null);
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+
+    const res = await callHandler({ intent: 'team_event', groupSize: 8 });
+
+    expect(res._status).toBe(200);
+    expect(insertedLeads).toHaveLength(2);
+    expect(insertedLeads[1].lead_intent).toBeNull();
+    expect(insertedLeads[1]).not.toHaveProperty('group_size_estimate');
+    // Der Anbieter erfährt trotzdem, dass es um ein Teamevent geht.
+    expect(mockSentEmails[0].html).toContain('ca. 8 Personen');
+  });
+});
+
+describe('Admin-Warnung bei Versandfehler', () => {
+  it('schickt info@kursnavi.ch Lead-ID, Kurs, Anbieter und die Anfrage', async () => {
+    mockEmailShouldFail = true;
+
+    const res = await callHandler({ intent: 'team_event', groupSize: 10 });
+
+    expect(res._status).toBe(500);
+    const alerts = mockSentEmails.filter((mail) => mail._tag === 'lead-delivery-alert');
+    expect(alerts).toHaveLength(1);
+    expect(alerts[0].to).toBe('info@kursnavi.ch');
+    expect(alerts[0].subject).toContain('Yoga für Anfänger');
+    expect(alerts[0].html).toContain('lead-1');
+    expect(alerts[0].html).toContain('Atelier Glanz');
+    expect(alerts[0].html).toContain('anbieter@test.local');
+    expect(alerts[0].html).toContain('sara@example.com');
+    expect(alerts[0].html).toContain('ca. 10 Personen');
+  });
+
+  it('warnt nicht bei erfolgreichem Versand', async () => {
+    await callHandler();
+    expect(mockSentEmails.some((mail) => mail._tag === 'lead-delivery-alert')).toBe(false);
   });
 });

@@ -4,6 +4,7 @@ let mockSupabase;
 let mockVerify;
 let currentLead;
 let leadUpdates;
+let sentEmails;
 
 vi.mock('@supabase/supabase-js', () => ({
   createClient: vi.fn(() => mockSupabase),
@@ -13,6 +14,9 @@ vi.mock('resend', () => ({
   Resend: class {
     constructor() {
       this.webhooks = { verify: (...args) => mockVerify(...args) };
+      this.emails = {
+        send: async (options) => { sentEmails.push(options); return { data: { id: 'alert-1' }, error: null }; },
+      };
     }
   },
 }));
@@ -29,6 +33,22 @@ function makeRes() {
 function buildSupabase() {
   return {
     from(table) {
+      if (table === 'courses') {
+        return {
+          select: () => ({ eq: () => ({ maybeSingle: async () => ({
+            data: { id: 77, title: 'Schmuckkurs Silberring', category_area: 'kunst_handwerk', canton: 'Bern' },
+            error: null,
+          }) }) }),
+        };
+      }
+      if (table === 'profiles') {
+        return {
+          select: () => ({ eq: () => ({ maybeSingle: async () => ({
+            data: { full_name: 'Atelier Silber', email: 'atelier@test.local', lead_email: null },
+            error: null,
+          }) }) }),
+        };
+      }
       if (table !== 'leads') throw new Error(`unexpected table: ${table}`);
       return {
         select: () => ({
@@ -60,8 +80,9 @@ async function callHandler(event = { type: 'email.delivered', created_at: '2026-
 const ORIGINAL_ENV = { ...process.env };
 
 beforeEach(() => {
-  currentLead = { id: 'lead-1', email_delivery_status: 'accepted' };
+  currentLead = { id: 'lead-1', email_delivery_status: 'accepted', course_id: 77, provider_id: 'provider-1' };
   leadUpdates = [];
+  sentEmails = [];
   mockSupabase = buildSupabase();
   mockVerify = vi.fn(() => ({
     type: 'email.delivered',
@@ -144,5 +165,45 @@ describe('Resend-Webhook', () => {
     const res = await callHandler();
 
     expect(res._status).toBe(503);
+  });
+
+  it('warnt info@kursnavi.ch, wenn die Anbieter-Mail unterdrückt wurde', async () => {
+    mockVerify = vi.fn(() => ({
+      type: 'email.suppressed',
+      created_at: '2026-08-24T12:03:00Z',
+      data: { email_id: 'resend-1' },
+    }));
+
+    const res = await callHandler();
+
+    expect(res._status).toBe(200);
+    expect(res._body.alert_sent).toBe(true);
+    expect(leadUpdates[0]).toEqual(expect.objectContaining({ status: 'failed', email_delivery_status: 'suppressed' }));
+    expect(sentEmails).toHaveLength(1);
+    expect(sentEmails[0].to).toBe('info@kursnavi.ch');
+    expect(sentEmails[0].subject).toContain('Schmuckkurs Silberring');
+    expect(sentEmails[0].html).toContain('lead-1');
+    expect(sentEmails[0].html).toContain('Atelier Silber');
+    expect(sentEmails[0].html).toContain('atelier@test.local');
+    expect(sentEmails[0].html).toContain('Sperrliste');
+  });
+
+  it('warnt bei einem wiederholt gemeldeten Fehlschlag nur einmal', async () => {
+    mockVerify = vi.fn(() => ({
+      type: 'email.suppressed',
+      created_at: '2026-08-24T12:04:00Z',
+      data: { email_id: 'resend-1' },
+    }));
+    currentLead = { ...currentLead, email_delivery_status: 'suppressed' };
+
+    const res = await callHandler();
+
+    expect(res._status).toBe(200);
+    expect(sentEmails).toHaveLength(0);
+  });
+
+  it('warnt nicht bei erfolgreicher Zustellung', async () => {
+    await callHandler();
+    expect(sentEmails).toHaveLength(0);
   });
 });
