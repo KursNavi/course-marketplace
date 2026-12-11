@@ -5,6 +5,7 @@
  * Einwilligung meldet. Statistik-Ereignisse benötigen Statistik-Consent;
  * Ads-Conversions benötigen Marketing-Consent.
  */
+import { CAMPAIGN_PARAMS, CLICK_ID_PARAMS, pickTrackingParams } from './trackingParams.js';
 
 function hasConsent(category) {
   if (typeof window === 'undefined') return false;
@@ -41,13 +42,16 @@ function gtagSafe(category, ...args) {
     // GA4 otherwise attaches the browser's full location and referrer to events.
     // Keep the sanitized context on the event itself so this does not create
     // extra gtag calls and every SPA route uses its own current path.
+    // Von der Query bleiben nur Kampagnen-Parameter (und Klick-IDs mit
+    // Marketing-Consent) — ohne sie ordnet GA4 Besuche aus Anzeigen und
+    // Newslettern als "Unassigned" bzw. "Direct" ein.
     const eventArgs = [...args];
     if (eventArgs[0] === 'event') {
       const params = eventArgs[2] && typeof eventArgs[2] === 'object' ? eventArgs[2] : {};
       eventArgs[2] = {
         ...params,
-        page_location: `${window.location.origin}${analyticsPath(window.location.pathname)}`,
-        page_referrer: '',
+        page_location: analyticsLocation(),
+        page_referrer: analyticsReferrer(),
       };
     }
     window.gtag(...eventArgs);
@@ -157,9 +161,59 @@ function readLandingContext() {
 
 let landingContext = readLandingContext();
 
+// --- GA4-Seitenaufrufe -----------------------------------------------------
+// Beim Erstbesuch ist der Cookie-Banner offen, wenn die App ihren ersten
+// Seitenaufruf meldet. Früher ging dieser Aufruf verloren: GA4 sah nach der
+// Einwilligung nur Folge-Events ohne page_view — die Einstiegsseite wurde zu
+// "(not set)". Der zuletzt gemeldete Seitenaufruf wartet deshalb (nur im
+// Arbeitsspeicher) auf die Einwilligung und wird dann genau einmal gesendet.
+let pendingPageView = null;
+let pageViewsSent = 0;
+
 /** Nur für Tests: simuliert einen neuen Seitenaufruf. */
 export function resetLandingContextForTests() {
   landingContext = readLandingContext();
+  pendingPageView = null;
+  pageViewsSent = 0;
+}
+
+/**
+ * Kampagnen-Parameter für page_location. Ohne eigene Parameter in der
+ * aktuellen Adresse gelten bis zum ersten gesendeten Seitenaufruf die der
+ * Einstiegsadresse — so trägt der verspätete Einstiegs-page_view nach der
+ * Einwilligung trotzdem utm_* und (mit Marketing-Consent) die Klick-ID.
+ */
+function analyticsTrackingQuery() {
+  const allowed = hasConsent('marketing') ? [...CAMPAIGN_PARAMS, ...CLICK_ID_PARAMS] : CAMPAIGN_PARAMS;
+  const sanitize = (params) => {
+    const cleaned = new URLSearchParams();
+    params.forEach((value, name) => {
+      const safe = cleanCampaignValue(value, 200);
+      if (safe) cleaned.set(name, safe);
+    });
+    return cleaned;
+  };
+  let tracking = sanitize(pickTrackingParams(window.location.search, allowed));
+  if (!tracking.toString() && pageViewsSent === 0 && landingContext) {
+    tracking = sanitize(pickTrackingParams(landingContext.params.toString(), allowed));
+  }
+  return tracking.toString();
+}
+
+function analyticsLocation() {
+  const query = analyticsTrackingQuery();
+  return `${window.location.origin}${analyticsPath(window.location.pathname)}${query ? `?${query}` : ''}`;
+}
+
+/**
+ * Nur der Ursprung einer externen Herkunftsseite (z. B. https://www.google.com/)
+ * und nur bis zum ersten gesendeten Seitenaufruf — danach ist jede weitere
+ * Seite eine interne Navigation. Pfad und Query der Herkunft werden nie
+ * weitergegeben.
+ */
+function analyticsReferrer() {
+  if (pageViewsSent > 0 || !landingContext?.referrer) return '';
+  return `https://${landingContext.referrer}/`;
 }
 
 function attributionFromParams(params, { landingPage, referrer, marketingConsent }) {
@@ -299,14 +353,71 @@ export function trackAdsSignupConversion() {
   });
 }
 
-/** SPA Pageview — wird bei jedem Routenwechsel aufgerufen */
+/**
+ * SPA-Pageview — wird beim Start und bei jedem echten Routenwechsel
+ * (pushState, Zurück/Vor) aufgerufen. Ohne Statistik-Consent wartet der
+ * Aufruf, bis flushPendingPageView() nach der Einwilligung läuft.
+ */
 export function trackPageView(path, title) {
+  pendingPageView = { path, title };
+  flushPendingPageView();
+}
+
+/**
+ * Die Adresse der aktuellen Seite wurde ersetzt (replaceState, z. B. die
+ * kanonische Kurs-URL oder ein Filterwechsel). Das ist KEIN neuer
+ * Seitenaufruf. Wartet der Seitenaufruf noch auf die Einwilligung, zählt er
+ * danach mit der neuen Adresse.
+ */
+export function updatePendingPageView(path, title) {
+  if (!pendingPageView) return;
+  pendingPageView = { path, title: title || pendingPageView.title };
+}
+
+/**
+ * Sendet den wartenden Seitenaufruf, sobald Statistik-Consent vorliegt —
+ * höchstens einmal. Wird nach jedem Routenwechsel und von den
+ * Cookiebot-Events (Zustimmung, Consent bereit) aufgerufen.
+ */
+export function flushPendingPageView() {
   captureCurrentAttribution();
+  if (!pendingPageView || !hasConsent('statistics')) return false;
+  const { path, title } = pendingPageView;
+  pendingPageView = null;
   gtagSafe('statistics', 'event', 'page_view', {
     page_path: analyticsPath(path),
     page_title: title,
   });
+  pageViewsSent += 1;
   contentsquareSafe('Page Viewed');
+  return true;
+}
+
+/**
+ * Klick auf eine externe Anbieter-Website (nur bezahlte Pakete zeigen sie).
+ * link_url ohne Query und Hash — dort hängen oft fremde Kampagnen-Parameter.
+ */
+export function trackOutboundClick({ providerSlug, linkUrl, placement } = {}) {
+  let safeUrl = '';
+  let linkDomain = '';
+  try {
+    const raw = String(linkUrl || '').trim();
+    const parsed = new URL(/^https?:\/\//i.test(raw) ? raw : `https://${raw}`);
+    if (['http:', 'https:'].includes(parsed.protocol)) {
+      safeUrl = `${parsed.origin}${parsed.pathname}`;
+      linkDomain = parsed.hostname;
+    }
+  } catch {
+    // Ungültige Adresse: Klick trotzdem ohne URL zählen.
+  }
+  gtagSafe('statistics', 'event', 'outbound_click', {
+    provider_slug: cleanAttributionValue(providerSlug || '', 120) || '(unknown)',
+    link_url: safeUrl,
+    link_domain: linkDomain,
+    outbound: true,
+    ...(placement ? { placement } : {}),
+  });
+  contentsquareSafe('Provider Website Clicked');
 }
 
 /** Google-Ads-Landingpage angesehen (GA4, kein personenbeziehbarer Wert). */

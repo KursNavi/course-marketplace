@@ -11,6 +11,10 @@ export const SEARCH_STRINGS = {
   results_for: (n, q) => `${n} Ergebnis${n === 1 ? '' : 'se'} für «${q}»`,
   results_loading: 'Lade Ergebnisse\u2026',
 
+  // Schrittweises Laden der Trefferliste
+  results_progress: (shown, total) => `${shown} von ${total} Kursen angezeigt`,
+  btn_load_more: 'Weitere Kurse laden',
+
   // Empty state A: no matches (filters too restrictive)
   no_matches_title: 'Keine Treffer',
   no_matches_text: 'Versuch es mit weniger Filtern oder einem anderen Suchbegriff.',

@@ -22,6 +22,18 @@ import RadiusSearchPanel from './RadiusSearchPanel';
 import MapErrorBoundary from './MapErrorBoundary';
 import { buildMapMarkers, countGeoStatuses } from '../lib/courseGeo';
 
+// --- SCHRITTWEISES LADEN DER TREFFERLISTE ---
+// Gefiltert, sortiert und gezählt wird weiterhin über ALLE passenden Kurse
+// (Umkreis, Relevanz-Sortierung, Filteroptionen und Karte brauchen die ganze
+// Treffermenge). Nur das Rendering der Kurskarten ist auf 24 begrenzt, damit
+// die Seite auf dem Handy nicht hunderte Karten gleichzeitig aufbauen muss.
+const SEARCH_PAGE_SIZE = 24;
+
+// Merkt sich (nur im Arbeitsspeicher dieses Tabs) wie viele Karten für welche
+// Suche sichtbar waren. Wer von Karte 40 in einen Kurs und wieder zurück geht,
+// landet so wieder in derselben Liste statt nur bei den ersten 24.
+let rememberedResultsPage = null;
+
 // Die Kartenbibliothek wird erst geladen, wenn die Kartenansicht geöffnet wird.
 // Besucher, die nur die Liste nutzen, laden kein Kartenpaket.
 const CourseMap = React.lazy(() => import('./CourseMap'));
@@ -639,6 +651,35 @@ const SearchPageView = ({
             preferDated: Boolean(filterDateFrom || filterDateTo),
         });
     }, [filteredCourses, filterDateFrom, filterDateTo, sortSeed, searchQuery]);
+
+    // Jede Änderung an Suche, Filtern oder Sortierung ergibt einen neuen
+    // Schlüssel — die Liste beginnt dann wieder bei den ersten 24 Treffern.
+    // Eine reine Hintergrund-Aktualisierung des Katalogs ändert den Schlüssel
+    // nicht und klappt die Liste deshalb nicht unter dem Nutzer zusammen.
+    const resultsResetKey = JSON.stringify([
+        searchQuery, searchType, searchArea, searchSpecialty, searchFocus,
+        selectedLocations, filterLevel, selectedLanguages, selectedDeliveryTypes,
+        filterDateFrom, filterDateTo, filterPriceMax, filterPro, filterDirectBooking,
+        selectedSaule, selectedKursart,
+        radiusActive ? [radiusOrigin?.id ?? null, radiusOrigin?.lat ?? null, radiusOrigin?.lng ?? null, radiusKm] : null,
+    ]);
+    const [resultsPage, setResultsPage] = React.useState(() => (
+        rememberedResultsPage?.key === resultsResetKey
+            ? rememberedResultsPage
+            : { key: resultsResetKey, count: SEARCH_PAGE_SIZE }
+    ));
+    const visibleCount = resultsPage.key === resultsResetKey ? resultsPage.count : SEARCH_PAGE_SIZE;
+    const visibleCourses = useMemo(
+        () => sortedCourses.slice(0, visibleCount),
+        [sortedCourses, visibleCount]
+    );
+    const hasMoreCourses = sortedCourses.length > visibleCourses.length;
+    const loadMoreCourses = useCallback(() => {
+        setResultsPage({ key: resultsResetKey, count: visibleCount + SEARCH_PAGE_SIZE });
+    }, [resultsResetKey, visibleCount]);
+    useEffect(() => {
+        rememberedResultsPage = { key: resultsResetKey, count: visibleCount };
+    }, [resultsResetKey, visibleCount]);
 
     // --- UMKREIS UND KARTE ---
     // Beides arbeitet auf sortedCourses, also auf genau der Treffermenge und
@@ -1384,7 +1425,7 @@ const SearchPageView = ({
                 {/* --- RESULTS LIST (vertikale Trefferliste statt Kartenraster) --- */}
                 {!loading && !fetchError && !mapView && filteredCourses.length > 0 && (
                   <div className="flex flex-col gap-3" data-testid="course-grid">
-                    {sortedCourses.flatMap((course, courseIndex) => {
+                    {visibleCourses.flatMap((course, courseIndex) => {
                       const bereichConfig = searchArea ? getBereichByAreaSlug(searchArea) : null;
                       const showRatgeberHere = bereichConfig && courseIndex === 6 && sortedCourses.length > 3;
                       const segTheme = bereichConfig ? (SEGMENT_CONFIG[bereichConfig.typeKey] || SEGMENT_CONFIG.beruflich) : null;
@@ -1578,6 +1619,26 @@ const SearchPageView = ({
 
                       return items;
                     })}
+                  </div>
+                )}
+
+                {/* --- MEHR LADEN: Fortschritt + Button unter der Trefferliste --- */}
+                {!loading && !fetchError && !mapView && filteredCourses.length > 0 && (
+                  <div className="mt-6 flex flex-col items-center gap-3" data-testid="results-pagination">
+                    <p className="text-sm text-gray-600" aria-live="polite" data-testid="results-progress">
+                      {SEARCH_STRINGS.results_progress(visibleCourses.length, sortedCourses.length)}
+                    </p>
+                    {hasMoreCourses && (
+                      <button
+                        type="button"
+                        onClick={loadMoreCourses}
+                        data-testid="btn-load-more"
+                        className="min-h-12 w-full sm:w-auto inline-flex items-center justify-center gap-2 rounded-lg border-2 border-primary bg-white px-6 py-3 text-base font-bold text-primary transition hover:bg-orange-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
+                      >
+                        <ArrowDown className="h-5 w-5" aria-hidden="true" />
+                        {SEARCH_STRINGS.btn_load_more}
+                      </button>
+                    )}
                   </div>
                 )}
 

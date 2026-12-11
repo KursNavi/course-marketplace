@@ -9,6 +9,7 @@ import { getCourseCategoryText } from '../lib/courseMetadata';
 import { getRobotsPolicy } from '../lib/seoUtils';
 import { buildProviderJsonLdList, buildProviderSeo } from '../lib/providerSeo';
 import { formatLocationWithCanton } from '../lib/constants';
+import { trackOutboundClick } from '../lib/analytics';
 
 const SORT_OPTIONS = [
   { value: 'newest', label: 'Neueste zuerst' },
@@ -443,6 +444,8 @@ export default function ProviderProfilePage({ t, setView, setSelectedCourse }) {
                   href={provider.websiteUrl}
                   target="_blank"
                   rel={entitlements.homepageLinkRel}
+                  data-testid="provider-website-link"
+                  onClick={() => trackOutboundClick({ providerSlug: provider.slug || slug, linkUrl: provider.websiteUrl, placement: 'provider_profile_header' })}
                   className="flex items-center justify-center px-4 py-2.5 bg-gray-100 text-gray-700 rounded-lg font-medium hover:bg-gray-200 transition-colors"
                 >
                   <Globe className="w-4 h-4 mr-2" />
@@ -686,6 +689,7 @@ export default function ProviderProfilePage({ t, setView, setSelectedCourse }) {
                         href={provider.websiteUrl}
                         target="_blank"
                         rel={entitlements.homepageLinkRel}
+                        onClick={() => trackOutboundClick({ providerSlug: provider.slug || slug, linkUrl: provider.websiteUrl, placement: 'provider_profile_contact' })}
                         className="font-medium text-gray-900 hover:text-orange-600 transition-colors break-all"
                       >
                         {provider.websiteUrl.replace(/^https?:\/\//, '').replace(/\/$/, '')}

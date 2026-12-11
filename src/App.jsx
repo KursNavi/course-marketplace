@@ -12,7 +12,8 @@ import { refreshCoursesAfterMutation } from './lib/courseRefresh';
 import { hasCompleteCourseCategory } from './lib/courseStatus';
 import { mergeImpersonatedCourses } from './lib/impersonationCourses';
 import { getHomepageLinkRel } from './lib/entitlements';
-import { trackPageView, trackPurchase } from './lib/analytics';
+import { flushPendingPageView, trackPageView, trackPurchase, updatePendingPageView } from './lib/analytics';
+import { withTrackingParams } from './lib/trackingParams';
 import { trackContentsquareRouteChange } from './lib/contentsquare';
 import { useTaxonomy } from './hooks/useTaxonomy';
 import { getSearchAreaSlugs } from './lib/searchAreaAliases';
@@ -1294,7 +1295,7 @@ export default function KursNaviPro() {  // 1. Initial State Logic
 
               // Silent Fix: Wenn die aktuelle URL nicht der Canonical entspricht (falsche Kategorie oder Legacy), korrigieren.
               if (window.location.pathname !== canonicalPath) {
-                window.history.replaceState({ view: 'detail', courseId: found.id }, '', canonicalPath);
+                window.history.replaceState({ view: 'detail', courseId: found.id }, '', withTrackingParams(canonicalPath));
               }
           } else {
               // --- SEO: 301 Redirect for expired/missing courses ---
@@ -1304,7 +1305,7 @@ export default function KursNaviPro() {  // 1. Initial State Logic
                   if (parts.length >= 3) {
                       // Redirect to category-location page: /courses/topic/location/
                       const redirectPath = `/${parts[0]}/${parts[1]}/${parts[2]}/`;
-                      window.history.replaceState({ view: 'category-location' }, '', redirectPath);
+                      window.history.replaceState({ view: 'category-location' }, '', withTrackingParams(redirectPath));
                       setView('category-location');
                   } else {
                       // Fallback to search
@@ -1312,7 +1313,7 @@ export default function KursNaviPro() {  // 1. Initial State Logic
                   }
               } else {
                   // Legacy URL without category info - redirect to search
-                  window.history.replaceState({ view: 'search' }, '', '/search');
+                  window.history.replaceState({ view: 'search' }, '', withTrackingParams('/search'));
                   setView('search');
               }
           }
@@ -1856,7 +1857,7 @@ export default function KursNaviPro() {  // 1. Initial State Logic
         // Sekunden später unter dem Nutzer wegspringen.
         const canonicalPath = buildCoursePath(course);
         if (canonicalPath && window.location.pathname !== canonicalPath) {
-          window.history.replaceState({ view: 'detail', courseId: course.id }, '', canonicalPath);
+          window.history.replaceState({ view: 'detail', courseId: course.id }, '', withTrackingParams(canonicalPath));
         }
       })
       .catch(() => {
@@ -1937,7 +1938,7 @@ export default function KursNaviPro() {  // 1. Initial State Logic
           if (parts.length >= 4) {
             // Redirect to /courses/topic/location/
             const redirectPath = `/${parts[0]}/${parts[1]}/${parts[2]}/`;
-            window.history.replaceState({ view: 'category-location' }, '', redirectPath);
+            window.history.replaceState({ view: 'category-location' }, '', withTrackingParams(redirectPath));
             setSelectedCourse(null);
             setView('category-location');
             return;
@@ -1947,7 +1948,7 @@ export default function KursNaviPro() {  // 1. Initial State Logic
         // Fallback: Kurs nicht gefunden und keine category -> zur Suche
         setSelectedCourse(null);
         setView('search');
-        window.history.replaceState({ view: 'search' }, '', '/search');
+        window.history.replaceState({ view: 'search' }, '', withTrackingParams('/search'));
         return;
       }
 
@@ -2098,7 +2099,11 @@ export default function KursNaviPro() {  // 1. Initial State Logic
 
     window.history.replaceState = function (...args) {
       const ret = originalReplaceState.apply(this, args);
-      window.dispatchEvent(new Event('locationchange'));
+      // Markiert als reine Adress-Korrektur (kanonische URL, Filterstand):
+      // Routing läuft wie bisher, GA4 zählt aber keinen neuen Seitenaufruf.
+      const event = new Event('locationchange');
+      event.kursnaviHistoryKind = 'replace';
+      window.dispatchEvent(event);
       return ret;
     };
 
@@ -2108,17 +2113,39 @@ export default function KursNaviPro() {  // 1. Initial State Logic
       window.dispatchEvent(new Event('locationchange'));
     };
 
-    // GA4 Pageview bei jedem Routenwechsel (setTimeout damit document.title aktuell ist)
-    const trackRoute = () => {
+    // GA4-Pageview bei jedem echten Routenwechsel (pushState, Zurück/Vor,
+    // Start der App). setTimeout, damit document.title aktuell ist. Mehrere
+    // Signale im selben Durchlauf (z. B. pushState plus ein zusätzliches
+    // manuelles locationchange aus Menü-Links) ergeben genau einen page_view.
+    // replaceState zählt nie als neuer Seitenaufruf — es aktualisiert nur einen
+    // noch auf die Einwilligung wartenden Seitenaufruf auf die neue Adresse.
+    let scheduledRouteKind = null;
+    const trackRoute = (event) => {
+      const kind = event?.kursnaviHistoryKind === 'replace' ? 'replace' : 'navigate';
+      if (scheduledRouteKind) {
+        if (kind === 'navigate') scheduledRouteKind = 'navigate';
+        return;
+      }
+      scheduledRouteKind = kind;
       setTimeout(() => {
+        const routeKind = scheduledRouteKind;
+        scheduledRouteKind = null;
         trackContentsquareRouteChange();
-        trackPageView(window.location.pathname + window.location.search, document.title);
+        const routePathForAnalytics = window.location.pathname + window.location.search;
+        if (routeKind === 'navigate') trackPageView(routePathForAnalytics, document.title);
+        else updatePendingPageView(routePathForAnalytics, document.title);
       }, 0);
     };
+
+    // Erst-Besuch: Der Seitenaufruf wartet, bis Cookiebot die Einwilligung
+    // meldet, und wird dann genau einmal gesendet (inkl. utm_*/gclid).
+    const flushPageViewAfterConsent = () => { flushPendingPageView(); };
 
     window.addEventListener('popstate', handlePopState);
     window.addEventListener('locationchange', syncFromUrl);
     window.addEventListener('locationchange', trackRoute);
+    window.addEventListener('CookiebotOnConsentReady', flushPageViewAfterConsent);
+    window.addEventListener('CookiebotOnAccept', flushPageViewAfterConsent);
 
     // Initial einmal synchronisieren
     syncFromUrl();
@@ -2128,6 +2155,8 @@ export default function KursNaviPro() {  // 1. Initial State Logic
       window.removeEventListener('popstate', handlePopState);
       window.removeEventListener('locationchange', syncFromUrl);
       window.removeEventListener('locationchange', trackRoute);
+      window.removeEventListener('CookiebotOnConsentReady', flushPageViewAfterConsent);
+      window.removeEventListener('CookiebotOnAccept', flushPageViewAfterConsent);
       window.history.pushState = originalPushState;
       window.history.replaceState = originalReplaceState;
     };
@@ -2167,7 +2196,8 @@ export default function KursNaviPro() {  // 1. Initial State Logic
     }
     if (searchMapView) params.set('map', '1');
 
-    const newUrl = '/search' + (params.toString() ? '?' + params.toString() : '');
+    // Kampagnen-Parameter (utm_*, gclid …) bleiben beim Filter-Abgleich stehen.
+    const newUrl = withTrackingParams('/search' + (params.toString() ? '?' + params.toString() : ''));
     const currentUrl = window.location.pathname + window.location.search;
     if (currentUrl !== newUrl) {
       isUrlSyncingRef.current = true;

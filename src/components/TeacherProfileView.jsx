@@ -2,6 +2,7 @@ import React, { useEffect, useState, useMemo } from 'react';
 import { ArrowLeft, CheckCircle, Shield, Globe, Mail, MapPin, Search, SortAsc } from 'lucide-react';
 import { getPriceLabel } from '../lib/formatPrice';
 import { DEFAULT_COURSE_IMAGE } from '../lib/imageUtils';
+import { trackOutboundClick } from '../lib/analytics';
 
 const fallbackImage = DEFAULT_COURSE_IMAGE;
 
@@ -132,7 +133,7 @@ const TeacherProfileView = ({ teacher, courses, setView, setSelectedCourse, t })
                         <div className="bg-white p-6 rounded-2xl shadow-sm border border-gray-100 space-y-3">
                             <h3 className="font-bold text-dark text-sm mb-2">Kontakt</h3>
                             {teacher.website_url && (
-                                <a href={teacher.website_url} target="_blank" rel="nofollow noopener" className="flex items-center text-sm text-gray-600 hover:text-primary transition-colors">
+                                <a href={teacher.website_url} target="_blank" rel="nofollow noopener" onClick={() => trackOutboundClick({ providerSlug: teacher.slug, linkUrl: teacher.website_url, placement: 'teacher_profile' })} className="flex items-center text-sm text-gray-600 hover:text-primary transition-colors">
                                     <Globe className="w-4 h-4 mr-2 text-gray-400 shrink-0" />
                                     <span className="truncate">{teacher.website_url.replace(/^https?:\/\//, '')}</span>
                                 </a>
