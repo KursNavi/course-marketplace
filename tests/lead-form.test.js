@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   buildLeadIntentFields,
+  isTeamEventEligible,
   leadServerErrorType,
   parseGroupSize,
   validateLeadForm,
@@ -58,5 +59,77 @@ describe('Anfrageformular: Fehlerarten fürs Tracking', () => {
     expect(leadServerErrorType(429)).toBe('rate_limited');
     expect(leadServerErrorType(400)).toBe('rejected');
     expect(leadServerErrorType(500)).toBe('server_error');
+  });
+});
+
+describe('Anfrageformular: Wann gibt es das Teamevent-Häkchen?', () => {
+  const category = (type, area, extra = {}) => ({ category_type: type, category_area: area, ...extra });
+  const teamCourse = (extra = {}) => ({
+    title: 'Teamevent: Gemeinsam kochen',
+    all_categories: [category('professionell', 'teamentwicklung_zusammenarbeit', { area_id: 34 })],
+    beruf_saeulen: ['workshop'],
+    ...extra,
+  });
+  const hobbyWorkshop = (area, extra = {}) => ({
+    title: 'Silberring schmieden',
+    category_type: 'privat',
+    category_area: area,
+    privat_kursart: 'workshop_event',
+    ...extra,
+  });
+
+  it('zeigt es bei allen Kursen der Teamentwicklung, auch mit Vorauswahl Fachkurs', () => {
+    expect(isTeamEventEligible(teamCourse())).toBe(true);
+    expect(isTeamEventEligible(teamCourse({ beruf_saeulen: ['fachkurs'] }))).toBe(true);
+    // Erkennung auch über ID oder URL-Schreibweise des Bereichs.
+    expect(isTeamEventEligible({ title: 'Teamtag', all_categories: [{ category_type: 'professionell', category_area: 'x', area_id: '34' }] })).toBe(true);
+    expect(isTeamEventEligible({ title: 'Teamtag', category_type: 'beruflich', category_area: 'teamentwicklung-zusammenarbeit' })).toBe(true);
+  });
+
+  it('zeigt es bei einmaligen Workshops in Kunst, Kochen und Nachhaltigkeit', () => {
+    for (const area of ['kunst', 'kunst_kreativ', 'kreativitaet', 'kochen_backen', 'kochen-backen', 'nachhaltigkeit_alltag']) {
+      expect(isTeamEventEligible(hobbyWorkshop(area))).toBe(true);
+    }
+    expect(isTeamEventEligible({ title: 'Malen', privat_kursart: 'workshop_event', all_categories: [category('privat', 'irgendwas', { area_id: 12 })] })).toBe(true);
+    // Alte Schreibweise des Segments.
+    expect(isTeamEventEligible(hobbyWorkshop('kunst', { category_type: 'privat_hobby' }))).toBe(true);
+  });
+
+  it('nicht bei Hobbykursen, die kein einmaliger Workshop sind', () => {
+    for (const kursart of ['einfuehrungskurs', 'wochenkurs', 'retreat_intensiv', null]) {
+      expect(isTeamEventEligible(hobbyWorkshop('kunst', { privat_kursart: kursart }))).toBe(false);
+    }
+  });
+
+  it('nicht in anderen Bereichen', () => {
+    expect(isTeamEventEligible(hobbyWorkshop('yoga_achtsamkeit'))).toBe(false);
+    expect(isTeamEventEligible(hobbyWorkshop('sprachen'))).toBe(false);
+    expect(isTeamEventEligible({ title: 'Projektmanagement', category_type: 'professionell', category_area: 'wirtschaft_management', beruf_saeulen: ['workshop'] })).toBe(false);
+    expect(isTeamEventEligible({ title: 'Kurs ohne Kategorie' })).toBe(false);
+    expect(isTeamEventEligible(null)).toBe(false);
+  });
+
+  it('nie bei Kinder- & Jugendkursen', () => {
+    expect(isTeamEventEligible(hobbyWorkshop('kreativitaet', { category_type: 'kinder' }))).toBe(false);
+    expect(isTeamEventEligible(hobbyWorkshop('kunst', { category_type: 'kinder_jugend' }))).toBe(false);
+    expect(isTeamEventEligible(hobbyWorkshop('kunst', { all_categories: [category('kinder', 'kreativitaet')] }))).toBe(false);
+    expect(isTeamEventEligible(hobbyWorkshop('kunst', { kinder_kursart: 'kindergeburtstag' }))).toBe(false);
+    expect(isTeamEventEligible(teamCourse({ all_categories: [category('kinder', 'teamentwicklung_zusammenarbeit')] }))).toBe(false);
+  });
+
+  it('nie bei Lehrgängen, Ausbildungen und mehrwöchigen Kursen', () => {
+    expect(isTeamEventEligible(teamCourse({ beruf_saeulen: ['zertifikatslehrgang'] }))).toBe(false);
+    expect(isTeamEventEligible(teamCourse({ beruf_saeulen: ['workshop', 'ausbildung'] }))).toBe(false);
+    for (const title of ['CAS Teamleitung', 'Ausbildung Teamcoach', 'Teamcoach-Lehrgang', 'Diplom Teamentwicklung', 'Fachausweis Führung', 'Zertifikatskurs Teamarbeit', 'MAS Leadership', 'Mehrwöchiger Teamkurs']) {
+      expect(isTeamEventEligible(teamCourse({ title }))).toBe(false);
+    }
+    expect(isTeamEventEligible(hobbyWorkshop('kunst', { title: 'Studienjahr Kunst Grundlagen' }))).toBe(false);
+    // Der Artikel "das" ist kein DAS-Lehrgang.
+    expect(isTeamEventEligible(teamCourse({ title: 'Das Teamevent für Ihre Firma' }))).toBe(true);
+
+    const longEvent = { start_date: '2026-03-02T08:00:00Z', end_date: '2026-03-30T17:00:00Z' };
+    const weekendEvent = { start_date: '2026-03-07T08:00:00Z', end_date: '2026-03-08T17:00:00Z' };
+    expect(isTeamEventEligible(teamCourse({ course_events: [longEvent] }))).toBe(false);
+    expect(isTeamEventEligible(teamCourse({ course_events: [weekendEvent, { start_date: '2026-04-01T08:00:00Z', end_date: null }] }))).toBe(true);
   });
 });

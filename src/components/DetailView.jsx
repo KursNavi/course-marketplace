@@ -21,7 +21,7 @@ import {
     trackLeadSubmitted,
     trackPurchase,
 } from '../lib/analytics';
-import { GROUP_SIZE_MAX, LEAD_RESPONSE_TIME_TEXT, buildLeadIntentFields, leadServerErrorType, validateLeadForm } from '../lib/leadForm';
+import { GROUP_SIZE_MAX, LEAD_RESPONSE_TIME_TEXT, buildLeadIntentFields, isTeamEventEligible, leadServerErrorType, validateLeadForm } from '../lib/leadForm';
 import { getRobotsPolicy } from '../lib/seoUtils';
 import { getRelatedCourses } from '../lib/courseRecommendations';
 import { buildLeadConfirmationPath } from '../lib/leadConfirmation';
@@ -40,6 +40,8 @@ const DetailView = ({ course, courses, setView, t, setSelectedTeacher, user, set
     const [leadTeamEvent, setLeadTeamEvent] = useState(false);
     const [leadFieldErrors, setLeadFieldErrors] = useState({});
     const [leadSubmitError, setLeadSubmitError] = useState(null);
+    // Teamevent-Häkchen nur bei passenden Kursen (siehe isTeamEventEligible).
+    const showTeamEventOption = isTeamEventEligible(course);
 
     const [showSavePrompt, setShowSavePrompt] = useState(false);
     const [pendingExternalUrl, setPendingExternalUrl] = useState(null);
@@ -464,7 +466,7 @@ const DetailView = ({ course, courses, setView, t, setSelectedTeacher, user, set
         const formValues = {
             name: fd.get('name'),
             email: fd.get('email'),
-            teamEvent: leadTeamEvent,
+            teamEvent: showTeamEventOption && leadTeamEvent,
             groupSize: fd.get('groupSize'),
         };
 
@@ -1379,6 +1381,7 @@ const DetailView = ({ course, courses, setView, t, setSelectedTeacher, user, set
                                     {leadFieldErrors.email && <p id="lead-email-error" className="mt-1 text-sm text-red-600">{leadFieldErrors.email.message}</p>}
                                 </div>
                                 <div><label className="block text-sm font-semibold text-gray-700 mb-1" htmlFor="lead-message">Nachricht <span className="font-normal text-gray-500">(optional)</span></label><textarea id="lead-message" name="message" rows="3" className="w-full p-3 text-base bg-gray-50 rounded-lg border border-transparent focus:bg-white focus:border-primary outline-none transition"></textarea></div>
+                                {showTeamEventOption && (
                                 <div>
                                     <label htmlFor="lead-team-event" className="flex items-start gap-3 rounded-lg border border-gray-200 p-3 cursor-pointer hover:bg-gray-50 transition">
                                         <input id="lead-team-event" name="teamEvent" type="checkbox" checked={leadTeamEvent} onChange={(event) => { setLeadTeamEvent(event.target.checked); if (!event.target.checked) setLeadFieldErrors(({ groupSize: _removed, ...rest }) => rest); }} className="mt-0.5 h-5 w-5 shrink-0 rounded border-gray-300 accent-primary" />
@@ -1392,6 +1395,7 @@ const DetailView = ({ course, courses, setView, t, setSelectedTeacher, user, set
                                         </div>
                                     )}
                                 </div>
+                                )}
                                 {leadSubmitError && (
                                     <div role="alert" className="flex items-start gap-2 rounded-lg bg-red-50 p-3 text-sm text-red-700">
                                         <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
