@@ -5,6 +5,39 @@ import {
   deliveryStatusFromResendEvent,
   shouldApplyDeliveryStatus,
 } from './_lib/lead-email-delivery.js';
+import { LEAD_ALERT_DELIVERY_STATUSES, sendLeadDeliveryAlert } from './_lib/lead-admin-alert.js';
+import { getBaseUrl } from './_lib/base-url.js';
+import { buildCanonicalCoursePath } from '../src/lib/courseUrl.js';
+
+/**
+ * Lädt Kurs und Anbieter zur Lead-Warnung. Fehlende Angaben sind kein Grund,
+ * die Warnung auszulassen — sie geht dann eben mit der Lead-ID allein raus.
+ */
+async function loadAlertContext(supabase, lead) {
+  let course = { id: lead.course_id };
+  let provider = { id: lead.provider_id };
+  try {
+    if (lead.course_id) {
+      const { data } = await supabase
+        .from('courses')
+        .select('id, title, category_area, canton')
+        .eq('id', lead.course_id)
+        .maybeSingle();
+      if (data) course = { id: data.id, title: data.title, url: `${getBaseUrl()}${buildCanonicalCoursePath(data)}` };
+    }
+    if (lead.provider_id) {
+      const { data } = await supabase
+        .from('profiles')
+        .select('full_name, email, lead_email')
+        .eq('id', lead.provider_id)
+        .maybeSingle();
+      if (data) provider = { id: lead.provider_id, name: data.full_name, email: data.lead_email || data.email };
+    }
+  } catch (error) {
+    console.error('resend-webhook: alert context lookup failed:', error?.message || 'unknown error');
+  }
+  return { course, provider };
+}
 
 // Resend signatures must be verified against the untouched request body.
 export const config = { api: { bodyParser: false } };
@@ -78,7 +111,7 @@ export default async function handler(req, res) {
   const supabase = createClient(supabaseUrl, serviceKey);
   const { data: lead, error: lookupError } = await supabase
     .from('leads')
-    .select('id, email_delivery_status')
+    .select('id, email_delivery_status, course_id, provider_id')
     .eq('email_provider_message_id', providerMessageId)
     .maybeSingle();
 
@@ -114,5 +147,22 @@ export default async function handler(req, res) {
     return res.status(500).json({ error: 'Lead update failed' });
   }
 
-  return res.status(200).json({ received: true, matched: true, updated: true });
+  // Der Anbieter hat die Anfrage nicht erhalten → KursNavi warnen. Nur beim
+  // ersten Fehlschlag: Resend liefert Ereignisse mindestens einmal, ein
+  // wiederholtes "suppressed" soll keine zweite Warnmail auslösen.
+  const alreadyFailed = LEAD_ALERT_DELIVERY_STATUSES.includes(lead.email_delivery_status);
+  let alertSent = false;
+  if (LEAD_ALERT_DELIVERY_STATUSES.includes(deliveryStatus) && !alreadyFailed) {
+    const { course, provider } = await loadAlertContext(supabase, lead);
+    alertSent = await sendLeadDeliveryAlert({
+      resend: new Resend(process.env.RESEND_API_KEY),
+      reason: deliveryStatus,
+      leadId: lead.id,
+      course,
+      provider,
+      errorDetail: event.type,
+    });
+  }
+
+  return res.status(200).json({ received: true, matched: true, updated: true, ...(alertSent ? { alert_sent: true } : {}) });
 }

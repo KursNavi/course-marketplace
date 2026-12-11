@@ -1,6 +1,7 @@
 import React, { useEffect } from 'react';
 import { CheckCircle, Info, Search } from 'lucide-react';
 import { readLeadConfirmationParams } from '../lib/leadConfirmation';
+import { LEAD_RESPONSE_TIME_TEXT } from '../lib/leadForm';
 
 function goToSearch(setView) {
   window.history.pushState({ view: 'search' }, document.title, '/search');
@@ -65,7 +66,7 @@ export default function LeadConfirmationPage({ setView }) {
                 </p>
                 <p className="text-sm text-gray-700">
                   <strong>Antwort erwartet:</strong>{' '}
-                  {formattedDeadline || 'innerhalb von 2 Werktagen'}
+                  {formattedDeadline || LEAD_RESPONSE_TIME_TEXT}
                 </p>
                 <p className="text-sm text-gray-700">
                   Notiere dir bitte die Referenz. Bei Rückfragen kannst du dich an{' '}

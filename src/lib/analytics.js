@@ -68,6 +68,8 @@ function contentsquareSafe(eventName) {
 }
 
 // v2 deliberately drops the previously stored full landing URL and referrer.
+// Gespeichert werden nur der Pfad der Einstiegsseite und der Hostname einer
+// externen Herkunftsseite.
 const ATTRIBUTION_STORAGE_KEY = 'kn_attribution_v2';
 const CONVERSION_DEDUPE_PREFIX = 'kn_conversion_event_';
 
@@ -117,6 +119,71 @@ function analyticsPath(path) {
   }
 }
 
+/**
+ * Nur der Hostname einer externen Herkunftsseite (z. B. "www.google.com"),
+ * nie Pfad oder Query — dort können Suchbegriffe oder Kennungen stehen.
+ * Interne Navigation zählt nicht als Herkunft.
+ */
+function externalReferrerHost() {
+  if (typeof document === 'undefined' || !document.referrer) return null;
+  try {
+    const referrer = new URL(document.referrer);
+    if (referrer.host === window.location.host) return null;
+    return cleanAttributionValue(referrer.hostname, 255);
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Einstiegssituation des Besuchs, einmalig beim Laden der App festgehalten.
+ *
+ * Bisher wurden Kampagnenparameter erst gelesen, wenn schon eine Einwilligung
+ * vorlag. Beim Erstbesuch ist der Cookie-Banner aber meist noch offen, und die
+ * App ersetzt die Adresse einer Kursseite sofort durch ihre kanonische Form —
+ * danach waren utm_* und gclid aus der URL verschwunden und am Lead blieb
+ * alles leer. Der Schnappschuss liegt deshalb nur im Arbeitsspeicher dieses
+ * Tabs: Er wird weder gespeichert noch versendet, solange keine Einwilligung
+ * vorliegt (siehe captureCurrentAttribution).
+ */
+function readLandingContext() {
+  if (typeof window === 'undefined') return null;
+  return {
+    params: new URLSearchParams(window.location.search),
+    landingPage: cleanAttributionValue(window.location.pathname, 500),
+    referrer: externalReferrerHost(),
+  };
+}
+
+let landingContext = readLandingContext();
+
+/** Nur für Tests: simuliert einen neuen Seitenaufruf. */
+export function resetLandingContextForTests() {
+  landingContext = readLandingContext();
+}
+
+function attributionFromParams(params, { landingPage, referrer, marketingConsent }) {
+  return {
+    source: cleanCampaignValue(params.get('utm_source'), 120),
+    medium: cleanCampaignValue(params.get('utm_medium'), 120),
+    campaign: cleanCampaignValue(params.get('utm_campaign'), 180),
+    term: cleanCampaignValue(params.get('utm_term'), 180),
+    content: cleanCampaignValue(params.get('utm_content'), 180),
+    landingPage,
+    referrer,
+    device: window.matchMedia?.('(max-width: 767px)')?.matches ? 'mobile' : 'desktop',
+    gclid: marketingConsent ? cleanCampaignValue(params.get('gclid'), 200) : null,
+    gbraid: marketingConsent ? cleanCampaignValue(params.get('gbraid'), 200) : null,
+    wbraid: marketingConsent ? cleanCampaignValue(params.get('wbraid'), 200) : null,
+  };
+}
+
+function hasCampaignData(attribution) {
+  return Object.entries(attribution).some(([key, value]) =>
+    !['landingPage', 'referrer', 'device'].includes(key) && Boolean(value)
+  );
+}
+
 function captureCurrentAttribution() {
   if (typeof window === 'undefined') return null;
   try {
@@ -129,31 +196,48 @@ function captureCurrentAttribution() {
   const marketingConsent = hasConsent('marketing');
   if (!statisticsConsent && !marketingConsent) return null;
 
-  const params = new URLSearchParams(window.location.search);
-  const current = {
-    source: cleanCampaignValue(params.get('utm_source'), 120),
-    medium: cleanCampaignValue(params.get('utm_medium'), 120),
-    campaign: cleanCampaignValue(params.get('utm_campaign'), 180),
-    content: cleanCampaignValue(params.get('utm_content'), 180),
+  // Kampagnenparameter in der aktuellen Adresse haben Vorrang (neuer Klick
+  // auf eine Anzeige im selben Tab). Sonst gilt die Einstiegsseite.
+  const current = attributionFromParams(new URLSearchParams(window.location.search), {
     landingPage: cleanAttributionValue(window.location.pathname, 500),
-    referrer: null,
-    device: window.matchMedia?.('(max-width: 767px)')?.matches ? 'mobile' : 'desktop',
-    gclid: marketingConsent ? cleanCampaignValue(params.get('gclid'), 200) : null,
-    gbraid: marketingConsent ? cleanCampaignValue(params.get('gbraid'), 200) : null,
-    wbraid: marketingConsent ? cleanCampaignValue(params.get('wbraid'), 200) : null,
-  };
-  const hasCampaignData = Object.entries(current).some(([key, value]) =>
-    !['landingPage', 'referrer', 'device'].includes(key) && Boolean(value)
-  );
+    referrer: landingContext?.referrer || null,
+    marketingConsent,
+  });
+  if (hasCampaignData(current)) {
+    try {
+      window.sessionStorage.setItem(ATTRIBUTION_STORAGE_KEY, JSON.stringify(current));
+    } catch {
+      // Fall back to the current page without persistence.
+    }
+    return current;
+  }
+
+  const landing = landingContext
+    ? attributionFromParams(landingContext.params, {
+      landingPage: landingContext.landingPage,
+      referrer: landingContext.referrer,
+      marketingConsent,
+    })
+    : current;
 
   try {
     const stored = JSON.parse(window.sessionStorage.getItem(ATTRIBUTION_STORAGE_KEY) || 'null');
-    if (stored && !hasCampaignData) return stored;
-    window.sessionStorage.setItem(ATTRIBUTION_STORAGE_KEY, JSON.stringify(current));
+    // Wurde zuerst nur Statistik-Consent erteilt und später Marketing-Consent,
+    // fehlt dem gespeicherten Eintrag die Klick-ID. Dann einmal ergänzen.
+    const hasClickId = (value) => Boolean(value?.gclid || value?.gbraid || value?.wbraid);
+    const landingAddsClickId = hasClickId(landing) && !hasClickId(stored)
+      && stored?.landingPage === landing.landingPage;
+    if (stored && !landingAddsClickId) return stored;
   } catch {
-    // Fall back to the current page without persistence.
+    // Ignore unreadable storage and rebuild from the landing context.
   }
-  return current;
+
+  try {
+    window.sessionStorage.setItem(ATTRIBUTION_STORAGE_KEY, JSON.stringify(landing));
+  } catch {
+    // Fall back to the landing context without persistence.
+  }
+  return landing;
 }
 
 export function getLeadAttribution() {
@@ -290,6 +374,20 @@ export function trackLeadFormStart(courseId, eventId) {
     ...(eventId ? { event_id: eventId } : {}),
   });
   contentsquareSafe('Course Inquiry Form Started');
+}
+
+/**
+ * Fehler im Anfrageformular (Validierung oder Serverantwort).
+ * Nur feste Kennungen für Feld und Fehlerart — nie die Eingabe selbst.
+ */
+export function trackLeadFormError(courseId, { field, errorType, eventId } = {}) {
+  gtagSafe('statistics', 'event', 'lead_form_error', {
+    item_id: String(courseId),
+    error_field: field || 'form',
+    error_type: errorType || 'unknown',
+    ...(eventId ? { event_id: eventId } : {}),
+  });
+  contentsquareSafe('Course Inquiry Form Error');
 }
 
 export function trackLeadSubmitted(courseId, eventId) {

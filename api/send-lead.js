@@ -7,6 +7,7 @@ import { providerMessageIdFromSendResult } from './_lib/lead-email-delivery.js';
 import { getBaseUrl } from './_lib/base-url.js';
 import { buildCanonicalCoursePath } from '../src/lib/courseUrl.js';
 import { COLORS, generateEmailHtml } from './_lib/email-template.js';
+import { sendLeadDeliveryAlert, sendTeamEventLeadNotice } from './_lib/lead-admin-alert.js';
 
 /** Aufbewahrungsfrist des Anfragetextes. Der Lead-Datensatz selbst bleibt. */
 const MESSAGE_RETENTION_DAYS = 60;
@@ -36,12 +37,49 @@ function hashClientIp(req, salt) {
 }
 
 const VALID_TIERS = ['basic', 'pro', 'premium', 'enterprise'];
-const VALID_INTENTS = new Set(['availability', 'price_details', 'advice']);
+// Ältere Werte bleiben gültig. Das Formular sendet heute team_event bzw.
+// single_inquiry (Häkchen "Firmen-Teamevent / Privatgruppe").
+const LEGACY_INTENTS = new Set(['availability', 'price_details', 'advice']);
+const VALID_INTENTS = new Set([...LEGACY_INTENTS, 'team_event', 'single_inquiry']);
 const INTENT_LABELS = Object.freeze({
   availability: 'Termine und Verfügbarkeit',
   price_details: 'Preis und Details',
   advice: 'Beratung zum Kurs',
+  team_event: 'Firmen-Teamevent / Privatgruppe (ab 5 Personen)',
+  // single_inquiry ist der Normalfall und bekommt bewusst kein Label.
 });
+
+const GROUP_SIZE_MAX = 1000;
+
+function normalizeGroupSize(value, intent) {
+  if (intent !== 'team_event') return null;
+  const size = typeof value === 'number' ? value : Number(String(value ?? '').trim());
+  return Number.isInteger(size) && size >= 1 && size <= GROUP_SIZE_MAX ? size : null;
+}
+
+/**
+ * Spalten bzw. Werte, die erst mit einer neueren Migration existieren. Solange
+ * die Migration nicht eingespielt ist, wird der Lead ohne sie gespeichert —
+ * das Anfrageformular darf an einer fehlenden Migration nie scheitern.
+ */
+const PENDING_MIGRATION_FALLBACKS = [
+  {
+    // 20260930120000_add_lead_ip_hash.sql
+    matches: (row, message) => 'requester_ip_hash' in row && /requester_ip_hash/i.test(message),
+    strip: ({ requester_ip_hash: _ignored, ...row }) => row,
+    warning: 'Spalte requester_ip_hash fehlt — Lead wird ohne IP-Hash gespeichert. Migration 20260930_add_lead_ip_hash.sql einspielen.',
+  },
+  {
+    // 20261211120000_lead_team_event_intent.sql
+    matches: (row, message) => /group_size_estimate|leads_lead_intent_check/i.test(message)
+      && ('group_size_estimate' in row || (row.lead_intent && !LEGACY_INTENTS.has(row.lead_intent))),
+    strip: ({ group_size_estimate: _ignored, ...row }) => ({
+      ...row,
+      lead_intent: LEGACY_INTENTS.has(row.lead_intent) ? row.lead_intent : null,
+    }),
+    warning: 'lead_intent team_event/single_inquiry oder group_size_estimate noch nicht freigeschaltet — Lead wird ohne diese Angaben gespeichert. Migration 20261211120000_lead_team_event_intent.sql einspielen.',
+  },
+];
 
 function cleanText(value, maxLength = 255) {
   if (typeof value !== 'string') return null;
@@ -112,6 +150,7 @@ export default async function handler(req, res) {
     message = '',
     phone = '',
     intent,
+    groupSize,
     eventId,
     analyticsConsent = false,
     attribution,
@@ -171,15 +210,17 @@ export default async function handler(req, res) {
     let teacherEmail = null;
     let leadEmail = null;
     let providerTier = null;
+    let providerName = null;
     if (course.user_id) {
       const { data: teacherProfile } = await supabase
         .from('profiles')
-        .select('email, lead_email, package_tier')
+        .select('email, lead_email, package_tier, full_name')
         .eq('id', course.user_id)
         .single();
       teacherEmail = await resolveUserEmail(supabase, course.user_id, teacherProfile?.email);
       leadEmail = normalizeRecipientEmail(teacherProfile?.lead_email) || teacherEmail;
       providerTier = normalizeTier(teacherProfile?.package_tier);
+      providerName = cleanText(teacherProfile?.full_name, 160);
     }
 
     if (!leadEmail) {
@@ -197,6 +238,7 @@ export default async function handler(req, res) {
     const normalizedName = cleanText(name, 160);
     const normalizedPhone = cleanText(phone, 80);
     const normalizedIntent = normalizeIntent(intent);
+    const normalizedGroupSize = normalizeGroupSize(groupSize, normalizedIntent);
     const normalizedEventId = typeof eventId === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(eventId)
       ? eventId
       : randomUUID();
@@ -270,23 +312,34 @@ export default async function handler(req, res) {
       // ist das nicht mehr rekonstruierbar, und die Basic-Ranking-Penalty
       // hängt daran.
       provider_tier_at_lead: providerTier,
+      ...(normalizedGroupSize ? { group_size_estimate: normalizedGroupSize } : {}),
       ...attributionFields,
     };
 
-    // Der IP-Hash wird nur geschrieben, wenn die Spalte existiert. Solange die
-    // Migration 20260930_add_lead_ip_hash.sql nicht eingespielt ist, wuerde der
-    // Insert sonst fehlschlagen — und damit das ganze Anfrageformular.
+    // Neuere Spalten/Werte (IP-Hash, Teamevent) werden nur geschrieben, wenn
+    // die zugehörige Migration eingespielt ist. Sonst würde der Insert
+    // fehlschlagen — und damit das ganze Anfrageformular. Jede Rückfallstufe
+    // greift höchstens einmal.
+    let insertRow = ipHash ? { ...leadRow, requester_ip_hash: ipHash } : leadRow;
     let { data: lead, error: leadError } = await supabase
       .from('leads')
-      .insert(ipHash ? { ...leadRow, requester_ip_hash: ipHash } : leadRow)
+      .insert(insertRow)
       .select('id')
       .single();
 
-    if (leadError && ipHash && /requester_ip_hash/i.test(leadError.message || '')) {
-      console.warn('send-lead: Spalte requester_ip_hash fehlt — Lead wird ohne IP-Hash gespeichert. Migration 20260930_add_lead_ip_hash.sql einspielen.');
+    const appliedFallbacks = new Set();
+    while (leadError) {
+      const message = leadError.message || '';
+      const fallback = PENDING_MIGRATION_FALLBACKS.find((candidate) =>
+        !appliedFallbacks.has(candidate) && candidate.matches(insertRow, message)
+      );
+      if (!fallback) break;
+      appliedFallbacks.add(fallback);
+      console.warn(`send-lead: ${fallback.warning}`);
+      insertRow = fallback.strip(insertRow);
       ({ data: lead, error: leadError } = await supabase
         .from('leads')
-        .insert(leadRow)
+        .insert(insertRow)
         .select('id')
         .single());
     }
@@ -329,14 +382,16 @@ export default async function handler(req, res) {
     }
 
     // 4. E-Mail an Anbieter senden
-    const defaultMessage = normalizedIntent
-      ? `Ich interessiere mich für: ${INTENT_LABELS[normalizedIntent]}.`
+    const intentLabel = normalizedIntent ? INTENT_LABELS[normalizedIntent] || null : null;
+    const defaultMessage = intentLabel
+      ? `Ich interessiere mich für: ${intentLabel}.`
       : 'Ich interessiere mich für diesen Kurs und freue mich über weitere Informationen.';
     const providerMessage = normalizedMessage || defaultMessage;
     const safeName = escapeHtml(normalizedName);
     const safeEmail = escapeHtml(normalizedEmail);
     const safePhone = normalizedPhone ? escapeHtml(normalizedPhone) : null;
-    const safeIntent = normalizedIntent ? escapeHtml(INTENT_LABELS[normalizedIntent]) : null;
+    const safeIntent = intentLabel ? escapeHtml(intentLabel) : null;
+    const safeGroupSize = normalizedGroupSize ? `ca. ${normalizedGroupSize} Personen` : null;
     const safeMessage = escapeHtml(providerMessage).replace(/\n/g, '<br>');
     const safeTitle = escapeHtml(course.title);
     const baseUrl = getBaseUrl(req);
@@ -357,6 +412,7 @@ export default async function handler(req, res) {
         <tr><td style="padding:8px 0; color:#6B7280;">E-Mail:</td><td style="padding:8px 0;"><strong>${safeEmail}</strong></td></tr>
         ${safePhone ? `<tr><td style="padding:8px 0; color:#6B7280;">Telefon:</td><td style="padding:8px 0;"><strong>${safePhone}</strong></td></tr>` : ''}
         ${safeIntent ? `<tr><td style="padding:8px 0; color:#6B7280;">Anliegen:</td><td style="padding:8px 0;"><strong>${safeIntent}</strong></td></tr>` : ''}
+        ${safeGroupSize ? `<tr><td style="padding:8px 0; color:#6B7280;">Gruppengrösse:</td><td style="padding:8px 0;"><strong>${safeGroupSize}</strong></td></tr>` : ''}
       </table>
       <div style="background:#F9FAFB; border-left:3px solid ${COLORS.primary}; padding:16px; border-radius:0 8px 8px 0; margin:20px 0;">
         <p style="margin:0; color:#6B7280; font-size:13px; font-weight:600; margin-bottom:6px;">Nachricht:</p>
@@ -428,6 +484,18 @@ export default async function handler(req, res) {
         console.error('send-lead: Bestätigung an anfragende Person fehlgeschlagen:', confirmationError?.message || 'unknown error');
       }
 
+      // Teamevents sind für KursNavi besonders wertvoll: kurze Info zum
+      // Nachfassen. Wirft nie und ändert die Antwort an die Person nicht.
+      if (normalizedIntent === 'team_event') {
+        await sendTeamEventLeadNotice({
+          resend,
+          leadId: lead.id,
+          course: { id: course.id, title: course.title, url: courseUrl },
+          provider: { id: course.user_id, name: providerName },
+          groupSize: normalizedGroupSize,
+        });
+      }
+
       return res.status(200).json({
         success: true,
         lead_id: lead.id,
@@ -446,6 +514,26 @@ export default async function handler(req, res) {
           email_delivery_updated_at: new Date().toISOString(),
           email_delivery_error_code: 'send_failed',
         }).eq('id', lead.id);
+
+        // Damit die Anfrage nicht unbemerkt verloren geht: KursNavi bekommt
+        // die vollständige Anfrage zum manuellen Weiterleiten. Die BCC-Kopie
+        // ging in diesem Fall ebenfalls nicht raus.
+        await sendLeadDeliveryAlert({
+          resend,
+          reason: 'send_failed',
+          leadId: lead.id,
+          course: { id: course.id, title: course.title, url: courseUrl },
+          provider: { id: course.user_id, name: providerName, email: leadEmail },
+          errorDetail: cleanText(emailErr?.message, 300),
+          requester: {
+            name: normalizedName,
+            email: normalizedEmail,
+            phone: normalizedPhone,
+            intentLabel,
+            groupSize: normalizedGroupSize,
+            message: normalizedMessage,
+          },
+        });
       }
       throw emailErr;
     }
