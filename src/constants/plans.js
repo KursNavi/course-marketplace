@@ -25,7 +25,7 @@ export const PLANS = [
     bookingFactorWithoutKursNavi: 1.0,
 
     features: [
-      { text: "Anbieterprofil" },
+      { text: "Anbieterprofil in der Anbietersuche (ohne Website-Link)", description: "Ihr Profil mit Name, Standort und Kursen erscheint in der Anbietersuche. Interessierte melden sich über die Kursanfrage bei Ihnen." },
       { text: "Normale Kurslistung" },
       { text: "0 hervorgehobene Kurse" },
       { text: "Kein Kursservice inklusive", dim: true },
@@ -61,7 +61,7 @@ export const PLANS = [
     bookingFactorWithoutKursNavi: 1.0,
 
     features: [
-      { text: "Anbieterprofil in der Anbietersuche", isStrong: true },
+      { text: "Hervorgehobenes Anbieterprofil in der Anbietersuche + direkter Website-Link", isStrong: true, description: "Ihr Profil wird in der Anbietersuche mit Partner-Badge hervorgehoben und vor Profilen ohne Paket gezeigt. Besucher gelangen mit einem Klick auf Ihre Website." },
       { text: "5 hervorgehobene Kurse", isStrong: true, description: "Hervorgehobene Kurse erhalten zusätzliche Sichtbarkeit in passenden Suchergebnissen und Empfehlungen. Die Relevanz bleibt entscheidend." },
       { text: "Link zur Anbieterhomepage in jedem hervorgehobenen Kurs", isStrong: true, description: "Jeder hervorgehobene Kurs kann direkt auf die Homepage des Anbieters verlinken." },
       { text: "Verifizierungsprüfung inklusive", isStrong: true, description: "Bezahlpakete enthalten die Verifizierungsprüfung. Das Verifiziert-Badge erscheint nach erfolgreicher Prüfung durch KursNavi – Verifiziert ist ein Vertrauenssignal, keine Ranking-Garantie." },
@@ -97,7 +97,7 @@ export const PLANS = [
     bookingFactorWithoutKursNavi: 1.0,
 
     features: [
-      { text: "Anbieterprofil in der Anbietersuche", isStrong: true },
+      { text: "Hervorgehobenes Anbieterprofil in der Anbietersuche + direkter Website-Link", isStrong: true, description: "Ihr Profil wird in der Anbietersuche mit Partner-Badge hervorgehoben und vor Profilen ohne Paket gezeigt. Besucher gelangen mit einem Klick auf Ihre Website." },
       { text: "15 hervorgehobene Kurse", isStrong: true, description: "Hervorgehobene Kurse erhalten zusätzliche Sichtbarkeit in passenden Suchergebnissen und Empfehlungen. Die Relevanz bleibt entscheidend." },
       { text: "Link zur Anbieterhomepage in jedem hervorgehobenen Kurs", isStrong: true, description: "Jeder hervorgehobene Kurs kann direkt auf die Homepage des Anbieters verlinken." },
       { text: "Verifizierungsprüfung inklusive", isStrong: true, description: "Bezahlpakete enthalten die Verifizierungsprüfung. Das Verifiziert-Badge erscheint nach erfolgreicher Prüfung durch KursNavi – Verifiziert ist ein Vertrauenssignal, keine Ranking-Garantie." },
@@ -134,7 +134,7 @@ export const PLANS = [
     bookingFactorWithoutKursNavi: 1.0,
 
     features: [
-      { text: "Anbieterprofil in der Anbietersuche", isStrong: true },
+      { text: "Hervorgehobenes Anbieterprofil in der Anbietersuche + direkter Website-Link", isStrong: true, description: "Ihr Profil wird in der Anbietersuche mit Partner-Badge hervorgehoben und vor Profilen ohne Paket gezeigt. Besucher gelangen mit einem Klick auf Ihre Website." },
       { text: "Anzahl hervorgehobener Kurse nach Absprache", isStrong: true, description: "Hervorgehobene Kurse erhalten zusätzliche Sichtbarkeit in passenden Suchergebnissen und Empfehlungen. Die Relevanz bleibt entscheidend." },
       { text: "Link zur Anbieterhomepage in jedem hervorgehobenen Kurs", isStrong: true, description: "Jeder hervorgehobene Kurs kann direkt auf die Homepage des Anbieters verlinken." },
       { text: "Verifizierungsprüfung inklusive", isStrong: true, description: "Bezahlpakete enthalten die Verifizierungsprüfung. Das Verifiziert-Badge erscheint nach erfolgreicher Prüfung durch KursNavi – Verifiziert ist ein Vertrauenssignal, keine Ranking-Garantie." },

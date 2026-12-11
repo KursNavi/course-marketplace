@@ -80,6 +80,43 @@ describe('ProviderProfilePage', () => {
     expect(homepageLink).toHaveAttribute('rel', 'nofollow noopener');
   });
 
+  it('zeigt bei Basic-Anbietern keine externen Links, aber den Anfrage-Hinweis', async () => {
+    global.fetch = vi.fn().mockResolvedValue({
+      ok: true,
+      json: async () => ({
+        ...providerPayload,
+        provider: {
+          ...providerPayload.provider,
+          // Auch falls der Server die Felder doch mitliefern sollte:
+          // ohne homepageLinkRel darf nichts davon klickbar sein.
+          websiteUrl: 'https://basic.example',
+          contactEmail: 'basic@anbieter.example',
+          phone: '044 123 45 67',
+          socialInstagram: 'https://instagram.com/basic',
+        },
+        entitlements: { tier: 'basic', isPaidProfile: false, homepageLinkRel: null },
+      }),
+    });
+
+    const { container } = render(<ProviderProfilePage t={{}} setView={vi.fn()} setSelectedCourse={vi.fn()} />);
+
+    await waitFor(() => expect(screen.getByText('ICH')).toBeInTheDocument());
+    expect(screen.getByTestId('provider-inquiry-hint')).toHaveTextContent('Wähle unten einen Kurs aus, um unverbindlich anzufragen.');
+    expect(screen.queryByText('Website besuchen')).not.toBeInTheDocument();
+    expect(screen.queryByText('E-Mail senden')).not.toBeInTheDocument();
+    expect(container.querySelector('a[href^="mailto:"]')).toBeNull();
+    expect(container.querySelector('a[href^="tel:"]')).toBeNull();
+    expect(container.querySelector('a[target="_blank"]')).toBeNull();
+    expect(screen.getByText('Testkurs Auto')).toBeInTheDocument();
+  });
+
+  it('zeigt bei bezahlten Anbietern keinen Anfrage-Hinweis', async () => {
+    render(<ProviderProfilePage t={{}} setView={vi.fn()} setSelectedCourse={vi.fn()} />);
+    await waitFor(() => expect(screen.getByText('ICH')).toBeInTheDocument());
+    expect(screen.queryByTestId('provider-inquiry-hint')).not.toBeInTheDocument();
+    expect(screen.getByText('Website besuchen')).toBeInTheDocument();
+  });
+
   it('sets SEO meta tags after provider loads', async () => {
     render(<ProviderProfilePage t={{}} setView={vi.fn()} setSelectedCourse={vi.fn()} />);
 

@@ -1,10 +1,13 @@
 import React from 'react';
-import { MapPin, CheckCircle, BookOpen } from 'lucide-react';
+import { MapPin, CheckCircle, BookOpen, Award } from 'lucide-react';
 import { formatLocationWithCanton } from '../lib/constants';
 
 /**
  * ProviderCard Component
  * Compact card for displaying provider in directory listing
+ *
+ * Bezahlte Anbieter (isPaid) werden hervorgehoben: farbiger Rahmen und
+ * "KursNavi-Partner"-Badge. Basic-Anbieter erscheinen schlicht, ohne Badge.
  *
  * Props:
  * - provider: Provider data object
@@ -21,6 +24,12 @@ export default function ProviderCard({ provider, onClick, segmentConfig }) {
     courseCount,
   } = provider;
 
+  // Die API liefert isPaid. Ältere Antworten ohne dieses Feld werden über
+  // das Paket abgeleitet.
+  const isPaid = typeof provider.isPaid === 'boolean'
+    ? provider.isPaid
+    : ['pro', 'premium', 'enterprise'].includes(String(provider.tier || '').toLowerCase());
+
   // Segment-aware colors with orange fallback
   const accentText = segmentConfig?.text || 'text-orange-500';
   const accentBgLight = segmentConfig?.bgLight || 'bg-orange-50';
@@ -28,7 +37,11 @@ export default function ProviderCard({ provider, onClick, segmentConfig }) {
   return (
     <div
       onClick={() => onClick?.(slug)}
-      className="bg-white rounded-xl shadow-sm border border-gray-100 overflow-hidden cursor-pointer transition-all duration-300 hover:shadow-xl hover:-translate-y-1"
+      data-testid="provider-card"
+      data-paid={isPaid ? 'true' : 'false'}
+      className={`bg-white rounded-xl shadow-sm overflow-hidden cursor-pointer transition-all duration-300 hover:shadow-xl hover:-translate-y-1 ${
+        isPaid ? 'border-2 border-orange-300 ring-1 ring-orange-100' : 'border border-gray-100'
+      }`}
     >
 
       <div className="p-5">
@@ -71,12 +84,23 @@ export default function ProviderCard({ provider, onClick, segmentConfig }) {
               )}
             </div>
 
-            {/* Verification Badge */}
-            {isVerified && (
-              <span className="inline-flex items-center text-xs font-medium text-blue-600 bg-blue-50 px-2 py-0.5 rounded-full mt-2">
-                <CheckCircle className="w-3 h-3 mr-1" />
-                Verifiziert
-              </span>
+            {/* Badges — nur für bezahlte Anbieter (die API setzt isVerified
+                bei Basic-Anbietern ohnehin auf false) */}
+            {(isPaid || isVerified) && (
+              <div className="flex flex-wrap items-center gap-1.5 mt-2">
+                {isPaid && (
+                  <span className="inline-flex items-center text-xs font-medium text-orange-700 bg-orange-50 px-2 py-0.5 rounded-full">
+                    <Award className="w-3 h-3 mr-1" />
+                    KursNavi-Partner
+                  </span>
+                )}
+                {isVerified && (
+                  <span className="inline-flex items-center text-xs font-medium text-blue-600 bg-blue-50 px-2 py-0.5 rounded-full">
+                    <CheckCircle className="w-3 h-3 mr-1" />
+                    Verifiziert
+                  </span>
+                )}
+              </div>
             )}
           </div>
         </div>

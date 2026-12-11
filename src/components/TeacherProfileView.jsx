@@ -37,6 +37,7 @@ const TeacherProfileView = ({ teacher, courses, setView, setSelectedCourse, t })
     }, [teacher?.id, teacher?.full_name]);
 
     const teacherCourses = useMemo(() => courses.filter(c => c.user_id === teacher.id), [courses, teacher.id]);
+    const hasExternalLinks = ['pro', 'premium', 'enterprise'].includes(String(teacher?.package_tier || 'basic').toLowerCase());
 
     // Filter + sort
     const filteredCourses = useMemo(() => {
@@ -124,8 +125,10 @@ const TeacherProfileView = ({ teacher, courses, setView, setSelectedCourse, t })
                         )}
                     </div>
 
-                    {/* Contact Info */}
-                    {(teacher.website_url || teacher.phone || teacher.email) && (
+                    {/* Contact Info — externe Links (Website, E-Mail) nur für
+                        bezahlte Pakete. Basic-Anbieter werden über die
+                        Kursanfrage kontaktiert. */}
+                    {hasExternalLinks && (teacher.website_url || (teacher.show_email_publicly && teacher.email)) && (
                         <div className="bg-white p-6 rounded-2xl shadow-sm border border-gray-100 space-y-3">
                             <h3 className="font-bold text-dark text-sm mb-2">Kontakt</h3>
                             {teacher.website_url && (
