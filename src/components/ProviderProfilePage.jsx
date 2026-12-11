@@ -19,7 +19,10 @@ const SORT_OPTIONS = [
 
 /**
  * ProviderProfilePage Component
- * Public profile page for Pro+ providers
+ * Öffentliche Anbieter-Profilseite. Bezahlte Pakete (Pro/Premium/Enterprise)
+ * zeigen externe Links (Website, E-Mail, Telefon, Social Media). Basic-Anbieter
+ * erscheinen mit Name, Standort und Kursen, aber ohne klickbare externe Links —
+ * stattdessen mit einem Hinweis auf die Kursanfrage.
  */
 export default function ProviderProfilePage({ t, setView, setSelectedCourse }) {
   const [provider, setProvider] = useState(null);
@@ -281,16 +284,22 @@ export default function ProviderProfilePage({ t, setView, setSelectedCourse }) {
     return result;
   }, [courses, searchQuery, sortBy, filterCanton]);
 
+  // Externe Links (Website, E-Mail, Telefon, Social Media) gibt es nur für
+  // bezahlte Pakete. Der Server liefert dann einen rel-Wert für den
+  // Website-Link mit; bei Basic ist er null. Der Server lässt die Felder bei
+  // Basic zusätzlich ganz weg — diese Prüfung ist die zweite Sicherung.
+  const canShowExternalLinks = Boolean(entitlements?.homepageLinkRel);
+
   // Social links helper
   const socialLinks = useMemo(() => {
-    if (!provider) return [];
+    if (!provider || !canShowExternalLinks) return [];
     const links = [];
     if (provider.socialLinkedin) links.push({ url: provider.socialLinkedin, label: 'LinkedIn', icon: 'in' });
     if (provider.socialInstagram) links.push({ url: provider.socialInstagram, label: 'Instagram', icon: 'ig' });
     if (provider.socialFacebook) links.push({ url: provider.socialFacebook, label: 'Facebook', icon: 'fb' });
     if (provider.socialYoutube) links.push({ url: provider.socialYoutube, label: 'YouTube', icon: 'yt' });
     return links;
-  }, [provider]);
+  }, [provider, canShowExternalLinks]);
 
   // Loading state
   if (loading) {
@@ -429,7 +438,7 @@ export default function ProviderProfilePage({ t, setView, setSelectedCourse }) {
 
             {/* Actions */}
             <div className="flex flex-col gap-3 md:min-w-[200px]">
-              {provider.websiteUrl && entitlements?.homepageLinkRel && (
+              {canShowExternalLinks && provider.websiteUrl && (
                 <a
                   href={provider.websiteUrl}
                   target="_blank"
@@ -441,7 +450,24 @@ export default function ProviderProfilePage({ t, setView, setSelectedCourse }) {
                 </a>
               )}
 
-              {provider.phone && (
+              {!canShowExternalLinks && (
+                <div
+                  data-testid="provider-inquiry-hint"
+                  className="rounded-lg border border-orange-100 bg-orange-50 px-4 py-3 text-sm text-gray-700 md:max-w-[260px]"
+                >
+                  <p>Wähle unten einen Kurs aus, um unverbindlich anzufragen.</p>
+                  <button
+                    type="button"
+                    onClick={() => document.getElementById('anbieter-kurse')?.scrollIntoView({ behavior: 'smooth', block: 'start' })}
+                    className="mt-2 inline-flex items-center font-medium text-orange-600 hover:text-orange-700"
+                  >
+                    Zu den Kursen
+                    <ChevronRight className="w-4 h-4 ml-1" />
+                  </button>
+                </div>
+              )}
+
+              {canShowExternalLinks && provider.phone && (
                 <a
                   href={`tel:${provider.phone}`}
                   className="flex items-center justify-center px-4 py-2.5 bg-gray-100 text-gray-700 rounded-lg font-medium hover:bg-gray-200 transition-colors"
@@ -485,7 +511,7 @@ export default function ProviderProfilePage({ t, setView, setSelectedCourse }) {
             )}
 
             {/* Courses with Filter */}
-            <div className="bg-white rounded-2xl shadow-sm border border-gray-100 p-6 md:p-8">
+            <div id="anbieter-kurse" className="bg-white rounded-2xl shadow-sm border border-gray-100 p-6 md:p-8 scroll-mt-24">
               <div className="flex items-center justify-between mb-6">
                 <h2 className="text-xl font-bold text-gray-900">
                   Kurse von {provider.name}
@@ -622,7 +648,7 @@ export default function ProviderProfilePage({ t, setView, setSelectedCourse }) {
                   </div>
                 )}
 
-                {provider.contactEmail && (
+                {canShowExternalLinks && provider.contactEmail && (
                   <div className="flex items-start gap-3">
                     <Mail className="w-5 h-5 text-orange-500 flex-shrink-0 mt-0.5" />
                     <div>
@@ -637,7 +663,7 @@ export default function ProviderProfilePage({ t, setView, setSelectedCourse }) {
                   </div>
                 )}
 
-                {provider.phone && (
+                {canShowExternalLinks && provider.phone && (
                   <div className="flex items-start gap-3">
                     <Phone className="w-5 h-5 text-orange-500 flex-shrink-0 mt-0.5" />
                     <div>
@@ -652,7 +678,7 @@ export default function ProviderProfilePage({ t, setView, setSelectedCourse }) {
                   </div>
                 )}
 
-                {provider.websiteUrl && entitlements?.homepageLinkRel && (
+                {canShowExternalLinks && provider.websiteUrl && (
                   <div className="flex items-start gap-3">
                     <Globe className="w-5 h-5 text-orange-500 flex-shrink-0 mt-0.5" />
                     <div>
@@ -690,7 +716,9 @@ export default function ProviderProfilePage({ t, setView, setSelectedCourse }) {
                 </div>
               )}
 
-              {/* CTA */}
+              {/* CTA — nur für bezahlte Profile. Bei Basic läuft der Kontakt
+                  ausschliesslich über die Anfrage zu einem Kurs. */}
+              {canShowExternalLinks && (
               <div className="mt-6 pt-6 border-t border-gray-100">
                 {provider.contactEmail ? (
                   <a
@@ -710,6 +738,7 @@ export default function ProviderProfilePage({ t, setView, setSelectedCourse }) {
                   </button>
                 )}
               </div>
+              )}
             </div>
           </div>
         </div>

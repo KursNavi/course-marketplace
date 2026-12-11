@@ -28,6 +28,7 @@ import { buildLeadConfirmationPath } from '../lib/leadConfirmation';
 import CourseLocationMap from './CourseLocationMap';
 import { isRelevantEvent } from '../lib/eventDates';
 import { writeStored, readSession, removeSession } from '../lib/safeStorage';
+import { shouldCountCourseDetailView } from '../lib/courseViewTracking';
 
 // Kurse, deren Detailansicht in diesem Seitenaufruf schon gezählt wurde.
 const trackedDetailViewIds = new Set();
@@ -118,15 +119,19 @@ const DetailView = ({ course, courses, setView, t, setSelectedTeacher, user, set
         window.scrollTo(0, 0);
     }, [course?.id]);
 
-    // Track detail view (einmal pro Kurs und Seitenaufruf). Bewusst ohne
-    // sessionStorage: Cookiebot meldete sonst pro Kurs einen det_*-Eintrag
-    // vor der Zustimmung (gleiches Muster wie trackedImpressionIds in der Suche).
+    // Track detail view. GA4 wie bisher einmal pro Kurs und Seitenaufruf.
+    // Die Anbieter-Statistik (course_views) zählt nur echte Kursdetailseiten,
+    // keine Bots, und pro Browser-Sitzung höchstens einmal je Kurs — siehe
+    // src/lib/courseViewTracking.js (ein einziger sessionStorage-Eintrag
+    // kn_cv_seen statt früher einem det_*-Eintrag pro Kurs).
     useEffect(() => {
         if (!course?.id) return;
         const courseKey = String(course.id);
         if (trackedDetailViewIds.has(courseKey)) return;
         trackedDetailViewIds.add(courseKey);
         trackCourseView(course);
+
+        if (!shouldCountCourseDetailView(course.id)) return;
 
         supabase.from('course_views').insert({
             course_id: course.id,
@@ -788,8 +793,9 @@ const DetailView = ({ course, courses, setView, t, setSelectedTeacher, user, set
                                 const newTab = openInNewTab ? window.open('', '_blank') : null;
                                 const { data } = await supabase.from('public_teacher_profiles').select('*').eq('id', course.user_id).single();
                                 if (!data) { newTab?.close(); return; }
-                                const tier = (data.package_tier || 'basic').toLowerCase();
-                                const hasPublicProfile = ['pro', 'premium', 'enterprise'].includes(tier) && data.slug && data.profile_published_at;
+                                // Jeder Anbieter mit Slug hat eine Profilseite unter /anbieter/…
+                                // (Basic ohne externe Links, bezahlte Pakete mit Links).
+                                const hasPublicProfile = Boolean(data.slug);
                                 if (hasPublicProfile && newTab) {
                                     newTab.location.href = `/anbieter/${data.slug}`;
                                 } else {

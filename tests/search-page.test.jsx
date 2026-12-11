@@ -1191,25 +1191,18 @@ describe('Segment switch from banner', () => {
   });
 });
 
-describe('Impression-Zählung ohne Browser-Speicher', () => {
-  // Cookiebot meldete Einträge im Browser-Speicher vor der Zustimmung. Die
-  // Zählung für die Anbieter-Statistik muss weiterlaufen, darf aber keine
-  // imp_*-Einträge mehr in sessionStorage anlegen.
-  it('zählt jeden Kurs einmal und schreibt nichts in sessionStorage', async () => {
+describe('Keine Impression-Zählung in der Suche', () => {
+  // Früher schrieb die Suche für jede angezeigte Kurskarte eine Zeile in
+  // course_views ("impression"). Das blähte die Tabelle auf (auch durch Bots)
+  // und ist abgeschaltet: Gezählt wird nur noch auf der Kursdetailseite.
+  it('schreibt beim Anzeigen von Kurskarten nichts in course_views', async () => {
     mockSupabaseInsert.mockClear();
     const courses = [makeCourse('imp-a'), makeCourse('imp-b')];
     const props = makeProps({ courses, filteredCourses: courses, filteredCoursesPreCategory: courses });
 
     const { rerender } = render(<SearchPageView {...props} />);
-    await waitFor(() => expect(mockSupabaseInsert).toHaveBeenCalledTimes(1));
-    expect(mockSupabaseInsert.mock.calls[0][0].map((row) => row.course_id)).toEqual(['imp-a', 'imp-b']);
-    expect(mockSupabaseInsert.mock.calls[0][0][0].view_type).toBe('impression');
-
-    // Dieselben Kurse erneut angezeigt: keine zweite Zählung.
     rerender(<SearchPageView {...props} filteredCourses={[...courses]} />);
-    expect(mockSupabaseInsert).toHaveBeenCalledTimes(1);
-
-    const storedKeys = Object.keys(window.sessionStorage);
-    expect(storedKeys.filter((key) => key.startsWith('imp_'))).toEqual([]);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(mockSupabaseInsert).not.toHaveBeenCalled();
   });
 });

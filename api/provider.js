@@ -1,6 +1,34 @@
 import { createClient } from '@supabase/supabase-js';
 import { safeCompareSecret } from './_lib/lead-message-crypto.js';
 
+// Bezahlte Pakete. Nur diese erhalten ein hervorgehobenes Profil mit
+// klickbaren externen Links (Website, E-Mail, Telefon, Social Media).
+const PAID_TIERS = ['pro', 'premium', 'enterprise'];
+
+// Supabase liefert pro Abfrage hoechstens 1000 Zeilen. Kurslisten fuer die
+// Anbietersuche werden deshalb seitenweise geladen.
+const COURSE_PAGE_SIZE = 1000;
+
+async function fetchAllRows(buildQuery) {
+  const rows = [];
+  for (let from = 0; ; from += COURSE_PAGE_SIZE) {
+    const { data, error } = await buildQuery().range(from, from + COURSE_PAGE_SIZE - 1);
+    if (error) throw error;
+    const page = data || [];
+    rows.push(...page);
+    if (page.length < COURSE_PAGE_SIZE) return rows;
+  }
+}
+
+/**
+ * Gilt ein Anbieter als bezahlter Anbieter mit veroeffentlichtem Profil?
+ * Nur dann gibt es Hervorhebung und externe Links.
+ */
+function isPaidPublishedProfile(profile) {
+  const tier = String(profile?.package_tier || 'basic').toLowerCase();
+  return PAID_TIERS.includes(tier) && Boolean(profile?.profile_published_at);
+}
+
 const LEGACY_CATEGORY_TYPE_MAP = {
   beruflich: 'professionell',
   privat_hobby: 'privat',
@@ -172,23 +200,25 @@ export default async function handler(req, res) {
         return res.status(404).json({ error: 'Provider not found' });
       }
 
-      // Check eligibility
+      // Sichtbarkeit: Bezahlte Anbieter mit veroeffentlichtem Profil erhalten
+      // das volle Profil. Alle anderen (Basic, oder bezahlt ohne veroeffent-
+      // lichtes Profil) erhalten ein schlankes Profil mit Name, Standort und
+      // Kursen — aber OHNE externe Links. Ob es mindestens einen
+      // veroeffentlichten Kurs gibt, wird weiter unten geprueft.
       const tier = (provider.package_tier || 'basic').toLowerCase();
-      const isEligible = ['pro', 'premium', 'enterprise'].includes(tier);
-
-      if (!isEligible || !provider.profile_published_at) {
-        return res.status(404).json({ error: 'Provider not found' });
-      }
+      const isPaidProfile = isPaidPublishedProfile(provider);
 
       // Entitlements
       const entitlements = {
         tier,
+        isPaidProfile,
         hasPublicProfile: true,
         isDirectoryListed: true,
-        hasReviews: tier === 'enterprise',
-        isFeatured: tier === 'enterprise',
-        hasCoverImage: tier === 'enterprise',
-        homepageLinkRel: tier === 'enterprise' ? 'sponsored noopener' : 'nofollow noopener'
+        hasReviews: isPaidProfile && tier === 'enterprise',
+        isFeatured: isPaidProfile && tier === 'enterprise',
+        hasCoverImage: isPaidProfile && tier === 'enterprise',
+        // null = keine klickbaren externen Links (Basic)
+        homepageLinkRel: !isPaidProfile ? null : (tier === 'enterprise' ? 'sponsored noopener' : 'nofollow noopener')
       };
 
       // Kurse des Anbieters direkt ueber user_id laden. Frueher lief hier erst
@@ -227,7 +257,7 @@ export default async function handler(req, res) {
 
         courses = (fullCourses || []).map((course) => ({
           ...course,
-          instructor_website_url: provider.website_url || null,
+          instructor_website_url: isPaidProfile ? (provider.website_url || null) : null,
           instructor_homepage_link_rel: entitlements.homepageLinkRel,
           category_type: normalizeCategoryType(course.category_type),
           all_categories: (categoriesByCourseId[course.id] || []).length > 0
@@ -242,9 +272,15 @@ export default async function handler(req, res) {
         return isPublished;
       });
 
-      // Get user's account email for public display (if enabled)
+      // Ohne bezahltes Profil nur sichtbar, wenn es mindestens einen
+      // veroeffentlichten Kurs gibt (sonst gibt es nichts anzufragen).
+      if (!isPaidProfile && publishedCourses.length === 0) {
+        return res.status(404).json({ error: 'Provider not found' });
+      }
+
+      // Get user's account email for public display (if enabled, paid only)
       let contactEmail = null;
-      if (provider.show_email_publicly) {
+      if (isPaidProfile && provider.show_email_publicly) {
         // Fetch email from auth.users using service role
         const { data: userData, error: userError } = await supabase.auth.admin.getUserById(provider.id);
         if (!userError && userData?.user?.email) {
@@ -278,20 +314,22 @@ export default async function handler(req, res) {
         description: provider.bio_text,
         logoUrl: provider.logo_url,
         coverImageUrl: entitlements.hasCoverImage ? (provider.cover_image_url || defaultCoverImage) : defaultCoverImage,
-        websiteUrl: provider.website_url,
-        showEmailPublicly: provider.show_email_publicly || false,
+        // Externe Kontaktwege nur fuer bezahlte Profile — bei Basic werden sie
+        // gar nicht erst ausgeliefert (kein 1-Klick-Abfluss am Formular vorbei).
+        websiteUrl: isPaidProfile ? (provider.website_url || null) : null,
+        showEmailPublicly: isPaidProfile ? (provider.show_email_publicly || false) : false,
         contactEmail: contactEmail,
-        phone: provider.phone || null,
+        phone: isPaidProfile ? (provider.phone || null) : null,
         location: { street: provider.street || null, city: provider.city, canton: provider.canton },
         additionalLocations: additionalLocations,
         isVerified: provider.verification_status === 'verified',
         certificates: provider.certificates || [],
         publishedAt: provider.profile_published_at,
         courseCount: publishedCourses?.length || 0,
-        socialLinkedin: provider.social_linkedin || null,
-        socialInstagram: provider.social_instagram || null,
-        socialFacebook: provider.social_facebook || null,
-        socialYoutube: provider.social_youtube || null
+        socialLinkedin: isPaidProfile ? (provider.social_linkedin || null) : null,
+        socialInstagram: isPaidProfile ? (provider.social_instagram || null) : null,
+        socialFacebook: isPaidProfile ? (provider.social_facebook || null) : null,
+        socialYoutube: isPaidProfile ? (provider.social_youtube || null) : null
       };
 
       const seoMeta = {
@@ -316,7 +354,9 @@ export default async function handler(req, res) {
           addressCountry: 'CH'
         },
         ...(() => {
-          const links = [provider.website_url, provider.social_linkedin, provider.social_instagram, provider.social_facebook, provider.social_youtube].filter(Boolean);
+          const links = isPaidProfile
+            ? [provider.website_url, provider.social_linkedin, provider.social_instagram, provider.social_facebook, provider.social_youtube].filter(Boolean)
+            : [];
           return links.length > 0 ? { sameAs: links } : {};
         })()
       };
@@ -426,22 +466,25 @@ export default async function handler(req, res) {
         }
 
         // Build course query (optionally restricted to matched course IDs)
-        let courseQuery = supabase
-          .from('courses')
-          .select('user_id')
-          .or('status.eq.published,status.is.null');
+        const buildMatchingCourseQuery = () => {
+          let courseQuery = supabase
+            .from('courses')
+            .select('id, user_id')
+            .or('status.eq.published,status.is.null');
 
-        if (matchingCourseIds !== null) {
-          courseQuery = courseQuery.in('id', matchingCourseIds);
-        }
+          if (matchingCourseIds !== null) {
+            courseQuery = courseQuery.in('id', matchingCourseIds);
+          }
 
-        if (searchQuery) {
-          const searchTerm = `%${searchQuery}%`;
-          courseQuery = courseQuery.or(`title.ilike.${searchTerm},description.ilike.${searchTerm}`);
-        }
+          if (searchQuery) {
+            const searchTerm = `%${searchQuery}%`;
+            courseQuery = courseQuery.or(`title.ilike.${searchTerm},description.ilike.${searchTerm}`);
+          }
 
-        const { data: matchingCourses, error: courseError } = await courseQuery;
-        if (courseError) throw courseError;
+          return courseQuery.order('id', { ascending: true });
+        };
+
+        const matchingCourses = await fetchAllRows(buildMatchingCourseQuery);
 
         filteredProviderIds = [...new Set((matchingCourses || []).map(c => c.user_id))];
 
@@ -454,99 +497,124 @@ export default async function handler(req, res) {
         }
       }
 
-      // Step 2: Query providers
-      let query = supabase
-        .from('profiles')
-        .select(`id, full_name, slug, provider_description, logo_url, city, canton,
-          verification_status, package_tier, profile_published_at, bio_text`, { count: 'exact' })
-        .not('profile_published_at', 'is', null)
-        .in('package_tier', ['pro', 'premium', 'enterprise'])
-        .not('slug', 'is', null);
+      // Step 2: Alle veroeffentlichten Kurse laden (seitenweise). Daraus
+      // ergeben sich die sichtbaren Anbieter (mind. 1 veroeffentlichter Kurs),
+      // die Kursanzahl, die Kategorien und ob etwas online buchbar ist.
+      const publishedCourseRows = await fetchAllRows(() => supabase
+        .from('courses')
+        .select('id, user_id, category_type, category_area, booking_type')
+        .or('status.eq.published,status.is.null')
+        .order('id', { ascending: true }));
 
-      // If we have filtered provider IDs from course search, apply them
+      const courseCounts = {};
+      const providerCategories = {};
+      const hasBookable = {};
+
+      publishedCourseRows.forEach(c => {
+        if (!c.user_id) return;
+        courseCounts[c.user_id] = (courseCounts[c.user_id] || 0) + 1;
+
+        // Collect unique categories per provider
+        if (!providerCategories[c.user_id]) {
+          providerCategories[c.user_id] = { types: new Set(), areas: new Set() };
+        }
+        if (c.category_type) providerCategories[c.user_id].types.add(c.category_type);
+        if (c.category_area) providerCategories[c.user_id].areas.add(c.category_area);
+
+        // Track if provider has at least one course bookable through the platform
+        if (c.booking_type === 'platform' || c.booking_type === 'platform_flex') {
+          hasBookable[c.user_id] = true;
+        }
+      });
+
+      let candidateIds = Object.keys(courseCounts);
       if (filteredProviderIds !== null) {
-        query = query.in('id', filteredProviderIds);
+        const filteredSet = new Set(filteredProviderIds);
+        candidateIds = candidateIds.filter(id => filteredSet.has(id));
       }
 
-      // Location filters
-      if (canton) query = query.eq('canton', canton);
-      if (city) query = query.ilike('city', `%${city}%`);
-      if (verified === 'true') query = query.eq('verification_status', 'verified');
+      // Step 3: Profile der Kandidaten laden (in Bloecken, damit die URL der
+      // Abfrage nicht zu lang wird). Ein Slug ist Pflicht, sonst gibt es keine
+      // Profilseite, auf die die Karte verlinken koennte.
+      const PROFILE_CHUNK_SIZE = 150;
+      const providers = [];
+      for (let i = 0; i < candidateIds.length; i += PROFILE_CHUNK_SIZE) {
+        const chunk = candidateIds.slice(i, i + PROFILE_CHUNK_SIZE);
+        let profileQuery = supabase
+          .from('profiles')
+          .select(`id, full_name, slug, provider_description, logo_url, city, canton,
+            verification_status, package_tier, profile_published_at, bio_text`)
+          .in('id', chunk)
+          .not('slug', 'is', null);
 
-      query = query.order('profile_published_at', { ascending: false }).range(offset, offset + limit - 1);
+        // Location filters
+        if (canton) profileQuery = profileQuery.eq('canton', canton);
+        if (city) profileQuery = profileQuery.ilike('city', `%${city}%`);
+        if (verified === 'true') profileQuery = profileQuery.eq('verification_status', 'verified');
 
-      const { data: providers, error, count } = await query;
-      if (error) throw error;
-
-      // Step 3: Get course counts and categories for each provider
-      const providerIds = (providers || []).map(p => p.id);
-      let courseCounts = {};
-      let providerCategories = {};
-      let hasBookable = {};
-
-      if (providerIds.length > 0) {
-        const { data: courseData } = await supabase
-          .from('courses')
-          .select('user_id, category_type, category_area, booking_type')
-          .in('user_id', providerIds)
-          .or('status.eq.published,status.is.null');
-
-        (courseData || []).forEach(c => {
-          courseCounts[c.user_id] = (courseCounts[c.user_id] || 0) + 1;
-
-          // Collect unique categories per provider
-          if (!providerCategories[c.user_id]) {
-            providerCategories[c.user_id] = { types: new Set(), areas: new Set() };
-          }
-          if (c.category_type) providerCategories[c.user_id].types.add(c.category_type);
-          if (c.category_area) providerCategories[c.user_id].areas.add(c.category_area);
-
-          // Track if provider has at least one course bookable through the platform
-          if (c.booking_type === 'platform' || c.booking_type === 'platform_flex') {
-            hasBookable[c.user_id] = true;
-          }
-        });
+        const { data: profileRows, error: profileError } = await profileQuery;
+        if (profileError) throw profileError;
+        providers.push(...(profileRows || []));
       }
 
-      const results = (providers || [])
-        .map(p => ({
-          id: p.id,
-          name: p.full_name,
-          slug: p.slug,
-          description: (p.provider_description || p.bio_text || '').substring(0, 150),
-          logoUrl: p.logo_url,
-          location: { city: p.city, canton: p.canton },
-          isVerified: p.verification_status === 'verified',
-          tier: p.package_tier,
-          isFeatured: p.package_tier === 'enterprise',
-          hasBookableCourse: !!hasBookable[p.id],
-          courseCount: courseCounts[p.id] || 0,
-          categories: {
-            types: providerCategories[p.id] ? Array.from(providerCategories[p.id].types) : [],
-            areas: providerCategories[p.id] ? Array.from(providerCategories[p.id].areas) : []
-          },
-          publishedAt: p.profile_published_at
-        }))
+      const sortedResults = providers
+        .map(p => {
+          const isPaid = isPaidPublishedProfile(p);
+          return {
+            id: p.id,
+            name: p.full_name,
+            slug: p.slug,
+            description: (p.provider_description || p.bio_text || '').substring(0, 150),
+            logoUrl: p.logo_url,
+            location: { city: p.city, canton: p.canton },
+            // Badges (Verifiziert, Partner) nur fuer bezahlte Profile
+            isVerified: isPaid && p.verification_status === 'verified',
+            isPaid,
+            tier: isPaid ? p.package_tier : 'basic',
+            isFeatured: isPaid && p.package_tier === 'enterprise',
+            hasBookableCourse: !!hasBookable[p.id],
+            courseCount: courseCounts[p.id] || 0,
+            categories: {
+              types: providerCategories[p.id] ? Array.from(providerCategories[p.id].types) : [],
+              areas: providerCategories[p.id] ? Array.from(providerCategories[p.id].areas) : []
+            },
+            publishedAt: isPaid ? p.profile_published_at : null
+          };
+        })
+        .filter(p => p.courseCount > 0)
         .sort((a, b) => {
-          // Anbieter-Ranking (v2.0): Alle bezahlten Pakete (pro/premium/enterprise)
-          // werden gleich behandelt — kein Extra-Score für höhere Paketstufe.
-          // Reihenfolge: verifiziert → buchbar → mehr aktive Kurse → Datum → ID
-          const verifiedDiff = (b.isVerified ? 1 : 0) - (a.isVerified ? 1 : 0);
-          if (verifiedDiff !== 0) return verifiedDiff;
-          const bookableDiff = (b.hasBookableCourse ? 1 : 0) - (a.hasBookableCourse ? 1 : 0);
-          if (bookableDiff !== 0) return bookableDiff;
+          // Anbieter-Ranking (v3.0):
+          // 1) Bezahlte Anbieter (pro/premium/enterprise, Profil veroeffentlicht)
+          //    immer zuerst — untereinander gleich behandelt:
+          //    verifiziert → buchbar → mehr aktive Kurse → Datum → ID
+          // 2) Danach alle uebrigen Anbieter nach Anzahl veroeffentlichter Kurse.
+          const paidDiff = (b.isPaid ? 1 : 0) - (a.isPaid ? 1 : 0);
+          if (paidDiff !== 0) return paidDiff;
+
+          if (a.isPaid) {
+            const verifiedDiff = (b.isVerified ? 1 : 0) - (a.isVerified ? 1 : 0);
+            if (verifiedDiff !== 0) return verifiedDiff;
+            const bookableDiff = (b.hasBookableCourse ? 1 : 0) - (a.hasBookableCourse ? 1 : 0);
+            if (bookableDiff !== 0) return bookableDiff;
+          }
           if (b.courseCount !== a.courseCount) return b.courseCount - a.courseCount;
           // Deterministic tiebreaker for stable SEO/indexing
           const dateA = a.publishedAt ? new Date(a.publishedAt).getTime() : 0;
           const dateB = b.publishedAt ? new Date(b.publishedAt).getTime() : 0;
           if (dateB !== dateA) return dateB - dateA;
+          const nameDiff = String(a.name || '').localeCompare(String(b.name || ''), 'de');
+          if (nameDiff !== 0) return nameDiff;
           return String(a.id).localeCompare(String(b.id));
-        })
-        .filter(p => p.courseCount > 0);
+        });
+
+      // Sortierung ueber ALLE Treffer, danach erst die Seite ausschneiden —
+      // so stimmt die Reihenfolge auch beim Nachladen ("Mehr Anbieter laden").
+      const total = sortedResults.length;
+      const results = sortedResults.slice(offset, offset + limit);
 
       return res.status(200).json({
         providers: results,
-        pagination: { total: count || 0, limit, offset, hasMore: offset + limit < (count || 0) },
+        pagination: { total, limit, offset, hasMore: offset + limit < total },
         filters: {
           canton: canton || null,
           city: city || null,

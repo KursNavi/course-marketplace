@@ -862,13 +862,52 @@ describe('DetailView', () => {
   });
 });
 
-describe('DetailView: Aufruf-Zählung ohne Browser-Speicher', () => {
+describe('DetailView: Aufruf-Zählung (course_views)', () => {
   // Cookiebot meldete pro Kurs einen det_*-Eintrag im Browser-Speicher vor
-  // der Zustimmung. Die Zählung für die Anbieter-Statistik muss weiterlaufen,
-  // darf aber nichts mehr in sessionStorage anlegen.
+  // der Zustimmung. Die Sitzungs-Sperre nutzt deshalb genau EINEN Eintrag
+  // (kn_cv_seen). Gezählt wird nur auf echten Kursdetailseiten.
+  const makeProps = (course) => ({
+    course,
+    courses: [],
+    setView: vi.fn(),
+    t: { lbl_description: 'Beschreibung', lbl_learn_goals: 'Lernziele', btn_book: 'Jetzt buchen' },
+    setSelectedTeacher: vi.fn(),
+    user: null,
+    savedCourseIds: [],
+    onToggleSaveCourse: vi.fn(),
+    showNotification: vi.fn(),
+  });
+  const makeCourse = (id) => ({
+    id,
+    title: 'Zählkurs',
+    description: 'Kurs für die Zählung.',
+    objectives: [],
+    instructor_name: 'Test Anbieter',
+    booking_type: 'lead',
+    price: 20,
+    canton: 'Zürich',
+    address: 'Zürich',
+    category_type: 'privat',
+    all_categories: [],
+  });
+
+  afterEach(() => {
+    window.history.pushState({}, '', '/');
+  });
+
+  it('zählt nicht, wenn die Seite keine Kursdetailseite ist', async () => {
+    mockInsert.mockClear();
+    window.sessionStorage.clear();
+    window.history.pushState({}, '', '/search');
+    render(<DetailView {...makeProps(makeCourse('det-keine-detailseite'))} />);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(mockInsert).not.toHaveBeenCalled();
+  });
+
   it('zählt einen Kurs einmal und schreibt keine det_*-Einträge', async () => {
     mockInsert.mockClear();
     window.sessionStorage.clear();
+    window.history.pushState({}, '', '/courses/privat/zuerich/det-zaehlung-1-zaehlkurs');
     const course = {
       id: 'det-zaehlung-1',
       title: 'Zählkurs',
@@ -905,5 +944,6 @@ describe('DetailView: Aufruf-Zählung ohne Browser-Speicher', () => {
 
     const storedKeys = Object.keys(window.sessionStorage);
     expect(storedKeys.filter((key) => key.startsWith('det_'))).toEqual([]);
+    expect(storedKeys).toEqual(['kn_cv_seen']);
   });
 });

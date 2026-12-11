@@ -6,7 +6,6 @@ import { Globe } from 'lucide-react';
 import { CATEGORY_TYPES, AGE_GROUPS, COURSE_LEVELS, DELIVERY_TYPES, SEGMENT_CONFIG, TYPE_DISPLAY_LABELS, BERUF_SAEULEN, PRIVAT_KURSARTEN, KINDER_KURSARTEN, NEW_TAXONOMY } from '../lib/constants';
 import { formatPriceCHF, getPriceLabel } from '../lib/formatPrice';
 import { useTaxonomy } from '../hooks/useTaxonomy';
-import { supabase } from '../lib/supabase';
 import { BASE_URL, buildCoursePath } from '../lib/siteConfig';
 import { getBereichByAreaSlug, getBereichUrl } from '../lib/bereichLandingConfig';
 import { SEARCH_STRINGS } from '../lib/searchStrings';
@@ -29,12 +28,6 @@ const CourseMap = React.lazy(() => import('./CourseMap'));
 
 import { DEFAULT_COURSE_IMAGE } from '../lib/imageUtils';
 const fallbackImage = DEFAULT_COURSE_IMAGE;
-
-// Bereits gezählte Kurs-Impressionen dieser Seitensitzung. Bewusst nur im
-// Arbeitsspeicher statt in sessionStorage: Einträge im Browser-Speicher vor
-// der Cookie-Zustimmung meldet Cookiebot als nicht zustimmungskonform.
-// Ein Neuladen der Seite setzt die Zählung zurück.
-const trackedImpressionIds = new Set();
 
 // Map URL slugs to database slugs (URL uses legacy slugs, DB uses new consolidated slugs)
 const URL_TO_DB_TYPE = {
@@ -322,27 +315,10 @@ const SearchPageView = ({
         previousFilterStateRef.current = filterStateSignature;
     }, [filterStateSignature, loading]);
 
-    // Track impressions for rendered course cards (page-session-deduplicated, batch insert)
-    useEffect(() => {
-        if (loading || !filteredCourses.length) return;
-
-        const untracked = filteredCourses.filter(c => !trackedImpressionIds.has(String(c.id)));
-        if (untracked.length === 0) return;
-
-        untracked.forEach(c => trackedImpressionIds.add(String(c.id)));
-
-        const cvSource = sessionStorage.getItem('cv_source') || 'search';
-        const rows = untracked.map(c => ({
-            course_id: c.id,
-            view_type: 'impression',
-            viewer_id: user?.id || null,
-            source: cvSource
-        }));
-
-        supabase.from('course_views').insert(rows).then(({ error }) => {
-            if (error) console.warn('Impression tracking failed:', error.message);
-        });
-    }, [filteredCourses, loading]);
+    // Hinweis: Hier wurden früher für JEDE angezeigte Kurskarte Zeilen in
+    // course_views geschrieben ("impression"). Das erzeugte pro Suchaufruf
+    // Dutzende bis Hunderte Zeilen (auch von Bots) und ist abgeschaltet.
+    // Gezählt wird nur noch auf der Kursdetailseite (DetailView).
 
     // Helper: Build label lookup map from all_categories (before filter logic)
     const labelMap = React.useMemo(() => {
