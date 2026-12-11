@@ -356,7 +356,8 @@ function defaultTables(overrides = {}) {
     courses: { data: ALL_COURSES, error: null },
     v_course_full_categories: { data: CATEGORY_ROWS, error: null },
     course_events: { data: COURSE_EVENT_ROWS, error: null },
-    profiles: { data: ALL_PROVIDERS, error: null },
+    // Anbieter kommen aus der öffentlichen Ansicht — profiles ist anonym gesperrt.
+    public_teacher_profiles: { data: ALL_PROVIDERS, error: null },
     theme_worlds: { data: [], error: null },
     theme_world_scenarios: { data: [], error: null },
     ...overrides,
@@ -706,20 +707,46 @@ describe('Course-Prerender: erstes HTML', () => {
 
     expect(courseSchema.name).toBe(COURSE_PUBLISHED.title);
     expect(courseSchema.provider.name).toBe(COURSE_PUBLISHED.instructor_name);
-    expect(courseSchema.provider.sameAs).toBe(`${BASE}/teacher/${OWNER_PUBLIC}`);
+    // Kein Link: /teacher/{id} existierte nie, und Basic darf keinen externen Link haben.
+    expect(courseSchema.provider.sameAs).toBeUndefined();
+    expect(courseSchema.provider.url).toBeUndefined();
+    expect(courseSchema.offers.category).toBe('Paid');
+    expect(courseSchema.hasCourseInstance).toEqual([
+      expect.objectContaining({ '@type': 'CourseInstance', courseMode: 'onsite' }),
+    ]);
     expect(courseSchema.offers.price).toBe(240);
     expect(courseSchema.offers.availability).toBe('https://schema.org/InStock');
     expect(courseSchema.timeRequired).toBe('6x 2h');
     expect(courseSchema.aggregateRating).toBeUndefined();
   });
 
-  it('BreadcrumbList zeigt auf die kanonische Themen-/Ortsebene', async () => {
+  it('BreadcrumbList zeigt nicht auf eine Themen-/Ortsseite, die es nicht indexierbar gibt', async () => {
+    // Nur ein Kurs in kunst-kreativ/zuerich: diese Seite ist noindex und hat
+    // keine Datei — die Breadcrumb darf Google nicht dorthin schicken.
     await runPrerender();
     const breadcrumb = readJsonLd(COURSE_PATH).find((s) => s['@type'] === 'BreadcrumbList');
 
     expect(breadcrumb.itemListElement[0].item).toBe(BASE);
-    expect(breadcrumb.itemListElement[1].item).toBe(`${BASE}/courses/kunst-kreativ/zuerich`);
+    expect(breadcrumb.itemListElement[1].item).toBe(`${BASE}/search`);
     expect(breadcrumb.itemListElement[2].name).toBe(COURSE_PUBLISHED.title);
+    expect(pageExists('/courses/kunst-kreativ/zuerich')).toBe(false);
+  });
+
+  it('BreadcrumbList zeigt auf die kanonische Themen-/Ortsseite, sobald sie indexierbar ist', async () => {
+    const secondCourse = { ...COURSE_PUBLISHED, id: 790, title: 'Acryl für Anfänger' };
+    const secondCategory = CATEGORY_ROWS
+      .filter((row) => row.course_id === COURSE_PUBLISHED.id)
+      .map((row) => ({ ...row, course_id: 790 }));
+    const tables = defaultTables({
+      courses: { data: [...ALL_COURSES, secondCourse], error: null },
+      v_course_full_categories: { data: [...CATEGORY_ROWS, ...secondCategory], error: null },
+    });
+
+    await runPrerender({ tables });
+    const breadcrumb = readJsonLd(COURSE_PATH).find((s) => s['@type'] === 'BreadcrumbList');
+
+    expect(pageExists('/courses/kunst-kreativ/zuerich')).toBe(true);
+    expect(breadcrumb.itemListElement[1].item).toBe(`${BASE}/courses/kunst-kreativ/zuerich`);
   });
 });
 
@@ -740,10 +767,31 @@ describe('Anbieter-Prerender', () => {
     expect(pageExists(`/anbieter/${PROVIDER_UNPUBLISHED.slug}`)).toBe(false);
   });
 
-  it('3a. Basic-Paket bekommt KEINE Datei', async () => {
+  it('3a. Basic-Paket ohne öffentlichen Kurs bekommt KEINE Datei', async () => {
     await runPrerender();
 
     expect(pageExists(`/anbieter/${PROVIDER_BASIC_TIER.slug}`)).toBe(false);
+  });
+
+  it('3c. Basic-Paket MIT öffentlichem Kurs bekommt eine indexierbare Seite ohne externe Links', async () => {
+    const basicCourse = { ...COURSE_LEGACY_FIELDS, id: 795, title: 'Basic Workshop', user_id: OWNER_BASIC };
+    const tables = defaultTables({ courses: { data: [...ALL_COURSES, basicCourse], error: null } });
+
+    await runPrerender({ tables });
+    const path = `/anbieter/${PROVIDER_BASIC_TIER.slug}`;
+    expect(pageExists(path)).toBe(true);
+
+    const html = readPage(path);
+    expect(html).toContain('<title>Basic Anbieter – Kurse &amp; Workshops in Zürich | KursNavi</title>');
+    expect(html).toContain(`<link rel="canonical" href="${BASE}${path}"`);
+    expect(html).toContain('<meta name="robots" content="index,follow"');
+    expect(html).not.toContain(PROVIDER_BASIC_TIER.website_url);
+    expect(html).not.toContain(PROVIDER_BASIC_TIER.phone);
+
+    const organization = readJsonLd(path).find((s) => Array.isArray(s['@type']));
+    expect(organization.sameAs).toBeUndefined();
+    expect(organization.telephone).toBeUndefined();
+    expect(organization.url).toBe(`${BASE}${path}`);
   });
 
   it('3b. Pro-Profil ohne einen einzigen öffentlichen Kurs bekommt KEINE Datei', async () => {
@@ -756,36 +804,33 @@ describe('Anbieter-Prerender', () => {
   it('filtert Paket, Slug und Veröffentlichung bereits in der Query', async () => {
     const { calls } = await runPrerender();
 
-    const profileCall = calls.find((c) => c.table === 'profiles');
-    expect(profileCall.filters).toContainEqual({
-      type: 'not',
-      column: 'profile_published_at',
-      operator: 'is',
-      value: null,
-    });
+    // Gelesen wird die öffentliche Ansicht — nie die gesperrte Tabelle profiles.
+    expect(calls.some((c) => c.table === 'profiles')).toBe(false);
+    const profileCall = calls.find((c) => c.table === 'public_teacher_profiles');
     expect(profileCall.filters).toContainEqual({
       type: 'not',
       column: 'slug',
       operator: 'is',
       value: null,
     });
-    expect(profileCall.filters).toContainEqual({
-      type: 'in',
-      column: 'package_tier',
-      values: ['pro', 'premium', 'enterprise'],
-    });
+    // Nur Anbieter mit öffentlichem Kurs werden überhaupt abgefragt.
+    const idFilter = profileCall.filters.find((f) => f.type === 'in' && f.column === 'id');
+    expect(idFilter.values).toContain(OWNER_PUBLIC);
+    expect(idFilter.values).not.toContain(OWNER_NO_PUBLIC_COURSE);
+    // Kein Paket-Filter mehr: auch Basic-Profile mit Kurs sind öffentlich.
+    expect(profileCall.filters.some((f) => f.column === 'package_tier')).toBe(false);
   });
 
   it('fehlende optionale Profilspalte kostet Details, aber keine Seite', async () => {
     // Migrationsstand ohne social_*/phone/street: api/provider.js hält dafür
     // seit jeher eine Fallback-Abfrage vor — der Prerender ebenso.
     const tables = defaultTables({
-      profiles: {
+      public_teacher_profiles: {
         data: ALL_PROVIDERS,
         error: null,
         errorIfSelects: {
-          column: 'social_linkedin',
-          error: { code: '42703', message: 'column profiles.social_linkedin does not exist' },
+          column: 'phone',
+          error: { code: '42703', message: 'column public_teacher_profiles.phone does not exist' },
         },
       },
     });
@@ -804,7 +849,7 @@ describe('Anbieter-Prerender', () => {
 
   it('ein anderer Profilfehler bleibt systemisch und bricht den Build ab', async () => {
     const tables = defaultTables({
-      profiles: { data: null, error: { code: '08006', message: 'connection failure' } },
+      public_teacher_profiles: { data: null, error: { code: '08006', message: 'connection failure' } },
     });
 
     await expect(runPrerender({ tables })).rejects.toThrow(/Anbieterprofile/);
@@ -814,11 +859,11 @@ describe('Anbieter-Prerender', () => {
     await runPrerender();
     const html = readPage(PROVIDER_PATH);
 
-    expect(html).toContain('<title>Kunstschule Beispiel | KursNavi</title>');
+    expect(html).toContain('<title>Kunstschule Beispiel – Kurse &amp; Workshops in Zürich | KursNavi</title>');
     expect(html).toContain(`<meta name="description" content="${PROVIDER_PUBLIC.bio_text}"`);
     expect(html).toContain(`<link rel="canonical" href="${BASE}${PROVIDER_PATH}"`);
     expect(html).toContain('<meta name="robots" content="index,follow"');
-    expect(html).toContain('<meta property="og:title" content="Kunstschule Beispiel | KursNavi"');
+    expect(html).toContain('<meta property="og:title" content="Kunstschule Beispiel – Kurse &amp; Workshops in Zürich | KursNavi"');
     expect(html).toContain(`<meta property="og:url" content="${BASE}${PROVIDER_PATH}"`);
     expect(html).toContain(`<meta property="og:image" content="${PROVIDER_PUBLIC.logo_url}"`);
     expect(countMatches(html, /<link rel="canonical"/g)).toBe(1);
@@ -833,12 +878,12 @@ describe('Anbieter-Prerender', () => {
     const organization = schemas.find((s) => Array.isArray(s['@type']));
     expect(organization['@type']).toEqual(['EducationalOrganization', 'LocalBusiness']);
     expect(organization.url).toBe(`${BASE}${PROVIDER_PATH}`);
-    expect(organization.address.streetAddress).toBe(PROVIDER_PUBLIC.street);
+    // Strasse und Social Links stellt die öffentliche Ansicht nicht bereit —
+    // sie werden weggelassen statt erfunden.
+    expect(organization.address.streetAddress).toBeUndefined();
+    expect(organization.address.addressRegion).toBe(PROVIDER_PUBLIC.canton);
     expect(organization.telephone).toBe(PROVIDER_PUBLIC.phone);
-    expect(organization.sameAs).toEqual([
-      PROVIDER_PUBLIC.website_url,
-      PROVIDER_PUBLIC.social_instagram,
-    ]);
+    expect(organization.sameAs).toEqual([PROVIDER_PUBLIC.website_url]);
     // Keine erfundenen Felder: ohne öffentliche E-Mail steht auch keine im Schema.
     expect(organization.email).toBeUndefined();
 
@@ -869,7 +914,7 @@ describe('Fail-safe: systemische Fehler brechen den Build ab', () => {
   });
 
   it('1c. nicht erreichbare profiles-Abfrage bricht den Build ab', async () => {
-    const tables = defaultTables({ profiles: { data: null, error: { message: 'connection reset' } } });
+    const tables = defaultTables({ public_teacher_profiles: { data: null, error: { message: 'connection reset' } } });
 
     await expect(runPrerender({ tables })).rejects.toThrow(
       /Öffentliche Anbieterprofile konnte[n]? nicht geladen werden/

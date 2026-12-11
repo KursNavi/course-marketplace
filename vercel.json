@@ -11,7 +11,22 @@
     {
       "source": "/bereich/privat_hobby/:path*",
       "destination": "/bereich/privat-hobby/:path*",
-      "permanent": true
+      "statusCode": 301
+    },
+    {
+      "source": "/bereich/kinder_jugend/:path*",
+      "destination": "/bereich/kinder-jugend/:path*",
+      "statusCode": 301
+    },
+    {
+      "source": "/thema/privat_hobby/:path*",
+      "destination": "/thema/privat-hobby/:path*",
+      "statusCode": 301
+    },
+    {
+      "source": "/thema/kinder_jugend/:path*",
+      "destination": "/thema/kinder-jugend/:path*",
+      "statusCode": 301
     }
   ],
   "headers": [
@@ -48,7 +63,11 @@
       "destination": "/api/sitemap"
     },
     {
-      "source": "/courses/:__topic(\\d+)/:__loc/:__cseg",
+      "source": "/courses/:__topic/:__loc/:__cseg",
+      "destination": "/api/course-redirect"
+    },
+    {
+      "source": "/courses/:__topic/:__loc",
       "destination": "/api/course-redirect"
     },
     {

@@ -269,7 +269,7 @@ describe('Anbieter: Prerender-HTML und Hydration liefern dieselben SEO-Werte', (
     const jsonLd = buildProviderJsonLdList(provider, BASE);
     const html = prerenderedHtml(seo, jsonLd);
 
-    expect(html).toContain('<title>Kunstschule Beispiel | KursNavi</title>');
+    expect(html).toContain('<title>Kunstschule Beispiel – Kurse &amp; Workshops in Zürich | KursNavi</title>');
     expect(html).toContain(`<link rel="canonical" href="${BASE}/anbieter/${provider.slug}"`);
 
     loadPrerenderedHead(html);

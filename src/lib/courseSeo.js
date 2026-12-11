@@ -18,7 +18,7 @@
  * und ist im Node-Kontext nicht ladbar.
  */
 
-import { buildCanonicalCourseUrl, getCanonicalCourseTopicSlug, slugify } from './courseUrl.js';
+import { buildCanonicalCourseUrl } from './courseUrl.js';
 import { getPrimaryCategoryLabel } from './courseCategory.js';
 import { isEventUpcoming } from './eventDates.js';
 
@@ -126,6 +126,27 @@ function resolveAvailability(rawEvents) {
 }
 
 /**
+ * Kursformat für schema.org/CourseInstance.courseMode (online | onsite | blended).
+ *
+ * Bewusst eine kleine, abhängigkeitsfreie Abbildung statt
+ * courseMetadata.getNormalizedDeliveryTypes(): jenes Modul zieht über
+ * ./constants lucide-react nach und ist im Node-Build nicht ladbar.
+ */
+export function getCourseMode(course) {
+  const raw = Array.isArray(course?.delivery_types) && course.delivery_types.length > 0
+    ? course.delivery_types
+    : [course?.delivery_type];
+  const keys = raw.map((value) => String(value || '').trim().toLowerCase()).filter(Boolean);
+  const hasHybrid = keys.some((key) => key.includes('hybrid'));
+  const hasOnline = keys.some((key) => key.includes('online'))
+    || /online/i.test(String(course?.canton || ''));
+  const hasOnsite = keys.some((key) => ['presence', 'onsite', 'in_person'].includes(key));
+  if (hasHybrid || (hasOnline && hasOnsite)) return 'blended';
+  if (hasOnline) return 'online';
+  return 'onsite';
+}
+
+/**
  * Strukturierte Daten einer Kursdetailseite.
  *
  * Bewusst DREI getrennte Schemas — der frühere Course/EducationEvent-Hybrid
@@ -139,9 +160,12 @@ function resolveAvailability(rawEvents) {
  * @param {string} baseUrl
  * @param {object} [options]
  * @param {Date} [options.now=new Date()] - Referenzzeitpunkt (injizierbar für Tests)
+ * @param {string|null} [options.categoryLocationPath] - Indexierbare Thema/Kanton-Seite
+ *   dieses Kurses (z. B. /courses/kunst/zuerich). Fehlt sie, zeigt die
+ *   Breadcrumb auf /search statt auf eine leere oder noindex-Seite.
  * @returns {{course: object, educationEvent: object|null, breadcrumb: object}}
  */
-export function buildCourseStructuredData(course, baseUrl, { now = new Date() } = {}) {
+export function buildCourseStructuredData(course, baseUrl, { now = new Date(), categoryLocationPath = null } = {}) {
   const base = normalizeBase(baseUrl);
   const seo = buildCourseSeo(course, base);
   const canonicalUrl = seo.canonicalUrl;
@@ -155,17 +179,29 @@ export function buildCourseStructuredData(course, baseUrl, { now = new Date() } 
   const availability = resolveAvailability(rawEvents);
   const areaLabel = getPrimaryCategoryLabel(course) || null;
 
+  // Anbieter nur mit Namen — KEINE externe Website (Basic-Pakete dürfen keinen
+  // Link nach aussen erhalten). Der frühere sameAs-Verweis auf /teacher/{id}
+  // zeigte auf eine nicht existierende Route.
+  const providerName = String(course?.instructor_name || '').trim();
+  const providerSchema = providerName ? { '@type': 'Organization', name: providerName } : null;
+
+  const placeSchema = {
+    '@type': 'Place',
+    name: course?.address || course?.city || locationLabel,
+    address: {
+      '@type': 'PostalAddress',
+      addressRegion: locationLabel,
+      addressCountry: 'CH',
+    },
+  };
+
   // --- Course ---------------------------------------------------------------
   const courseSchema = {
     '@context': 'https://schema.org',
     '@type': 'Course',
     name: course?.title,
     description: course?.description,
-    provider: {
-      '@type': 'Organization',
-      name: course?.instructor_name,
-      sameAs: `${base}/teacher/${course?.user_id}`,
-    },
+    ...(providerSchema ? { provider: providerSchema } : {}),
     offers: {
       '@type': 'Offer',
       priceCurrency: 'CHF',
@@ -174,7 +210,10 @@ export function buildCourseStructuredData(course, baseUrl, { now = new Date() } 
     },
   };
 
-  if (hasValidPrice) courseSchema.offers.price = priceVal;
+  if (hasValidPrice) {
+    courseSchema.offers.price = priceVal;
+    if (priceVal > 0) courseSchema.offers.category = 'Paid';
+  }
 
   if (course?.session_length) {
     courseSchema.timeRequired = course.session_count
@@ -192,6 +231,17 @@ export function buildCourseStructuredData(course, baseUrl, { now = new Date() } 
     ev.end_date ? isEventUpcoming(ev.end_date, now) : isEventUpcoming(ev.start_date, now)
   ));
 
+  // --- CourseInstance --------------------------------------------------------
+  // Format und Ort jeder Durchführung; mit festem Termin auch Start/Ende.
+  const courseMode = getCourseMode(course);
+  const courseInstance = { '@type': 'CourseInstance', courseMode };
+  if (courseMode !== 'online') courseInstance.location = placeSchema;
+  if (nextSchemaEvent) {
+    courseInstance.startDate = nextSchemaEvent.start_date;
+    courseInstance.endDate = nextSchemaEvent.end_date || nextSchemaEvent.start_date;
+  }
+  courseSchema.hasCourseInstance = [courseInstance];
+
   let educationEvent = null;
   if (nextSchemaEvent) {
     educationEvent = {
@@ -200,20 +250,15 @@ export function buildCourseStructuredData(course, baseUrl, { now = new Date() } 
       name: course?.title,
       description: course?.description,
       startDate: nextSchemaEvent.start_date,
-      organizer: {
-        '@type': 'Organization',
-        name: course?.instructor_name,
-        sameAs: `${base}/teacher/${course?.user_id}`,
-      },
-      location: {
-        '@type': 'Place',
-        name: course?.address || course?.city || locationLabel,
-        address: {
-          '@type': 'PostalAddress',
-          addressRegion: locationLabel,
-          addressCountry: 'CH',
-        },
-      },
+      ...(providerSchema ? { organizer: providerSchema } : {}),
+      eventAttendanceMode: courseMode === 'online'
+        ? 'https://schema.org/OnlineEventAttendanceMode'
+        : courseMode === 'blended'
+          ? 'https://schema.org/MixedEventAttendanceMode'
+          : 'https://schema.org/OfflineEventAttendanceMode',
+      location: courseMode === 'online'
+        ? { '@type': 'VirtualLocation', url: canonicalUrl }
+        : placeSchema,
       offers: {
         '@type': 'Offer',
         priceCurrency: 'CHF',
@@ -242,20 +287,25 @@ export function buildCourseStructuredData(course, baseUrl, { now = new Date() } 
   }
 
   // --- BreadcrumbList -------------------------------------------------------
-  const topicSlug = getCanonicalCourseTopicSlug(course);
-  const locSlug = slugify(course?.canton) || 'schweiz';
+  // Stufe 2 zeigt nur dann auf die Thema/Kanton-Seite, wenn sie indexierbar
+  // ist (siehe categoryLocation.getIndexableCategoryLocationPaths). Früher
+  // zeigte sie immer auf /courses/{thema}/{kanton} — auch auf leere oder
+  // noindex-Seiten (z. B. …/online oder Kantone mit nur einem Kurs).
+  const breadcrumbLevel2 = categoryLocationPath
+    ? {
+      '@type': 'ListItem',
+      position: 2,
+      name: `${areaLabel || 'Kurse'} in ${locationLabel}`,
+      item: `${base}${categoryLocationPath}`,
+    }
+    : { '@type': 'ListItem', position: 2, name: 'Kurse', item: `${base}/search` };
 
   const breadcrumb = {
     '@context': 'https://schema.org',
     '@type': 'BreadcrumbList',
     itemListElement: [
       { '@type': 'ListItem', position: 1, name: 'Home', item: base },
-      {
-        '@type': 'ListItem',
-        position: 2,
-        name: areaLabel || 'Kurse',
-        item: `${base}/courses/${topicSlug}/${locSlug}`,
-      },
+      breadcrumbLevel2,
       { '@type': 'ListItem', position: 3, name: course?.title },
     ],
   };

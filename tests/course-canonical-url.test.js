@@ -340,7 +340,7 @@ describe('Domain-Wahrheit', () => {
     // dieselbe Funktion nutzt der Build. DetailView reicht ausschliesslich die
     // zentrale Canonical-Basis hinein.
     expect(source).toContain('buildCourseSeo(course, CANONICAL_BASE_URL)');
-    expect(source).toContain('buildCourseJsonLdList(course, CANONICAL_BASE_URL)');
+    expect(source).toContain('buildCourseJsonLdList(course, CANONICAL_BASE_URL, { categoryLocationPath: categoryLocationLink })');
     // BASE_URL (window.location.origin) darf für SEO-Auszeichnungen nicht mehr
     // verwendet werden.
     expect(source).not.toMatch(/\bBASE_URL\b(?!\s*[,}])/);

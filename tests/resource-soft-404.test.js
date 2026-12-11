@@ -83,7 +83,8 @@ describe('vercel.json — 404-Fallback der Ressourcenfamilien', () => {
 
   it('lässt die bestehenden Spezial-Rewrites unverändert und vorne', () => {
     expect(rewriteSources).toContain('/sitemap.xml');
-    expect(rewriteSources).toContain('/courses/:__topic(\\d+)/:__loc/:__cseg');
+    expect(rewriteSources).toContain('/courses/:__topic/:__loc/:__cseg');
+    expect(rewriteSources).toContain('/courses/:__topic/:__loc');
     expect(rewriteSources).toContain('/api/(.*)');
     expect(rewriteSources).toContain('/thema/:segment/:slug');
 
@@ -92,7 +93,8 @@ describe('vercel.json — 404-Fallback der Ressourcenfamilien', () => {
     );
     for (const source of [
       '/sitemap.xml',
-      '/courses/:__topic(\\d+)/:__loc/:__cseg',
+      '/courses/:__topic/:__loc/:__cseg',
+      '/courses/:__topic/:__loc',
       '/api/(.*)',
       '/thema/:segment/:slug',
     ]) {
@@ -104,6 +106,9 @@ describe('vercel.json — 404-Fallback der Ressourcenfamilien', () => {
     expect(vercelConfig.redirects.map((rule) => rule.source)).toEqual([
       '/:path*',
       '/bereich/privat_hobby/:path*',
+      '/bereich/kinder_jugend/:path*',
+      '/thema/privat_hobby/:path*',
+      '/thema/kinder_jugend/:path*',
     ]);
     // Bestehende Crons unverändert; der KI-Betriebs-Cron (27.11.2026) kommt dahinter.
     expect(vercelConfig.crons.slice(0, 2)).toEqual([
@@ -503,10 +508,12 @@ describe('Routing — der Prerender-Output entscheidet über 200 vs. 404', () =>
       .toContain('/api/course-redirect');
   });
 
-  it('Kurs- und Anbieter-URLs laufen nicht in den 404-Fallback', () => {
-    // Sie werden in PR #103 prerendert; ohne Datei bleibt der SPA-Catch-all —
-    // bewusst unverändert, das ist ein separater Audit-Punkt.
-    expect(firstResponse('/courses/kunst/zuerich/779-titel')).toBe('200 (SPA)');
+  it('Kurs- und Thema/Kanton-URLs ohne Datei gehen an den Course-Redirect (404/308/SPA), nie an den Ressourcen-Fallback', () => {
+    // Die Function entscheidet anhand der Datenbank: kanonisch → SPA,
+    // veraltet → 308, öffentlich nicht vorhanden → 404 (siehe course-url-redirects.test.js).
+    expect(firstResponse('/courses/kunst/zuerich/779-titel')).toBe('/api/course-redirect');
+    expect(firstResponse('/courses/kunst/online')).toBe('/api/course-redirect');
+    // Anbieterprofile ohne Datei bleiben beim SPA-Catch-all (Slug-Aliasse löst die App auf).
     expect(firstResponse('/anbieter/beispiel-anbieter')).toBe('200 (SPA)');
   });
 

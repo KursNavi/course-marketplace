@@ -16,8 +16,22 @@
  * Themensegment (siehe getCanonicalCourseTopicSlug) und lösen deshalb weder
  * einen Funktionsaufruf noch eine Redirect-Schleife aus.
  *
- * Fällt die Auflösung aus (Kurs unbekannt, DB nicht erreichbar), wird die
- * SPA-Shell mit HTTP 200 ausgeliefert — also exakt das bisherige Verhalten.
+ * Erweiterung (SEO-Hygiene, Soft-404): Seit dem Kurs-Prerender existiert für
+ * jede öffentliche Kurs- und jede indexierbare Thema/Kanton-Seite eine
+ * statische Datei, die Vercel VOR den Rewrites ausliefert. Hier landen deshalb
+ * nur noch Adressen OHNE Datei — für alle Themensegmente:
+ *   - /courses/{thema}/{ort}/{id-slug}
+ *       Kurs veröffentlicht, Adresse nicht kanonisch → 308 auf die kanonische URL
+ *       Kurs veröffentlicht und Adresse kanonisch (neu seit dem Build) → SPA, 200
+ *       Kurs öffentlich nicht vorhanden (gelöscht, Entwurf) → SPA mit HTTP 404
+ *         und noindex. Die SPA lädt trotzdem: Anbieter sehen ihre eigenen
+ *         Entwürfe weiterhin, Google bekommt aber kein «Soft-404» mehr.
+ *   - /courses/{thema}/{ort}
+ *       Ort ist kein Schweizer Kanton (z. B. …/online, Tippfehler) → 404
+ *       Kanton in anderer Schreibweise (…/zh) → 308 auf den kanonischen Slug
+ *       sonst → SPA, 200 (Seiten mit zu wenigen Kursen setzt die SPA noindex)
+ *
+ * Fällt die Datenbank aus, wird die SPA-Shell mit HTTP 200 ausgeliefert.
  * Ein Ausfall der Datenbank darf keine Kurs-URL in einen Fehler verwandeln.
  */
 
@@ -27,6 +41,7 @@ import { fileURLToPath } from 'node:url';
 import { createClient } from '@supabase/supabase-js';
 import { buildCanonicalCoursePath, hasStableCanonicalTopic } from '../src/lib/courseUrl.js';
 import { attachPrimaryCategories, fetchCourseCategoryRows } from './_lib/course-categories.js';
+import { resolveSwissCanton } from '../src/lib/categoryLocation.js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 
@@ -91,11 +106,21 @@ export function parseCourseRedirectRequest(req) {
     originalPath: topic && location && courseSegment
       ? `/courses/${topic}/${location}/${courseSegment}`
       : null,
+    categoryPath: topic && location && !courseSegment ? `/courses/${topic}/${location}` : null,
     search: passthrough.toString(),
   };
 }
 
-/** Lädt genau einen veröffentlichten Kurs inklusive semantischer Kategorien. */
+/** Marker: Die Datenbank hat sicher geantwortet, der Kurs ist nicht öffentlich. */
+const COURSE_NOT_PUBLIC = Symbol('course-not-public');
+
+/**
+ * Lädt genau einen veröffentlichten Kurs inklusive semantischer Kategorien.
+ *
+ * @returns {Promise<object|null|symbol>} Kurs; null bei Konfigurations- oder
+ *   DB-Fehler (dann SPA mit 200); COURSE_NOT_PUBLIC, wenn die Abfrage gelang,
+ *   aber keinen öffentlichen Kurs fand.
+ */
 async function loadCourse(courseId) {
   // Genau das öffentliche Paar, das auch der Browser nutzt (src/lib/supabase.js)
   // und das der Themenwelt-Prerender verwendet. Bewusst KEINE Fallback-Kette:
@@ -131,7 +156,7 @@ async function loadCourse(courseId) {
   }
 
   const course = (data || [])[0];
-  if (!course) return null;
+  if (!course) return COURSE_NOT_PUBLIC;
 
   const { byCourseId, unresolvedIds } = await fetchCourseCategoryRows(supabase, [course.id]);
   const resolved = attachPrimaryCategories([course], byCourseId)[0];
@@ -148,6 +173,42 @@ async function loadCourse(courseId) {
   return resolved;
 }
 
+/**
+ * SPA-Shell mit HTTP 404 und noindex. Die App startet trotzdem (eigene
+ * Entwürfe bleiben für eingeloggte Anbieter sichtbar), Suchmaschinen sehen
+ * aber eindeutig «gibt es nicht» statt einer leeren 200er-Seite.
+ */
+function sendNotFoundShell(res) {
+  const shell = readSpaShell();
+  res.setHeader('Content-Type', 'text/html; charset=utf-8');
+  res.setHeader('Cache-Control', 'public, max-age=0, s-maxage=60');
+  res.setHeader('X-Robots-Tag', 'noindex');
+  if (!shell) return res.status(404).send('Not found');
+  const html = shell
+    .replace(/(<meta name="robots" content=")[^"]*(")/, '$1noindex,nofollow$2')
+    .replace(/<title>[^<]*<\/title>/, '<title>Seite nicht gefunden | KursNavi</title>');
+  return res.status(404).send(html);
+}
+
+function sendPermanentRedirect(res, path, search) {
+  const target = search ? `${path}?${search}` : path;
+  res.setHeader('Location', target);
+  // Kurze CDN-Cachezeit: Eine Titel-/Kategorieänderung am Kurs verschiebt das
+  // Redirect-Ziel, das darf nicht unbefristet zwischengespeichert werden.
+  res.setHeader('Cache-Control', 'public, max-age=0, s-maxage=300, stale-while-revalidate=600');
+  return res.status(308).send(`Redirecting to ${target}`);
+}
+
+/** /courses/{thema}/{ort} ohne prerenderte Datei. */
+function handleCategoryLocation(res, { topic, location, search }) {
+  const canton = resolveSwissCanton(location);
+  if (!canton) return sendNotFoundShell(res);
+  if (canton.slug !== location) {
+    return sendPermanentRedirect(res, `/courses/${topic}/${canton.slug}`, search);
+  }
+  return sendSpaShell(res);
+}
+
 function sendSpaShell(res) {
   const shell = readSpaShell();
   res.setHeader('Content-Type', 'text/html; charset=utf-8');
@@ -161,9 +222,14 @@ function sendSpaShell(res) {
 }
 
 export default async function handler(req, res) {
-  const { courseId, originalPath, search } = parseCourseRedirectRequest(req);
+  const parsed = parseCourseRedirectRequest(req);
+  const { courseId, originalPath, categoryPath, search } = parsed;
 
-  if (!courseId || !originalPath) return sendSpaShell(res);
+  if (categoryPath) return handleCategoryLocation(res, parsed);
+  if (!originalPath) return sendSpaShell(res);
+
+  // Kurs-IDs sind Zahlen. Eine andere ID kann es nicht geben.
+  if (!/^\d+$/.test(String(courseId || ''))) return sendNotFoundShell(res);
 
   let course = null;
   try {
@@ -172,6 +238,7 @@ export default async function handler(req, res) {
     console.warn('[course-redirect] Unerwarteter Fehler:', err?.message);
   }
 
+  if (course === COURSE_NOT_PUBLIC) return sendNotFoundShell(res);
   if (!course) return sendSpaShell(res);
 
   const canonicalPath = buildCanonicalCoursePath(course);
@@ -180,11 +247,5 @@ export default async function handler(req, res) {
   // regulär ausgeliefert statt weitergeleitet.
   if (canonicalPath === originalPath) return sendSpaShell(res);
 
-  const target = search ? `${canonicalPath}?${search}` : canonicalPath;
-
-  res.setHeader('Location', target);
-  // Kurze CDN-Cachezeit: Eine Titel-/Kategorieänderung am Kurs verschiebt das
-  // Redirect-Ziel, das darf nicht unbefristet zwischengespeichert werden.
-  res.setHeader('Cache-Control', 'public, max-age=0, s-maxage=300, stale-while-revalidate=600');
-  return res.status(308).send(`Redirecting to ${target}`);
+  return sendPermanentRedirect(res, canonicalPath, search);
 }

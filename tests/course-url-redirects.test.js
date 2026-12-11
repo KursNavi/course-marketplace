@@ -13,7 +13,10 @@ import { readFileSync } from 'node:fs';
 const vercelConfig = JSON.parse(readFileSync('./vercel.json', 'utf8'));
 
 const courseRewrite = vercelConfig.rewrites.find((rule) =>
-  rule.destination.startsWith('/api/course-redirect')
+  rule.destination.startsWith('/api/course-redirect') && rule.source.includes(':__cseg')
+);
+const categoryLocationRewrite = vercelConfig.rewrites.find((rule) =>
+  rule.destination.startsWith('/api/course-redirect') && !rule.source.includes(':__cseg')
 );
 
 /** Benannte Captures einer vercel.json-Source, in Reihenfolge. */
@@ -86,13 +89,15 @@ describe('www → non-www Redirect (vercel.json)', () => {
     expect(index).toBe(0);
   });
 
-  it('beschädigt den bestehenden Theme-World-Redirect nicht', () => {
-    const bereichRedirect = vercelConfig.redirects.find(
-      (rule) => rule.source === '/bereich/privat_hobby/:path*'
-    );
-    expect(bereichRedirect).toBeDefined();
-    expect(bereichRedirect.destination).toBe('/bereich/privat-hobby/:path*');
-    expect(bereichRedirect.permanent).toBe(true);
+  it('leitet alle Unterstrich-Segmente per 301 auf die Bindestrich-URL', () => {
+    for (const family of ['bereich', 'thema']) {
+      for (const [legacy, canonical] of [['privat_hobby', 'privat-hobby'], ['kinder_jugend', 'kinder-jugend']]) {
+        const rule = vercelConfig.redirects.find((r) => r.source === `/${family}/${legacy}/:path*`);
+        expect(rule, `${family}/${legacy}`).toBeDefined();
+        expect(rule.destination).toBe(`/${family}/${canonical}/:path*`);
+        expect(rule.statusCode).toBe(301);
+      }
+    }
   });
 
   it('greift nur für den www-Host — non-www erzeugt keine Kette', () => {
@@ -110,9 +115,14 @@ describe('www → non-www Redirect (vercel.json)', () => {
 // ============================================================
 
 describe('Rewrite für Kurs-URLs mit numerischem Themensegment', () => {
-  it('existiert und trifft nur rein numerische Themensegmente', () => {
+  it('existiert für alle Themensegmente (nur Adressen ohne prerenderte Datei erreichen sie)', () => {
     expect(courseRewrite).toBeDefined();
-    expect(courseRewrite.source).toBe('/courses/:__topic(\\d+)/:__loc/:__cseg');
+    expect(courseRewrite.source).toBe('/courses/:__topic/:__loc/:__cseg');
+    expect(categoryLocationRewrite.source).toBe('/courses/:__topic/:__loc');
+    expect(vercelConfig.rewrites.indexOf(courseRewrite))
+      .toBeLessThan(vercelConfig.rewrites.findIndex((rule) => rule.source === '/(.*)'));
+    expect(vercelConfig.rewrites.indexOf(categoryLocationRewrite))
+      .toBeLessThan(vercelConfig.rewrites.findIndex((rule) => rule.source === '/(.*)'));
   });
 
   it('übergibt alle drei Segmente über die Source-Captures an die Funktion', () => {
@@ -327,13 +337,56 @@ describe('api/course-redirect Handler', () => {
     expect(res._headers.Location).not.toContain('__cseg');
   });
 
-  it('liefert die SPA-Shell statt eines Fehlers, wenn der Kurs unbekannt ist', async () => {
+  it('antwortet mit 404 + noindex (aber SPA-Shell), wenn der Kurs öffentlich nicht existiert', async () => {
     await loadHandler(mockSupabase({ course: null, categories: [] }));
     const res = makeRes();
-    await handler({ query: { __topic: '12', __loc: 'zuerich', __cseg: '99999-weg' } }, res);
+    await handler({ query: { __topic: 'kunst', __loc: 'zuerich', __cseg: '99999-weg' } }, res);
 
-    expect([200, 404]).toContain(res._status);
+    expect(res._status).toBe(404);
     expect(res._headers.Location).toBeUndefined();
+    expect(res._headers['X-Robots-Tag']).toBe('noindex');
+    if (typeof res._sent === 'string' && res._sent.includes('<meta name="robots"')) {
+      expect(res._sent).toContain('<meta name="robots" content="noindex,nofollow"');
+    }
+  });
+
+  it('antwortet mit 404 für eine nicht numerische Kurs-ID, ohne die Datenbank zu fragen', async () => {
+    const supabase = mockSupabase({ course: null, categories: [] });
+    await loadHandler(supabase);
+    const res = makeRes();
+    await handler({ query: { __topic: 'kunst', __loc: 'zuerich', __cseg: 'kein-kurs' } }, res);
+
+    expect(res._status).toBe(404);
+  });
+
+  it('leitet eine semantische, aber veraltete Kurs-URL permanent auf die kanonische URL', async () => {
+    await loadHandler(mockSupabase());
+    const res = makeRes();
+    await handler({ query: { __topic: 'kunst', __loc: 'bern', __cseg: '779-alter-titel' } }, res);
+
+    expect(res._status).toBe(308);
+    expect(res._headers.Location).toBe(CANONICAL_779);
+  });
+
+  it('Thema/Kanton ohne Datei: kein Kanton → 404, andere Schreibweise → 308, sonst SPA 200', async () => {
+    await loadHandler(mockSupabase());
+
+    const notFound = makeRes();
+    await handler({ query: { __topic: 'kunst', __loc: 'online' } }, notFound);
+    expect(notFound._status).toBe(404);
+
+    const alias = makeRes();
+    await handler({ query: { __topic: 'kunst', __loc: 'zh', utm_source: 'x' } }, alias);
+    expect(alias._status).toBe(308);
+    expect(alias._headers.Location).toBe('/courses/kunst/zuerich?utm_source=x');
+
+    // Gültiger Kanton: reguläre SPA-Auslieferung (im Test ohne gebaute
+    // dist/index.html fällt die Shell selbst auf 404 zurück) — aber nie die
+    // noindex-404-Antwort und nie ein Redirect.
+    const thin = makeRes();
+    await handler({ query: { __topic: 'kunst', __loc: 'uri' } }, thin);
+    expect(thin._headers.Location).toBeUndefined();
+    expect(thin._headers['X-Robots-Tag']).toBeUndefined();
   });
 
   it('liefert die SPA-Shell, wenn die Datenbank einen Fehler meldet', async () => {
@@ -465,11 +518,17 @@ describe('api/course-redirect Handler', () => {
       );
     });
 
-    it('7. die kanonische semantische Kurs-URL trifft die Regel nicht', () => {
-      expect(simulateVercelRewrite(courseRewrite, CANONICAL_779)).toBeNull();
-      expect(
-        simulateVercelRewrite(courseRewrite, `${CANONICAL_779}?utm_source=audit`)
-      ).toBeNull();
+    it('7. die kanonische URL ohne Datei bekommt die SPA ohne Redirect-Schleife', async () => {
+      // Eine prerenderte kanonische URL erreicht die Function nie (Dateisystem
+      // vor Rewrites). Ohne Datei — z. B. Kurs neu seit dem Build — darf sie
+      // nicht auf sich selbst weiterleiten.
+      expect(simulateVercelRewrite(courseRewrite, CANONICAL_779)).not.toBeNull();
+      const [, , topic, location, cseg] = CANONICAL_779.split('/');
+      await loadHandler(mockSupabase());
+      const res = makeRes();
+      await handler({ query: { __topic: topic, __loc: location, __cseg: cseg } }, res);
+      expect(res._headers.Location).toBeUndefined();
+      expect(res._headers['X-Robots-Tag']).toBeUndefined();
     });
   });
 

@@ -11,6 +11,7 @@ import { NewsletterSignup } from './Layout';
 import { CareerIcon, PrivateHobbyIcon, ChildrenYouthIcon } from '../lib/segmentIcons';
 import { SEGMENT_VISUALS, SEG_BORDER_30 } from '../lib/segmentVisuals';
 import { SectionMarker } from './SectionMarker';
+import CategoryLocationLinks from './CategoryLocationLinks';
 
 // Nur fuer die Startseiten-Suchbox: bewusst berufsnahe Beispiele statt Freizeit-/Kinder-
 // Beispielen, damit KursNavi hier nicht primaer wie eine Hobby-/Kinderplattform wirkt
@@ -571,6 +572,18 @@ export const Home = ({
             {renderRatgeberPanel('kinder_jugend', t.nav_kids || 'Kinder & Jugend')}
           </div>
         </div>
+      </div>
+
+      {/* 3b. KREATIV-WORKSHOPS NACH KANTON — interne Links auf die stärksten lokalen
+          Zielseiten (/courses/kunst/{kanton}). Nur Seiten, die auch in der Sitemap stehen. */}
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-16 w-full">
+        <CategoryLocationLinks
+          courses={courses}
+          topicSlug="kunst"
+          title="Kreativ- & Kunst-Workshops in deiner Region"
+          subtitle="Malen, Töpfern, Fotografie, Schmuck und mehr – nach Kanton."
+          testId="home-creative-canton-links"
+        />
       </div>
 
       {/* 4. NEWSLETTER — eigener Bereich auf der Startseite (der Footer blendet seine eigene Karte hier aus, siehe App.jsx) */}

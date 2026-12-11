@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { ArrowLeft, User, MapPin, Clock, CheckCircle, Calendar, Shield, ExternalLink, Mail, X, Send, Map, Info, Loader, Bookmark, BookmarkCheck, ChevronRight, AlertCircle, Compass, LogIn } from 'lucide-react';
 import { supabase } from '../lib/supabase';
 import { formatPriceCHF, getPriceLabel } from '../lib/formatPrice';
@@ -30,6 +30,13 @@ import CourseLocationMap from './CourseLocationMap';
 import { isRelevantEvent } from '../lib/eventDates';
 import { writeStored, readSession, removeSession } from '../lib/safeStorage';
 import { shouldCountCourseDetailView } from '../lib/courseViewTracking';
+import {
+    MIN_INDEXABLE_CATEGORY_LOCATION_COURSES,
+    filterCoursesForCategoryLocation,
+    getCategoryLocationCopy,
+    getCategoryLocationPathForCourse,
+    resolveSwissCanton,
+} from '../lib/categoryLocation';
 
 // Kurse, deren Detailansicht in diesem Seitenaufruf schon gezählt wurde.
 const trackedDetailViewIds = new Set();
@@ -100,6 +107,19 @@ const DetailView = ({ course, courses, setView, t, setSelectedTeacher, user, set
         window.addEventListener('keydown', handleEscape);
         return () => window.removeEventListener('keydown', handleEscape);
     }, [showLeadModal]);
+    // Thema/Kanton-Seite dieses Kurses — nur wenn sie indexierbar ist (gleiche
+    // Regel wie Sitemap/Prerender). Sonst würden Link und Breadcrumb Google auf
+    // eine leere oder noindex-Seite schicken.
+    const categoryLocationPath = getCategoryLocationPathForCourse(course);
+    const categoryLocationLink = useMemo(() => {
+        if (!categoryLocationPath) return null;
+        const [, , topicSegment, locationSegment] = categoryLocationPath.split('/');
+        return filterCoursesForCategoryLocation(courses || [], topicSegment, locationSegment).length
+            >= MIN_INDEXABLE_CATEGORY_LOCATION_COURSES
+            ? categoryLocationPath
+            : null;
+    }, [courses, categoryLocationPath]);
+
     const providerHomepageUrl = (() => {
         const rawUrl = String(course?.instructor_website_url || '').trim();
         if (!rawUrl) return null;
@@ -334,7 +354,7 @@ const DetailView = ({ course, courses, setView, t, setSelectedTeacher, user, set
         // behoben und darf nicht wieder zusammengeführt werden. Die Berechnung
         // liegt in src/lib/courseSeo.js, damit sie im Build-Prerender identisch
         // läuft.
-        const schemaScripts = buildCourseJsonLdList(course, CANONICAL_BASE_URL).map(schema => {
+        const schemaScripts = buildCourseJsonLdList(course, CANONICAL_BASE_URL, { categoryLocationPath: categoryLocationLink }).map(schema => {
             const tag = document.createElement('script');
             tag.type = 'application/ld+json';
             tag.text = JSON.stringify(schema);
@@ -346,7 +366,7 @@ const DetailView = ({ course, courses, setView, t, setSelectedTeacher, user, set
             createdTags.forEach(tag => { if (tag.parentNode) tag.parentNode.removeChild(tag); });
             schemaScripts.forEach(tag => { if (tag.parentNode) tag.parentNode.removeChild(tag); });
         }
-    }, [course]);
+    }, [course, categoryLocationLink]);
     
     // Termin-Logik liegt gemeinsam in src/lib/eventDates.js — dieselbe Regel
     // gilt fuer JSON-LD, Empfehlungen und die Buchungs-Endpunkte.
@@ -935,6 +955,34 @@ const DetailView = ({ course, courses, setView, t, setSelectedTeacher, user, set
                             );
                         })()}
                     </div>
+
+                    {/* Interner Link auf die lokale Thema/Kanton-Seite (nur wenn indexierbar). */}
+                    {categoryLocationLink && (() => {
+                        const topicSegment = categoryLocationLink.split('/')[2];
+                        const cantonLabel = resolveSwissCanton(course.canton)?.label || course.canton;
+                        const copy = getCategoryLocationCopy(topicSegment);
+                        const primaryCategory = Array.isArray(course.all_categories)
+                            ? course.all_categories.find(c => c.is_primary) || course.all_categories[0]
+                            : null;
+                        const linkText = copy
+                            ? `Alle ${copy.linkLabel} in ${cantonLabel}`
+                            : `Weitere ${primaryCategory?.category_area_label || 'passende'} Kurse in ${cantonLabel}`;
+                        return (
+                            <a
+                                href={categoryLocationLink}
+                                data-testid="course-category-location-link"
+                                onClick={(e) => {
+                                    if (e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
+                                    e.preventDefault();
+                                    window.history.pushState({ view: 'category-location' }, '', categoryLocationLink);
+                                }}
+                                className="mb-6 flex items-center text-sm font-medium text-primary hover:text-orange-700 hover:underline"
+                            >
+                                <MapPin className="w-4 h-4 mr-2 shrink-0" aria-hidden="true" />
+                                {linkText}
+                            </a>
+                        );
+                    })()}
 
                     {/* Standortkarte: steht bewusst direkt unter der Ortsangabe
                         in der Faktenliste. Lädt sich selbst erst, wenn sie in
