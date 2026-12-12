@@ -10,6 +10,7 @@ import { render, screen, waitFor } from '@testing-library/react';
 import { PLANS } from '../src/constants/plans.js';
 import { LEAD_QUOTAS } from '../src/lib/leadPaywall.js';
 import LeadUnlockPage from '../src/components/LeadUnlockPage.jsx';
+import { LEGAL_CONTENT } from '../src/lib/legalText.js';
 
 const featureTexts = (id) => PLANS.find((plan) => plan.id === id).features.map((feature) => feature.text);
 
@@ -115,5 +116,41 @@ describe('Bestätigungsseite /anfrage-freischalten', () => {
     window.history.replaceState({}, '', '/anfrage-freischalten?status=invalid');
     render(<LeadUnlockPage setView={() => {}} />);
     expect(screen.getByText('Link ungültig')).toBeInTheDocument();
+  });
+});
+
+describe('Rechtstexte zur Lead-Paywall', () => {
+  const LANGS = ['de', 'en', 'fr', 'it'];
+  const agb = (lang) => LEGAL_CONTENT[lang].agb.sections.map((s) => s.text).join(' ');
+  const privacy6 = (lang) => LEGAL_CONTENT[lang].datenschutz.sections.find((s) => s.heading.startsWith('6.')).text;
+
+  it('AGB 9.4: der alte Satz "keine Zahlungen" ist ersetzt', () => {
+    expect(agb('de')).not.toContain('Bei Lead-Kursen werden über KursNavi keine Zahlungen abgewickelt. Es erfolgen');
+    expect(agb('en')).not.toContain('No payments are processed via KursNavi for Lead Courses.');
+    expect(agb('fr')).not.toContain("Aucun paiement n'est traité via KursNavi pour les Cours de type lead.");
+    expect(agb('it')).not.toContain('Nessun pagamento viene elaborato tramite KursNavi per i Corsi Lead.');
+  });
+
+  it('AGB 9.4: kostenlos für Interessierte, Kontingent + optionale Freischaltung für Anbieter, Stripe, Verweis auf teacher-hub', () => {
+    const de = agb('de');
+    expect(de).toContain('Für Nutzerinnen und Nutzer ist das Senden einer Anfrage über KursNavi kostenlos.');
+    expect(de).toContain('Für Anbieter sind Anfragen im Rahmen des Anfrage-Kontingents ihres Anbieterpakets kostenlos.');
+    expect(de).toContain('optional gegen eine einmalige Freischaltgebühr gemäss der jeweils aktuellen Übersicht auf www.kursnavi.ch/teacher-hub');
+    expect(de).toContain('die Zahlung erfolgt über Stripe');
+    expect(de).toContain('vorbehalten bleibt die optionale Freischaltgebühr für Anbieter gemäss Ziff. 9.4');
+    for (const lang of LANGS) {
+      const nine4 = agb(lang).split('9.4 ')[1].split('9.5 ')[0];
+      expect(nine4, lang).toContain('www.kursnavi.ch/teacher-hub');
+      expect(nine4, lang).toContain('Stripe');
+    }
+  });
+
+  it('Datenschutz: verschlüsselte Zwischenspeicherung bis zur Freischaltung, ehrlich zur maskierten Vorschau', () => {
+    const de = privacy6('de');
+    expect(de).toContain('bis zur Freischaltung verschlüsselt auf unseren Servern zwischengespeichert und erst nach der Freischaltung an den Anbieter übermittelt');
+    expect(de).toContain('E-Mail-Adressen, Telefonnummern und Webadressen automatisch unkenntlich gemacht');
+    expect(privacy6('en')).toContain('stored in encrypted form on our servers until it is unlocked');
+    expect(privacy6('fr')).toContain("stockés de manière chiffrée sur nos serveurs jusqu'au déblocage");
+    expect(privacy6('it')).toContain('conservati in forma cifrata sui nostri server fino allo sblocco');
   });
 });
