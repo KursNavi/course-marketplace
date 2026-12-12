@@ -2,12 +2,13 @@ import Stripe from 'stripe';
 import { createClient } from '@supabase/supabase-js';
 import { Resend } from 'resend';
 import PDFDocument from 'pdfkit';
-import { getDashboardUrl } from './_lib/base-url.js';
+import { getBaseUrl, getDashboardUrl } from './_lib/base-url.js';
 import { getEmailConfig, resolveUserEmail, sendEmailOrThrow } from './_lib/email-config.js';
 import { getRequiredSanitizedEnv } from './_lib/env.js';
 import { restoreRefundedFlexBooking } from './_lib/rebook-flex.js';
 import { COLORS, generateEmailHtml } from './_lib/email-template.js';
 import { sendCaptureServiceEmails } from './_lib/capture-service.js';
+import { LEAD_UNLOCK_CHECKOUT_TYPE, processLeadUnlockCheckout } from './_lib/lead-paywall.js';
 
 export const config = {
   api: {
@@ -280,6 +281,24 @@ export default async function handler(req, res) {
   } catch (err) {
     console.error(`Webhook Error: ${err.message}`);
     return res.status(400).send(`Webhook Error: ${err.message}`);
+  }
+
+  // --- LEAD-PAYWALL: Freischaltung einer gesperrten Anfrage ---
+  // Eigener, früher Zweig: Diese Sessions tragen bewusst keine courseId und
+  // dürfen nie in die Buchungslogik laufen. async_payment_succeeded deckt
+  // Zahlarten ab, die erst nachträglich bestätigt werden.
+  if (
+    (event.type === 'checkout.session.completed' || event.type === 'checkout.session.async_payment_succeeded')
+    && event.data?.object?.metadata?.type === LEAD_UNLOCK_CHECKOUT_TYPE
+  ) {
+    const { httpStatus, body } = await processLeadUnlockCheckout({
+      supabase,
+      resend,
+      stripe,
+      session: event.data.object,
+      baseUrl: getBaseUrl(req),
+    });
+    return res.status(httpStatus).json(body);
   }
 
   if (event.type === 'checkout.session.completed') {

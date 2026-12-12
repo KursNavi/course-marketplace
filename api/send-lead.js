@@ -6,8 +6,25 @@ import { encryptLeadMessage, normalizeLeadMessage } from './_lib/lead-message-cr
 import { providerMessageIdFromSendResult } from './_lib/lead-email-delivery.js';
 import { getBaseUrl } from './_lib/base-url.js';
 import { buildCanonicalCoursePath } from '../src/lib/courseUrl.js';
-import { COLORS, generateEmailHtml } from './_lib/email-template.js';
+import { generateEmailHtml } from './_lib/email-template.js';
 import { sendLeadDeliveryAlert, sendTeamEventLeadNotice } from './_lib/lead-admin-alert.js';
+import {
+  buildCourseLinkHtml,
+  buildFullLeadEmailBody,
+  defaultLeadMessage,
+  escapeHtml,
+  intentLabelFor,
+} from './_lib/lead-provider-email.js';
+import {
+  buildLeadPreviewEmail,
+  buildUnlockUrl,
+  createUnlockToken,
+  encryptLeadContact,
+  evaluateLeadQuota,
+  LEAD_UNLOCK_STATUS_LOCKED,
+  sendLockedLeadAdminNotice,
+} from './_lib/lead-paywall.js';
+import { effectiveLeadTier, leadUnlockPriceCents } from '../src/lib/leadPaywall.js';
 import { handleTeamEventConcierge } from './_lib/team-event-concierge.js';
 import { LEAD_INTENT_TEAM_EVENT_CONCIERGE } from '../src/lib/teamEventLanding.js';
 
@@ -43,13 +60,6 @@ const VALID_TIERS = ['basic', 'pro', 'premium', 'enterprise'];
 // single_inquiry (Häkchen "Firmen-Teamevent / Privatgruppe").
 const LEGACY_INTENTS = new Set(['availability', 'price_details', 'advice']);
 const VALID_INTENTS = new Set([...LEGACY_INTENTS, 'team_event', 'single_inquiry']);
-const INTENT_LABELS = Object.freeze({
-  availability: 'Termine und Verfügbarkeit',
-  price_details: 'Preis und Details',
-  advice: 'Beratung zum Kurs',
-  team_event: 'Firmen-Teamevent / Privatgruppe (ab 5 Personen)',
-  // single_inquiry ist der Normalfall und bekommt bewusst kein Label.
-});
 
 const GROUP_SIZE_MAX = 1000;
 
@@ -132,14 +142,6 @@ function normalizeTier(tier) {
   return VALID_TIERS.includes(normalized) ? normalized : null;
 }
 
-function escapeHtml(str) {
-  return String(str)
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;');
-}
-
 export default async function handler(req, res) {
   if (req.method !== 'POST') {
     return res.status(405).json({ error: 'Method not allowed' });
@@ -209,7 +211,7 @@ export default async function handler(req, res) {
     // 1. Kurs laden
     const { data: course, error: courseError } = await supabase
       .from('courses')
-      .select('id, title, user_id, booking_type, category_area, canton')
+      .select('id, title, user_id, booking_type, category_area, canton, price')
       .eq('id', courseId)
       .single();
 
@@ -231,16 +233,18 @@ export default async function handler(req, res) {
     let leadEmail = null;
     let providerTier = null;
     let providerName = null;
+    let quotaTier = 'basic';
     if (course.user_id) {
       const { data: teacherProfile } = await supabase
         .from('profiles')
-        .select('email, lead_email, package_tier, full_name')
+        .select('email, lead_email, package_tier, package_expires_at, full_name')
         .eq('id', course.user_id)
         .single();
       teacherEmail = await resolveUserEmail(supabase, course.user_id, teacherProfile?.email);
       leadEmail = normalizeRecipientEmail(teacherProfile?.lead_email) || teacherEmail;
       providerTier = normalizeTier(teacherProfile?.package_tier);
       providerName = cleanText(teacherProfile?.full_name, 160);
+      quotaTier = effectiveLeadTier(teacherProfile?.package_tier, teacherProfile?.package_expires_at);
     }
 
     if (!leadEmail) {
@@ -318,6 +322,36 @@ export default async function handler(req, res) {
       }
     }
 
+    // 3c. Lead-Paywall: Ist das inklusive Anfrage-Kontingent des Anbieters
+    // erschöpft, wird die Anfrage gesperrt gespeichert. Der Anbieter bekommt
+    // dann nur eine Vorschau ohne Kontaktdaten und kann per 1-Klick
+    // freischalten. Jeder Fehler hier (z. B. Migration fehlt, Schlüssel
+    // fehlt) führt zum bisherigen Ablauf — eine Anfrage darf nie verloren
+    // gehen, nur weil die Paywall nicht greifen kann.
+    const normalizedMessage = normalizeLeadMessage(message);
+    const quota = await evaluateLeadQuota({ supabase, providerId: course.user_id, tier: quotaTier });
+    if (quota.error) {
+      console.warn('send-lead: Kontingent nicht prüfbar, Anfrage wird regulär zugestellt:', quota.error);
+    }
+    let paywall = null;
+    if (quota.gated) {
+      try {
+        paywall = {
+          token: createUnlockToken(),
+          priceCents: leadUnlockPriceCents({ leadIntent: normalizedIntent, coursePrice: course.price }),
+          contactCiphertext: encryptLeadContact({
+            name: normalizedName,
+            email: normalizedEmail,
+            phone: normalizedPhone,
+            message: normalizedMessage,
+          }),
+        };
+      } catch (paywallErr) {
+        console.error('send-lead: Kontaktdaten nicht verschlüsselbar, Anfrage wird regulär zugestellt:', paywallErr?.message || 'unknown error');
+        paywall = null;
+      }
+    }
+
     const leadRow = {
       course_id: courseId,
       provider_id: course.user_id,
@@ -333,6 +367,11 @@ export default async function handler(req, res) {
       // hängt daran.
       provider_tier_at_lead: providerTier,
       ...(normalizedGroupSize ? { group_size_estimate: normalizedGroupSize } : {}),
+      ...(paywall ? {
+        unlock_status: LEAD_UNLOCK_STATUS_LOCKED,
+        unlock_price_cents: paywall.priceCents,
+        unlock_token: paywall.token,
+      } : {}),
       ...attributionFields,
     };
 
@@ -374,12 +413,28 @@ export default async function handler(req, res) {
       return res.status(500).json({ error: 'Anfrage konnte nicht erfasst werden. Bitte versuche es später erneut.' });
     }
 
-    // 3c. Anfragetext verschlüsselt und befristet ablegen.
+    // 3d. Gesperrter Lead: Kontaktdaten verschlüsselt in der privaten Tabelle
+    // ablegen. Ohne sie wäre die spätere Freischaltung wertlos — scheitert
+    // das Speichern, wird die Sperre aufgehoben und regulär zugestellt.
+    if (paywall) {
+      const { error: contactError } = await supabase
+        .from('lead_unlock_contacts')
+        .insert({ lead_id: lead.id, ciphertext: paywall.contactCiphertext });
+      if (contactError) {
+        console.error('send-lead: Kontaktdaten des gesperrten Leads nicht speicherbar, Anfrage wird regulär zugestellt:', contactError.message);
+        await supabase
+          .from('leads')
+          .update({ unlock_status: null, unlock_price_cents: null, unlock_token: null })
+          .eq('id', lead.id);
+        paywall = null;
+      }
+    }
+
+    // 3e. Anfragetext verschlüsselt und befristet ablegen.
     // Fehler hier dürfen den Versand NICHT verhindern — der Text ist nur die
     // Grundlage der späteren KI-Bewertung, nicht der Anfrage selbst. Der Lead
     // bleibt bestehen und wird vom Retention-Lauf als 'expired_unscored'
     // markiert, sobald klar ist, dass kein Text mehr kommt.
-    const normalizedMessage = normalizeLeadMessage(message);
     if (normalizedMessage) {
       try {
         const expiresAt = new Date(Date.now() + MESSAGE_RETENTION_DAYS * 24 * 60 * 60 * 1000);
@@ -401,19 +456,9 @@ export default async function handler(req, res) {
       }
     }
 
-    // 4. E-Mail an Anbieter senden
-    const intentLabel = normalizedIntent ? INTENT_LABELS[normalizedIntent] || null : null;
-    const defaultMessage = intentLabel
-      ? `Ich interessiere mich für: ${intentLabel}.`
-      : 'Ich interessiere mich für diesen Kurs und freue mich über weitere Informationen.';
-    const providerMessage = normalizedMessage || defaultMessage;
-    const safeName = escapeHtml(normalizedName);
-    const safeEmail = escapeHtml(normalizedEmail);
-    const safePhone = normalizedPhone ? escapeHtml(normalizedPhone) : null;
-    const safeIntent = intentLabel ? escapeHtml(intentLabel) : null;
-    const safeGroupSize = normalizedGroupSize ? `ca. ${normalizedGroupSize} Personen` : null;
-    const safeMessage = escapeHtml(providerMessage).replace(/\n/g, '<br>');
-    const safeTitle = escapeHtml(course.title);
+    // 4. E-Mail an Anbieter senden — vollständig oder (gesperrt) als Vorschau
+    const intentLabel = intentLabelFor(normalizedIntent);
+    const providerMessage = normalizedMessage || defaultLeadMessage(intentLabel);
     const baseUrl = getBaseUrl(req);
 
     // Der Kursname war in beiden Mails blau hervorgehoben, aber nicht
@@ -423,34 +468,59 @@ export default async function handler(req, res) {
     // Segment; die vorderen Segmente sind reine SEO-Kosmetik und muessen nicht
     // exakt kanonisch sein, damit der Link trifft.
     const courseUrl = `${baseUrl}${buildCanonicalCoursePath(course)}`;
-    const courseLink = `<a href="${escapeHtml(courseUrl)}" style="color:#2563EB; font-weight:bold; text-decoration:underline;">${safeTitle}</a>`;
+    const courseLink = buildCourseLinkHtml(courseUrl, course.title);
 
-    const bodyHtml = `
-      <p>Du hast eine neue Anfrage für deinen Kurs ${courseLink} erhalten.</p>
-      <table style="width:100%; border-collapse:collapse; margin: 20px 0;">
-        <tr><td style="padding:8px 0; color:#6B7280; width:100px;">Name:</td><td style="padding:8px 0;"><strong>${safeName}</strong></td></tr>
-        <tr><td style="padding:8px 0; color:#6B7280;">E-Mail:</td><td style="padding:8px 0;"><strong>${safeEmail}</strong></td></tr>
-        ${safePhone ? `<tr><td style="padding:8px 0; color:#6B7280;">Telefon:</td><td style="padding:8px 0;"><strong>${safePhone}</strong></td></tr>` : ''}
-        ${safeIntent ? `<tr><td style="padding:8px 0; color:#6B7280;">Anliegen:</td><td style="padding:8px 0;"><strong>${safeIntent}</strong></td></tr>` : ''}
-        ${safeGroupSize ? `<tr><td style="padding:8px 0; color:#6B7280;">Gruppengrösse:</td><td style="padding:8px 0;"><strong>${safeGroupSize}</strong></td></tr>` : ''}
-      </table>
-      <div style="background:#F9FAFB; border-left:3px solid ${COLORS.primary}; padding:16px; border-radius:0 8px 8px 0; margin:20px 0;">
-        <p style="margin:0; color:#6B7280; font-size:13px; font-weight:600; margin-bottom:6px;">Nachricht:</p>
-        <p style="margin:0;">${safeMessage}</p>
-      </div>
-      <p style="color:#6B7280; font-size:14px;">Bitte antworte direkt auf diese E-Mail, um mit der interessierten Person Kontakt aufzunehmen.</p>
-    `;
+    let providerMail;
+    if (paywall) {
+      // Gesperrt: KEIN Name, KEINE E-Mail, KEIN Reply-To, KEINE BCC-Kopie mit
+      // Klartext. Die Nachricht wird maskiert (E-Mail, Telefon, URLs).
+      const preview = buildLeadPreviewEmail({
+        courseTitle: course.title,
+        courseLink,
+        leadIntent: normalizedIntent,
+        groupSize: normalizedGroupSize,
+        region: cleanText(course.canton, 120),
+        message: normalizedMessage,
+        tier: quotaTier,
+        priceCents: paywall.priceCents,
+        unlockUrl: buildUnlockUrl(baseUrl, paywall.token),
+        upgradeUrl: `${baseUrl}/teacher-hub`,
+      });
+      providerMail = {
+        tag: 'lead-preview-to-provider',
+        payload: {
+          from: emailConfig.from,
+          to: leadEmail,
+          subject: preview.subject,
+          html: preview.html,
+        },
+      };
+    } else {
+      const bodyHtml = buildFullLeadEmailBody({
+        courseLink,
+        name: normalizedName,
+        email: normalizedEmail,
+        phone: normalizedPhone,
+        intentLabel,
+        groupSize: normalizedGroupSize,
+        message: providerMessage,
+      });
+      providerMail = {
+        tag: 'lead-to-provider',
+        payload: {
+          from: emailConfig.from,
+          to: leadEmail,
+          replyTo: normalizedEmail,
+          bcc: emailConfig.adminEmail,
+          subject: `Neue Kursanfrage: ${course.title}`,
+          html: generateEmailHtml('Neue Kursanfrage', bodyHtml, 'Zum Dashboard'),
+        },
+      };
+    }
 
     let emailAccepted = false;
     try {
-      const sendResult = await sendEmailOrThrow(resend, 'lead-to-provider', {
-        from: emailConfig.from,
-        to: leadEmail,
-        replyTo: normalizedEmail,
-        bcc: emailConfig.adminEmail,
-        subject: `Neue Kursanfrage: ${course.title}`,
-        html: generateEmailHtml('Neue Kursanfrage', bodyHtml, 'Zum Dashboard')
-      });
+      const sendResult = await sendEmailOrThrow(resend, providerMail.tag, providerMail.payload);
       emailAccepted = true;
 
       // "accepted" bedeutet: Resend hat die Nachricht angenommen. Eine echte
@@ -504,6 +574,18 @@ export default async function handler(req, res) {
         console.error('send-lead: Bestätigung an anfragende Person fehlgeschlagen:', confirmationError?.message || 'unknown error');
       }
 
+      // Paywall erreicht: kurze Info an KursNavi, ohne Kontaktdaten.
+      if (paywall) {
+        await sendLockedLeadAdminNotice({
+          resend,
+          leadId: lead.id,
+          course: { id: course.id, title: course.title, url: courseUrl },
+          provider: { id: course.user_id, name: providerName },
+          tier: quotaTier,
+          priceCents: paywall.priceCents,
+        });
+      }
+
       // Teamevents sind für KursNavi besonders wertvoll: kurze Info zum
       // Nachfassen. Wirft nie und ändert die Antwort an die Person nicht.
       if (normalizedIntent === 'team_event') {
@@ -534,6 +616,22 @@ export default async function handler(req, res) {
           email_delivery_updated_at: new Date().toISOString(),
           email_delivery_error_code: 'send_failed',
         }).eq('id', lead.id);
+
+        if (paywall) {
+          // Gesperrter Lead: auch an KursNavi keine Klartext-Kontaktdaten.
+          // Der Lead ist gespeichert und lässt sich über die Lead-ID finden.
+          await sendLockedLeadAdminNotice({
+            resend,
+            leadId: lead.id,
+            course: { id: course.id, title: course.title, url: courseUrl },
+            provider: { id: course.user_id, name: providerName },
+            tier: quotaTier,
+            priceCents: paywall.priceCents,
+            previewDelivered: false,
+            errorDetail: cleanText(emailErr?.message, 300),
+          });
+          throw emailErr;
+        }
 
         // Damit die Anfrage nicht unbemerkt verloren geht: KursNavi bekommt
         // die vollständige Anfrage zum manuellen Weiterleiten. Die BCC-Kopie
