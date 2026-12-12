@@ -211,7 +211,7 @@ export default async function handler(req, res) {
     // 1. Kurs laden
     const { data: course, error: courseError } = await supabase
       .from('courses')
-      .select('id, title, user_id, booking_type, category_area, canton, price')
+      .select('id, title, user_id, booking_type, category_area, canton, price, free_reason')
       .eq('id', courseId)
       .single();
 
@@ -338,7 +338,7 @@ export default async function handler(req, res) {
       try {
         paywall = {
           token: createUnlockToken(),
-          priceCents: leadUnlockPriceCents({ leadIntent: normalizedIntent, coursePrice: course.price }),
+          priceCents: leadUnlockPriceCents({ leadIntent: normalizedIntent, coursePrice: course.price, freeReason: course.free_reason }),
           contactCiphertext: encryptLeadContact({
             name: normalizedName,
             email: normalizedEmail,

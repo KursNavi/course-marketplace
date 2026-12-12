@@ -106,16 +106,23 @@ export function isLeadQuotaExhausted(tier, used) {
 /**
  * Preis der Freischaltung in Rappen.
  *  - Firmen-Teamevent / Privatgruppe: CHF 49
- *  - Einzelanfrage, Kurspreis ab CHF 500: CHF 35
- *  - Einzelanfrage, günstiger oder ohne Preis: CHF 15
+ *  - Einzelanfrage, transparenter Kurspreis unter CHF 500: CHF 15
+ *    (inkl. ausdrücklich kostenloser Kurse: Preis 0 mit `free_reason`)
+ *  - Einzelanfrage, Kurspreis ab CHF 500 oder "Preis auf Anfrage": CHF 35
+ *
+ * "Preis auf Anfrage" ist in `courses` als `price` NULL/leer oder als
+ * `price = 0` ohne `free_reason` gespeichert (siehe getPriceLabel in
+ * src/lib/formatPrice.js). Er gilt nicht als günstig, sonst wäre er ein
+ * Schlupfloch um den höheren Preis.
  */
-export function leadUnlockPriceCents({ leadIntent, coursePrice } = {}) {
+export function leadUnlockPriceCents({ leadIntent, coursePrice, freeReason } = {}) {
   if (leadIntent === 'team_event') return LEAD_UNLOCK_PRICES_CENTS.teamEvent;
-  const price = typeof coursePrice === 'number' ? coursePrice : Number.parseFloat(String(coursePrice ?? ''));
-  if (Number.isFinite(price) && price >= HIGH_VALUE_COURSE_MIN_PRICE_CHF) {
-    return LEAD_UNLOCK_PRICES_CENTS.highValueCourse;
-  }
-  return LEAD_UNLOCK_PRICES_CENTS.standard;
+  const hasPrice = coursePrice !== null && coursePrice !== undefined && String(coursePrice).trim() !== '';
+  const price = hasPrice ? Number(coursePrice) : Number.NaN;
+  const explicitlyFree = price === 0 && String(freeReason ?? '').trim() !== '';
+  const transparentLowPrice = price > 0 && price < HIGH_VALUE_COURSE_MIN_PRICE_CHF;
+  if (transparentLowPrice || explicitlyFree) return LEAD_UNLOCK_PRICES_CENTS.standard;
+  return LEAD_UNLOCK_PRICES_CENTS.highValueCourse;
 }
 
 /** 1500 → "15", 3550 → "35.50" */
