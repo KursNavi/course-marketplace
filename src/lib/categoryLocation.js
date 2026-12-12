@@ -1,5 +1,5 @@
 import { buildSyntheticCategories, getPrimaryCategorySlug } from './courseCategory.js';
-import { slugify } from './courseUrl.js';
+import { getCanonicalCourseTopicSlug, slugify } from './courseUrl.js';
 import { formatPriceCHF } from './formatPrice.js';
 
 export const MIN_INDEXABLE_CATEGORY_LOCATION_COURSES = 2;
@@ -100,10 +100,68 @@ export function filterCoursesForCategoryLocation(courses, topicSlug, locationSlu
   return [...unique.values()];
 }
 
-export function buildCategoryLocationSeo({ topicLabel, locationLabel, stats }) {
+/**
+ * Eigene, lokale Texte für die stärksten Kreativ-Themen.
+ *
+ * Es entstehen KEINE neuen URLs: Zielseite bleibt /courses/{thema}/{kanton}
+ * (bereits prerendert und in der Sitemap). Nur Title, H1, Einleitung und
+ * Linktext werden lokal und suchnah formuliert. Die beiden Themen sind
+ * getrennte Bereiche (Kunst & Kreativität = Privat & Hobby, Kreativität =
+ * Kinder & Jugend) und bekommen deshalb bewusst unterschiedliche Begriffe —
+ * sonst würden sich die beiden Seiten pro Kanton gegenseitig Konkurrenz machen.
+ */
+const TOPIC_LOCAL_COPY = {
+  kunst: {
+    heading: (location) => `Kreativ- & Kunst-Workshops in ${location}`,
+    linkLabel: 'Kreativ- & Kunst-Workshops',
+    intro: ({ location, totalCourses, providers }) =>
+      `Malen, Zeichnen, Töpfern, Fotografie, Schmuck oder Handarbeit: Entdecke ${totalCourses} Kreativkurse und Workshops${providers > 1 ? ` von ${providers} Anbietern` : ''} in ${location}. Vergleiche Termine und Preise und frage unverbindlich beim passenden Anbieter an.`,
+    description: ({ location, totalCourses }) =>
+      `${totalCourses} Kreativ- und Kunst-Workshops in ${location}: Malen, Töpfern, Fotografie, Schmuck und mehr. Kurse vergleichen und unverbindlich anfragen auf KursNavi.`,
+  },
+  kreativitaet: {
+    heading: (location) => `Kreativkurse für Kinder & Jugendliche in ${location}`,
+    linkLabel: 'Kreativkurse für Kinder & Jugendliche',
+    intro: ({ location, totalCourses, providers }) =>
+      `Gestalten, Zeichnen und Werken für junge Kreative: ${totalCourses} Kreativkurse für Kinder und Jugendliche${providers > 1 ? ` von ${providers} Anbietern` : ''} in ${location}. Vergleiche Angebote und frage unverbindlich beim passenden Anbieter an.`,
+    description: ({ location, totalCourses }) =>
+      `${totalCourses} Kreativkurse für Kinder und Jugendliche in ${location}: Gestalten, Zeichnen, Werken. Angebote vergleichen und unverbindlich anfragen auf KursNavi.`,
+  },
+};
+
+/** Lokale Texte eines Themas oder null (dann gelten die allgemeinen Texte). */
+export function getCategoryLocationCopy(topicSlug) {
+  return TOPIC_LOCAL_COPY[slugify(topicSlug)] || null;
+}
+
+/** H1 einer Thema/Kanton-Seite. */
+export function buildCategoryLocationHeading({ topicSlug, topicLabel, locationLabel }) {
+  const copy = getCategoryLocationCopy(topicSlug);
+  return copy ? copy.heading(locationLabel) : `${topicLabel} in ${locationLabel}`;
+}
+
+/** Einleitungstext einer Thema/Kanton-Seite mit Treffern. */
+export function buildCategoryLocationIntro({ topicSlug, topicLabel, locationLabel, stats }) {
+  const totalCourses = Number(stats?.totalCourses) || 0;
+  const providers = Number(stats?.providers) || 0;
+  const copy = getCategoryLocationCopy(topicSlug);
+  if (copy) return copy.intro({ location: locationLabel, totalCourses, providers });
+  return `Entdecke ${totalCourses} ${topicLabel}-Kurse von ${providers || 'regionalen'} Anbietern in ${locationLabel}. Vergleiche Preise und Termine und frage unverbindlich beim passenden Anbieter an.`;
+}
+
+export function buildCategoryLocationSeo({ topicSlug, topicLabel, locationLabel, stats }) {
   const totalCourses = Number(stats?.totalCourses) || 0;
   const bookableCourses = Number(stats?.bookableCourses) || 0;
   const avgPrice = Number(stats?.avgPrice) || 0;
+  const copy = getCategoryLocationCopy(topicSlug);
+
+  if (copy && totalCourses > 0) {
+    return {
+      title: `${copy.heading(locationLabel)} – ${totalCourses} ${totalCourses === 1 ? 'Kurs' : 'Kurse'} | KursNavi`,
+      description: copy.description({ location: locationLabel, totalCourses }).slice(0, 160),
+    };
+  }
+
   const title = `${topicLabel} in ${locationLabel} - ${totalCourses} Kurse vergleichen | KursNavi`;
 
   if (totalCourses === 0) {
@@ -164,9 +222,11 @@ export function buildCategoryLocationRoutes(courses) {
       ),
       bookableCourses,
     };
+    const locationLabel = resolveSwissCanton(group.locationSlug).label;
     const seo = buildCategoryLocationSeo({
+      topicSlug: group.topicSlug,
       topicLabel,
-      locationLabel: resolveSwissCanton(group.locationSlug).label,
+      locationLabel,
       stats,
     });
 
@@ -176,13 +236,64 @@ export function buildCategoryLocationRoutes(courses) {
       topicSlug: group.topicSlug,
       topicLabel,
       locationSlug: group.locationSlug,
-      locationLabel: resolveSwissCanton(group.locationSlug).label,
+      locationLabel,
+      totalCourses: stats.totalCourses,
       ...seo,
-      ogTitle: `${topicLabel} in ${resolveSwissCanton(group.locationSlug).label}`,
+      ogTitle: buildCategoryLocationHeading({ topicSlug: group.topicSlug, topicLabel, locationLabel }),
       ogDescription: seo.description,
       ogType: 'website',
     });
   }
 
   return routes.sort((left, right) => left.path.localeCompare(right.path));
+}
+
+/**
+ * Menge aller indexierbaren Thema/Kanton-Pfade — exakt dieselbe Regel wie
+ * Sitemap und Prerender (buildCategoryLocationRoutes). Wer intern auf eine
+ * Thema/Kanton-Seite verlinkt, prüft hier, damit Google keine noindex- oder
+ * leeren Seiten über interne Links findet.
+ *
+ * @param {object[]} courses
+ * @returns {Set<string>}
+ */
+export function getIndexableCategoryLocationPaths(courses) {
+  return new Set(buildCategoryLocationRoutes(courses).map((route) => route.path));
+}
+
+/**
+ * Pfad der Thema/Kanton-Seite, zu der ein Kurs gehört (Hauptthema + Kanton),
+ * oder null, wenn der Kurs keinen Schweizer Kanton hat. Ob die Seite
+ * indexierbar ist, entscheidet getIndexableCategoryLocationPaths().
+ */
+export function getCategoryLocationPathForCourse(course) {
+  const canton = resolveSwissCanton(course?.canton);
+  if (!canton) return null;
+  // Bevorzugt dasselbe Thema wie die kanonische Kurs-URL.
+  const canonicalTopic = getCanonicalCourseTopicSlug(course);
+  const entries = getCourseTopicEntries(course);
+  const topic = entries.find((entry) => entry.slug === canonicalTopic) || entries[0];
+  return topic ? `/courses/${topic.slug}/${canton.slug}` : null;
+}
+
+/**
+ * Interne Links auf alle indexierbaren Kantonsseiten eines Themas, nach
+ * Kursanzahl sortiert (für Startseite, Bereichsseite und Geschwister-Links).
+ *
+ * @param {object[]} courses
+ * @param {string} topicSlug
+ * @returns {Array<{path: string, locationLabel: string, totalCourses: number, label: string}>}
+ */
+export function buildCategoryLocationLinks(courses, topicSlug) {
+  const topic = slugify(topicSlug);
+  const copy = getCategoryLocationCopy(topic);
+  return buildCategoryLocationRoutes(courses)
+    .filter((route) => route.topicSlug === topic)
+    .sort((left, right) => right.totalCourses - left.totalCourses || left.locationLabel.localeCompare(right.locationLabel, 'de'))
+    .map((route) => ({
+      path: route.path,
+      locationLabel: route.locationLabel,
+      totalCourses: route.totalCourses,
+      label: copy ? `${copy.linkLabel} in ${route.locationLabel}` : `${route.topicLabel} in ${route.locationLabel}`,
+    }));
 }

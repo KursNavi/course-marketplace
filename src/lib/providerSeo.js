@@ -24,8 +24,21 @@ export const DEFAULT_OG_IMAGE_PATH = '/og-default.png';
 /** Maximale Länge der Meta Description (identisch zur bisherigen Laufzeitlogik). */
 const META_DESCRIPTION_MAX = 155;
 
-/** Pakete, die überhaupt ein öffentliches Profil erhalten (siehe api/provider.js). */
-export const PUBLIC_PROFILE_TIERS = ['pro', 'premium', 'enterprise'];
+/**
+ * Bezahlte Pakete. Nur sie zeigen (mit veröffentlichtem Profil) externe
+ * Kontaktwege — Website, Telefon, Social Links. Ein öffentliches Profil
+ * bekommen dagegen ALLE Anbieter mit mindestens einem veröffentlichten Kurs
+ * (siehe api/provider.js, action=profile), Basic also ohne externe Links.
+ */
+export const PAID_PROFILE_TIERS = ['pro', 'premium', 'enterprise'];
+/** @deprecated Alter Name — bedeutet «bezahlte Pakete», nicht «öffentlich». */
+export const PUBLIC_PROFILE_TIERS = PAID_PROFILE_TIERS;
+
+/** Bezahltes Paket UND veröffentlichtes Profil — identisch zu api/provider.js. */
+export function isPaidPublishedProviderRow(row) {
+  const tier = String(row?.package_tier || 'basic').toLowerCase();
+  return PAID_PROFILE_TIERS.includes(tier) && Boolean(row?.profile_published_at);
+}
 
 function normalizeBase(baseUrl) {
   return String(baseUrl || '').replace(/\/$/, '');
@@ -49,29 +62,45 @@ export function buildProviderProfilePath(slug) {
  * Bewusst NUR die für SEO/JSON-LD benötigten Felder: alles andere (Kurse,
  * Entitlements, Kontakt-E-Mail) spielt für den <head> keine Rolle.
  *
- * @param {object} row - Zeile aus `profiles`
+ * Externe Kontaktwege (Website, Telefon, Social Links) gibt es — wie in
+ * api/provider.js — nur für bezahlte, veröffentlichte Profile. Basic-Profile
+ * erscheinen damit auch im prerenderten HTML und im JSON-LD ohne Link nach
+ * aussen.
+ *
+ * @param {object} row - Zeile aus `profiles` bzw. `public_teacher_profiles`
+ * @param {object} [options]
+ * @param {number} [options.courseCount] - Anzahl veröffentlichter Kurse
  * @returns {object} Öffentliches Profil (Teilmenge)
  */
-export function mapProfileRowToPublicProvider(row) {
+export function mapProfileRowToPublicProvider(row, { courseCount } = {}) {
+  const paid = isPaidPublishedProviderRow(row);
   return {
     id: row?.id,
     name: row?.full_name,
     slug: row?.slug,
     description: row?.bio_text,
     logoUrl: row?.logo_url || null,
-    websiteUrl: row?.website_url || null,
-    phone: row?.phone || null,
+    websiteUrl: paid ? (row?.website_url || null) : null,
+    phone: paid ? (row?.phone || null) : null,
     location: {
       street: row?.street || null,
       city: row?.city,
       canton: row?.canton,
     },
-    socialLinkedin: row?.social_linkedin || null,
-    socialInstagram: row?.social_instagram || null,
-    socialFacebook: row?.social_facebook || null,
-    socialYoutube: row?.social_youtube || null,
+    socialLinkedin: paid ? (row?.social_linkedin || null) : null,
+    socialInstagram: paid ? (row?.social_instagram || null) : null,
+    socialFacebook: paid ? (row?.social_facebook || null) : null,
+    socialYoutube: paid ? (row?.social_youtube || null) : null,
     publishedAt: row?.profile_published_at || null,
+    ...(Number.isFinite(courseCount) ? { courseCount } : {}),
   };
+}
+
+/** Region für Title/Description: Kanton, sonst Ort, sonst «der Schweiz». */
+export function getProviderRegionLabel(provider) {
+  return String(provider?.location?.canton || '').trim()
+    || String(provider?.location?.city || '').trim()
+    || 'der Schweiz';
 }
 
 /**
@@ -79,11 +108,19 @@ export function mapProfileRowToPublicProvider(row) {
  * Leere Profile bekommen den bestehenden Fallbacksatz.
  */
 export function buildProviderMetaDescription(provider) {
-  const raw = provider?.description || '';
+  const raw = String(provider?.description || '').replace(/\s+/g, ' ').trim();
   if (raw.length > META_DESCRIPTION_MAX) {
     return `${raw.substring(0, META_DESCRIPTION_MAX - 3)}...`;
   }
-  return raw || `${provider?.name} – Kursanbieter auf KursNavi.`;
+  if (raw) return raw;
+
+  // Ohne Profiltext: eindeutiger Satz mit Region und Kursanzahl statt eines
+  // für alle Anbieter gleichen Platzhalters.
+  const region = getProviderRegionLabel(provider);
+  const count = Number(provider?.courseCount) || 0;
+  const offer = count > 1 ? `${count} Kurse und Workshops` : count === 1 ? 'Kurs' : 'Kurse und Workshops';
+  return `${provider?.name}: ${offer} in ${region}. Angebote vergleichen und unverbindlich anfragen auf KursNavi.`
+    .slice(0, META_DESCRIPTION_MAX);
 }
 
 /**
@@ -102,7 +139,7 @@ export function buildProviderSeo(provider, baseUrl) {
   const path = buildProviderProfilePath(provider?.slug);
   const canonicalUrl = `${base}${path}`;
   const description = buildProviderMetaDescription(provider);
-  const title = `${provider?.name} | KursNavi`;
+  const title = `${provider?.name} – Kurse & Workshops in ${getProviderRegionLabel(provider)} | KursNavi`;
 
   return {
     path,

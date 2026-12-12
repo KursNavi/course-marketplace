@@ -20,9 +20,13 @@
  *               (`c.status === 'published' || !c.status`). 'draft' und 'paused'
  *               (CHECK-Constraint in 20250130_add_course_status.sql) sind damit
  *               ausgeschlossen, ebenso jeder andere unbekannte Status.
- *   Anbieter  — profile_published_at IS NOT NULL UND slug IS NOT NULL UND
- *               package_tier in (pro, premium, enterprise) UND mindestens ein
- *               öffentlicher Kurs. Exakt die Bedingungen aus api/sitemap.js.
+ *   Anbieter  — gültiger slug UND mindestens ein öffentlicher Kurs, unabhängig
+ *               vom Paket. Das ist exakt die Sichtbarkeitsregel von
+ *               api/provider.js (action=profile): Basic-Profile mit Kurs sind
+ *               öffentlich erreichbar — nur ohne externe Links. Gelesen wird
+ *               über die öffentliche Ansicht public_teacher_profiles; die
+ *               Tabelle profiles ist seit 20261104120000 für anonyme Leser
+ *               gesperrt (dadurch entstanden zuletzt 0 Anbieterseiten).
  *
  * KANONISCHE URL:
  *   Ausschliesslich buildCanonicalCoursePath() aus src/lib/courseUrl.js — keine
@@ -46,9 +50,11 @@
 
 import { buildCanonicalCoursePath } from '../../src/lib/courseUrl.js';
 import { buildCourseJsonLdList, buildCourseSeo } from '../../src/lib/courseSeo.js';
-import { buildCategoryLocationRoutes } from '../../src/lib/categoryLocation.js';
 import {
-  PUBLIC_PROFILE_TIERS,
+  buildCategoryLocationRoutes,
+  getCategoryLocationPathForCourse,
+} from '../../src/lib/categoryLocation.js';
+import {
   buildProviderJsonLdList,
   buildProviderSeo,
   mapProfileRowToPublicProvider,
@@ -241,7 +247,8 @@ export async function fetchPublicCourses(supabase, { logger = console } = {}) {
         // undefined ist.
         'id, title, description, canton, address, image_url, price, booking_type, ' +
           'session_length, session_count, instructor_name, user_id, status, start_date, ' +
-          'category_type, category_area, category_specialty, category_focus, created_at'
+          'category_type, category_area, category_specialty, category_focus, created_at, ' +
+          'delivery_types, delivery_type'
       )
       // Identisch zur Sitemap: veröffentlicht ODER Legacy-Datensatz ohne Status.
       .or('status.eq.published,status.is.null')
@@ -318,36 +325,34 @@ async function fetchCourseEvents(supabase, courseIds, logger = console) {
   return byCourseId;
 }
 
-/** Pflichtspalten eines Anbieterprofils — ohne sie ist keine SEO-Seite möglich. */
+/**
+ * Spalten eines Anbieterprofils aus der öffentlichen Ansicht
+ * public_teacher_profiles. Strasse und Social-Links stehen dort bewusst nicht
+ * zur Verfügung — das JSON-LD verzichtet dann darauf.
+ */
 const PROVIDER_CORE_COLUMNS =
   'id, full_name, slug, bio_text, logo_url, website_url, city, canton, ' +
   'package_tier, profile_published_at';
 
-/**
- * Zusätzliche Spalten, die das JSON-LD anreichern, aber je nach Migrationsstand
- * fehlen können. api/provider.js hält für genau diese Spalten seit jeher eine
- * Fallback-Abfrage vor.
- */
-const PROVIDER_OPTIONAL_COLUMNS =
-  'phone, street, social_linkedin, social_instagram, social_facebook, social_youtube';
+/** Optional: fehlt die Spalte in einer Umgebung, entsteht die Seite ohne Telefon. */
+const PROVIDER_OPTIONAL_COLUMNS = 'phone';
+
+/** Öffentliche, für anonyme Leser freigegebene Ansicht (siehe Migration 20261104120000). */
+export const PUBLIC_PROVIDER_SOURCE = 'public_teacher_profiles';
 
 /**
- * Lädt alle öffentlich indexierbaren Anbieterprofile.
+ * Lädt alle öffentlich erreichbaren Anbieterprofile.
  *
- * Die Gates entsprechen exakt api/sitemap.js. Die «mindestens ein öffentlicher
- * Kurs»-Bedingung wird aus der bereits geladenen Kursmenge abgeleitet — keine
- * zusätzliche Abfrage.
- *
- * Fehlt eine der optionalen Spalten, wird EINMAL mit dem Kernspaltensatz
- * nachgeladen (siehe fetchAllPagesTolerant): das JSON-LD verliert dann
- * Telefonnummer, Strasse und sameAs-Links, aber es gehen keine 21 SEO-Seiten
- * verloren. Jeder andere Fehler bleibt systemisch und bricht den Build ab.
+ * Regel identisch zu api/provider.js (action=profile) und api/sitemap.js:
+ * gültiger Slug UND mindestens ein öffentlicher Kurs — für jedes Paket.
+ * Ob ein Profil externe Links zeigen darf, entscheidet erst
+ * mapProfileRowToPublicProvider() (nur bezahlte, veröffentlichte Profile).
  *
  * @param {object} supabase
  * @param {object} options
  * @param {Set<string>} options.publicCourseOwnerIds - user_id aller öffentlichen Kurse
  * @param {object} [options.logger=console]
- * @returns {Promise<object[]>} Zeilen aus `profiles`
+ * @returns {Promise<object[]>} Zeilen aus public_teacher_profiles
  * @throws {CoursePrerenderError}
  */
 export async function fetchPublicProviders(
@@ -358,35 +363,34 @@ export async function fetchPublicProviders(
     throw new CoursePrerenderError('Kein Supabase-Client für den Anbieter-Prerender verfügbar.');
   }
 
-  const rows = await fetchAllPagesTolerant(
-    'Öffentliche Anbieterprofile',
-    PROVIDER_CORE_COLUMNS,
-    PROVIDER_OPTIONAL_COLUMNS,
-    (columns) => (from, to) =>
-      supabase
-        .from('profiles')
-        .select(columns)
-        .not('profile_published_at', 'is', null)
-        .not('slug', 'is', null)
-        .in('package_tier', PUBLIC_PROFILE_TIERS)
-        .range(from, to),
-    logger
-  );
-
   const owners = publicCourseOwnerIds || new Set();
-  const eligible = (rows || []).filter((row) => {
-    // Zweite Prüfung im Code — Gate darf nicht allein an der Query hängen.
-    const tier = String(row?.package_tier || 'basic').toLowerCase();
-    if (!PUBLIC_PROFILE_TIERS.includes(tier)) return false;
-    if (!row?.profile_published_at || !row?.slug) return false;
-    // Sitemap-Regel: nur Anbieter mit mindestens einem öffentlichen Kurs.
-    return owners.has(row.id);
-  });
+  if (owners.size === 0) return [];
+
+  const ownerIds = [...owners];
+  const rows = [];
+  for (let offset = 0; offset < ownerIds.length; offset += ID_CHUNK_SIZE) {
+    const chunk = ownerIds.slice(offset, offset + ID_CHUNK_SIZE);
+    rows.push(...await fetchAllPagesTolerant(
+      'Öffentliche Anbieterprofile',
+      PROVIDER_CORE_COLUMNS,
+      PROVIDER_OPTIONAL_COLUMNS,
+      (columns) => (from, to) =>
+        supabase
+          .from(PUBLIC_PROVIDER_SOURCE)
+          .select(columns)
+          .in('id', chunk)
+          .not('slug', 'is', null)
+          .range(from, to),
+      logger
+    ));
+  }
+
+  // Zweite Prüfung im Code — das Gate darf nicht allein an der Query hängen.
+  const eligible = rows.filter((row) => Boolean(row?.slug) && owners.has(row.id));
 
   logger?.log?.(
-    `  → ${eligible.length} von ${rows.length} publizierten Profilen erfüllen alle Public-Gates.`
+    `  → ${eligible.length} Anbieterprofil(e) mit Slug und mindestens einem öffentlichen Kurs.`
   );
-
   return eligible;
 }
 
@@ -399,7 +403,12 @@ export async function fetchPublicProviders(
  * @param {object} [params.logger=console]
  * @returns {Array<{path: string, kind: 'course'}>}
  */
-export function buildCoursePrerenderRoutes({ courses = [], baseUrl, logger = console }) {
+export function buildCoursePrerenderRoutes({
+  courses = [],
+  baseUrl,
+  indexableCategoryLocationPaths = new Set(),
+  logger = console,
+}) {
   const routes = [];
   const seenPaths = new Set();
 
@@ -439,7 +448,12 @@ export function buildCoursePrerenderRoutes({ courses = [], baseUrl, logger = con
       ogDescription: seo.ogDescription,
       ogType: seo.ogType,
       ogImage: seo.ogImage,
-      jsonLd: buildCourseJsonLdList(course, baseUrl),
+      jsonLd: buildCourseJsonLdList(course, baseUrl, {
+        categoryLocationPath: (() => {
+          const candidate = getCategoryLocationPathForCourse(course);
+          return candidate && indexableCategoryLocationPaths.has(candidate) ? candidate : null;
+        })(),
+      }),
     });
   }
 
@@ -455,7 +469,12 @@ export function buildCoursePrerenderRoutes({ courses = [], baseUrl, logger = con
  * @param {object} [params.logger=console]
  * @returns {Array<{path: string, kind: 'provider'}>}
  */
-export function buildProviderPrerenderRoutes({ providers = [], baseUrl, logger = console }) {
+export function buildProviderPrerenderRoutes({
+  providers = [],
+  baseUrl,
+  courseCountByOwner = new Map(),
+  logger = console,
+}) {
   const routes = [];
   const seenSlugs = new Set();
 
@@ -478,7 +497,9 @@ export function buildProviderPrerenderRoutes({ providers = [], baseUrl, logger =
     }
     seenSlugs.add(row.slug);
 
-    const provider = mapProfileRowToPublicProvider(row);
+    const provider = mapProfileRowToPublicProvider(row, {
+      courseCount: courseCountByOwner.get(row.id) || 0,
+    });
     const seo = buildProviderSeo(provider, baseUrl);
     routes.push({
       path: seo.path,
@@ -522,11 +543,22 @@ export async function loadCourseAndProviderPrerenderRoutes({
     courses.map((course) => course.user_id).filter(Boolean)
   );
   const providers = await fetchPublicProviders(supabase, { publicCourseOwnerIds, logger });
+  const courseCountByOwner = new Map();
+  for (const course of courses) {
+    if (!course?.user_id) continue;
+    courseCountByOwner.set(course.user_id, (courseCountByOwner.get(course.user_id) || 0) + 1);
+  }
+  const categoryLocationRoutes = buildCategoryLocationRoutes(courses);
 
   return {
     enabled: true,
-    courseRoutes: buildCoursePrerenderRoutes({ courses, baseUrl, logger }),
-    providerRoutes: buildProviderPrerenderRoutes({ providers, baseUrl, logger }),
-    categoryLocationRoutes: buildCategoryLocationRoutes(courses),
+    courseRoutes: buildCoursePrerenderRoutes({
+      courses,
+      baseUrl,
+      indexableCategoryLocationPaths: new Set(categoryLocationRoutes.map((route) => route.path)),
+      logger,
+    }),
+    providerRoutes: buildProviderPrerenderRoutes({ providers, baseUrl, courseCountByOwner, logger }),
+    categoryLocationRoutes,
   };
 }

@@ -116,6 +116,8 @@ function defaultTables(overrides = {}) {
         canton: 'ZH',
         created_at: '2026-01-01T00:00:00.000Z',
         user_id: 'provider-1',
+        // Die Sitemap nimmt nur ausdrücklich veröffentlichte Kurse auf.
+        status: 'published',
       }],
       error: null,
     },
@@ -509,5 +511,69 @@ describe('Sitemap: Feature-Flag VITE_THEME_WORLD_DB_ENABLED', () => {
     const { xml } = await runSitemap(defaultTables());
 
     expect(countLoc(xml, `${BASE}/bereich/privat-hobby/neue-db-themenwelt`)).toBe(1);
+  });
+});
+
+describe('Sitemap-Hygiene: nur veröffentlichte Kurse, alle Anbieter mit Kurs', () => {
+  beforeEach(() => {
+    vi.resetModules();
+    process.env.SUPABASE_URL = 'https://test.supabase.co';
+    process.env.SUPABASE_SERVICE_ROLE_KEY = 'test-service-key';
+    process.env.VITE_SITE_URL = BASE;
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+    mockState.supabase = null;
+  });
+
+  function hygieneTables() {
+    const tables = defaultTables();
+    const base = tables.courses.data[0];
+    tables.courses = {
+      data: [
+        base,
+        { ...base, id: 'course-draft', title: 'Geheimer Entwurf', status: 'draft', user_id: 'provider-draft' },
+        { ...base, id: 'course-legacy', title: 'Alter Kurs', status: null, user_id: 'provider-legacy' },
+        { ...base, id: 'course-basic', title: 'Basic Kurs', status: 'published', user_id: 'provider-basic' },
+      ],
+      error: null,
+    };
+    tables.profiles = {
+      data: [
+        ...tables.profiles.data,
+        { id: 'provider-basic', slug: 'basic-atelier', package_tier: 'basic', profile_published_at: null },
+        { id: 'provider-draft', slug: 'nur-entwurf', package_tier: 'pro', profile_published_at: '2026-01-03T00:00:00.000Z' },
+        { id: 'provider-legacy', slug: 'nur-legacy', package_tier: 'pro', profile_published_at: '2026-01-03T00:00:00.000Z' },
+        { id: 'provider-ohne-slug', slug: null, package_tier: 'pro', profile_published_at: '2026-01-03T00:00:00.000Z' },
+      ],
+      error: null,
+    };
+    return tables;
+  }
+
+  it('nimmt Entwürfe und Kurse ohne Status nicht auf', async () => {
+    const { xml } = await runSitemap(hygieneTables());
+
+    expect(xml).toContain('course-1-yoga-basis');
+    expect(xml).toContain('course-basic-basic-kurs');
+    expect(xml).not.toContain('geheimer-entwurf');
+    expect(xml).not.toContain('alter-kurs');
+  });
+
+  it('fragt Kurse serverseitig mit status = published ab', async () => {
+    const { calls } = await runSitemap(hygieneTables());
+    const courseCall = calls.find((call) => call.table === 'courses');
+    expect(courseCall.filters).toContainEqual({ type: 'eq', column: 'status', value: 'published' });
+  });
+
+  it('nimmt auch Basic-Anbieter mit veröffentlichtem Kurs auf — aber keine Anbieter ohne veröffentlichten Kurs', async () => {
+    const { xml } = await runSitemap(hygieneTables());
+
+    expect(countLoc(xml, `${BASE}/anbieter/mein-anbieter`)).toBe(1);
+    expect(countLoc(xml, `${BASE}/anbieter/basic-atelier`)).toBe(1);
+    expect(xml).not.toContain('/anbieter/nur-entwurf');
+    expect(xml).not.toContain('/anbieter/nur-legacy');
+    expect(xml).not.toContain('/anbieter/null');
   });
 });

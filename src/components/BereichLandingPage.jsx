@@ -1,7 +1,8 @@
 import React, { useEffect, useState } from 'react';
 import { Search, ArrowRight, ChevronDown, ChevronRight, BookOpen, Award, HelpCircle, CheckCircle, Shield } from 'lucide-react';
 import { getBereichBySlug, getBereichUrl, BEREICH_LANDING_CONFIG } from '../lib/bereichLandingConfig';
-import { buildCategoryLocationRoutes } from '../lib/categoryLocation';
+import { buildCategoryLocationRoutes, getCategoryLocationCopy } from '../lib/categoryLocation';
+import { getSearchAreaSlugs } from '../lib/searchAreaAliases';
 import { slugify } from '../lib/courseUrl';
 import { SEGMENT_LANDING_CONFIG } from '../lib/segmentLandingConfig';
 import { SEGMENT_CONFIG } from '../lib/constants';
@@ -234,10 +235,20 @@ export default function BereichLandingPage({ segment, slug, courses, lang = 'de'
     beruflich: 'professionell', privat_hobby: 'privat', kinder_jugend: 'kinder'
   };
   const dbType = TYPE_TO_DB[config.typeKey] || config.typeKey;
-  const categoryLocationLinks = config.areaSlug
+  // Kantonsseiten des Bereichsthemas. Historische Area-Slugs (z. B.
+  // kunst_kreativ → kunst) werden über dieselben Aliase wie die Suche
+  // aufgelöst. Die Kreativ-Themenwelt verlinkt so auf /courses/kunst/{kanton}.
+  const cantonTopicArea = config.areaSlug || (slug === 'kreativkurse' ? 'kunst_kreativ' : null);
+  const cantonTopicSlugs = new Set(getSearchAreaSlugs(cantonTopicArea).map((value) => slugify(value)));
+  const categoryLocationLinks = cantonTopicArea
     ? buildCategoryLocationRoutes(courses)
-        .filter((route) => route.topicSlug === slugify(config.areaSlug))
-        .map(({ path, locationLabel }) => ({ path, locationLabel }))
+        .filter((route) => cantonTopicSlugs.has(route.topicSlug))
+        .sort((left, right) => right.totalCourses - left.totalCourses || left.locationLabel.localeCompare(right.locationLabel, 'de'))
+        .map(({ path, locationLabel, topicSlug }) => ({
+          path,
+          locationLabel,
+          label: getCategoryLocationCopy(topicSlug)?.linkLabel || null,
+        }))
     : [];
 
   // Count courses per specialty (L3)
@@ -478,13 +489,13 @@ export default function BereichLandingPage({ segment, slug, courses, lang = 'de'
             {config.title[lang] || config.title.de} nach Kanton
           </h2>
           <nav className="flex flex-wrap gap-2" aria-label="Kurse nach Kanton">
-            {categoryLocationLinks.map(({ path, locationLabel }) => (
+            {categoryLocationLinks.map(({ path, locationLabel, label }) => (
               <a
                 key={path}
                 href={path}
                 className="rounded-full border border-gray-200 bg-white px-4 py-2 text-sm text-gray-700 hover:border-primary hover:text-primary"
               >
-                {config.title[lang] || config.title.de} in {locationLabel}
+                {label || config.title[lang] || config.title.de} in {locationLabel}
               </a>
             ))}
           </nav>

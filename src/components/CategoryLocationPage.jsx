@@ -4,7 +4,10 @@ import { formatPriceCHF, getPriceLabel } from '../lib/formatPrice';
 import { BASE_URL, buildCoursePath } from '../lib/siteConfig';
 import { useTaxonomy } from '../hooks/useTaxonomy';
 import { DEFAULT_COURSE_IMAGE } from '../lib/imageUtils';
+import CategoryLocationLinks from './CategoryLocationLinks';
 import {
+    buildCategoryLocationHeading,
+    buildCategoryLocationIntro,
     buildCategoryLocationSeo,
     filterCoursesForCategoryLocation,
     getCourseTopicEntries,
@@ -71,9 +74,13 @@ export default function CategoryLocationPage({
         console.error("Taxonomy lookup error:", err);
     }
 
+    const heading = buildCategoryLocationHeading({ topicSlug, topicLabel, locationLabel: location });
+    const canonicalPagePath = `/courses/${topicSlug}/${resolvedLocation?.slug || locationSlug}`;
+
     // SEO Meta Tags
     useEffect(() => {
         const seo = buildCategoryLocationSeo({
+            topicSlug,
             topicLabel,
             locationLabel: location,
             stats,
@@ -198,26 +205,30 @@ export default function CategoryLocationPage({
             {/* Hero Section */}
             <div className="bg-gradient-to-br from-primary/10 via-white to-orange-50 py-16 px-4 border-b border-gray-100">
                 <div className="max-w-6xl mx-auto">
-                    <div className="flex items-center text-sm text-gray-500 mb-4">
-                        <span className="hover:text-primary cursor-pointer" onClick={() => {
+                    <nav aria-label="Brotkrumen" className="flex items-center text-sm text-gray-500 mb-4">
+                        <a href="/" className="hover:text-primary" onClick={(e) => {
+                            if (e.ctrlKey || e.metaKey) return;
+                            e.preventDefault();
                             window.history.pushState({ view: 'home' }, '', '/');
-                        }}>Home</span>
+                        }}>Home</a>
                         <ChevronRight className="w-4 h-4 mx-2" />
-                        <span className="hover:text-primary cursor-pointer" onClick={() => {
+                        <a href="/search" className="hover:text-primary" onClick={(e) => {
+                            if (e.ctrlKey || e.metaKey) return;
+                            e.preventDefault();
                             window.history.pushState({ view: 'search' }, '', '/search');
-                        }}>Kurse</span>
+                        }}>Kurse</a>
                         <ChevronRight className="w-4 h-4 mx-2" />
-                        <span className="text-dark font-medium">{topicLabel} in {location}</span>
-                    </div>
+                        <span className="text-dark font-medium">{heading}</span>
+                    </nav>
 
                     <h1 className="text-4xl md:text-5xl font-heading font-bold text-dark mb-4">
-                        {topicLabel} in {location}
+                        {heading}
                     </h1>
 
                     <p className="text-xl text-gray-600 mb-8 max-w-3xl">
                         {stats.totalCourses < MIN_INDEXABLE_CATEGORY_LOCATION_COURSES
                             ? `Aktuell sind keine ausreichend vielfältigen ${topicLabel}-Kurse in ${location} verfügbar. Erweitere deine Suche oder schaue später wieder vorbei.`
-                            : `Entdecke ${stats.totalCourses} ${topicLabel}-Kurse von ${stats.providers || 'regionalen'} Anbietern in ${location}. Vergleiche Preise und Termine und frage unverbindlich beim passenden Anbieter an.`}
+                            : buildCategoryLocationIntro({ topicSlug, topicLabel, locationLabel: location, stats })}
                     </p>
 
                     {/* Stats Cards (Unique Content for pSEO) */}
@@ -344,6 +355,16 @@ export default function CategoryLocationPage({
                         </div>
                     </div>
                 )}
+
+                {/* Interne Verlinkung: dasselbe Thema in anderen Kantonen (nur indexierbare Seiten). */}
+                <CategoryLocationLinks
+                    courses={courses}
+                    topicSlug={topicSlug}
+                    excludePath={canonicalPagePath}
+                    title={`${topicLabel} in anderen Kantonen`}
+                    className="mt-12"
+                    testId="category-location-sibling-links"
+                />
             </div>
         </div>
     );

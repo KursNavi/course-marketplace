@@ -14,6 +14,9 @@ import { buildCanonicalCoursePath, hasStableCanonicalTopic } from '../src/lib/co
 import { attachPrimaryCategories, fetchCourseCategoryRows } from './_lib/course-categories.js';
 import { buildCategoryLocationRoutes } from '../src/lib/categoryLocation.js';
 
+/** Gleiches Slug-Format wie Prerender und api/provider.js (validate-slug). */
+const SAFE_PROVIDER_SLUG = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
+
 export default async function handler(req, res) {
   // 1. Supabase Init (Robust Environment Check)
   const supabaseUrl = process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL;
@@ -26,12 +29,14 @@ export default async function handler(req, res) {
   const supabase = createClient(supabaseUrl, supabaseKey);
 
   try {
-    // 2. Fetch all published courses (exclude drafts)
-    // FIX: Removed 'updated_at' because it does not exist in the DB schema
+    // 2. Nur ausdrücklich veröffentlichte Kurse (status = 'published').
+    //    Entwürfe, pausierte Kurse und Datensätze ohne Status gehören nicht in
+    //    die Sitemap — die Sitemap ist eine Liste geprüfter, indexierbarer URLs.
+    //    user_id wird für die Anbieterregel unten gebraucht.
     const { data: courses, error } = await supabase
       .from('courses')
-      .select('id, title, category_type, category_area, category_specialty, category_focus, canton, created_at')
-      .or('status.eq.published,status.is.null') // Include published + legacy courses without status
+      .select('id, title, status, user_id, category_type, category_area, category_specialty, category_focus, canton, created_at')
+      .eq('status', 'published')
       .order('created_at', { ascending: false });
 
     if (error) throw error;
@@ -76,29 +81,27 @@ export default async function handler(req, res) {
 
     const baseUrl = (process.env.VITE_SITE_URL || 'https://kursnavi.ch').replace(/\/$/, '');
 
-    // 4. Fetch eligible providers (Pro+ with published profile and courses)
-    const { data: providers, error: providerError } = await supabase
-      .from('profiles')
-      .select('id, slug, profile_published_at')
-      .not('profile_published_at', 'is', null)
-      .not('slug', 'is', null)
-      .in('package_tier', ['pro', 'premium', 'enterprise']);
-
-    if (providerError) console.warn('Provider fetch error:', providerError);
-
-    // Filter providers: only include those with at least 1 published course
+    // 4. Anbieterprofile: JEDES Profil mit gültigem Slug und mindestens einem
+    //    veröffentlichten Kurs — auch Basic. Das ist exakt die Sichtbarkeits-
+    //    regel von api/provider.js (action=profile) und des Build-Prerenders;
+    //    Basic-Profile erscheinen dort nur ohne externe Links.
+    //    Früher standen nur Pro+/Premium/Enterprise-Profile hier.
+    const providerOwnerIds = [...new Set((courses || []).map((course) => course.user_id).filter(Boolean))];
     let eligibleProviders = [];
-    if (providers && providers.length > 0) {
-      const providerIds = providers.map(p => p.id);
-      const { data: providerCourses } = await supabase
-        .from('courses')
-        .select('user_id')
-        .in('user_id', providerIds)
-        .or('status.eq.published,status.is.null');
-
-      const providersWithCourses = new Set((providerCourses || []).map(c => c.user_id));
-      eligibleProviders = providers.filter(p => providersWithCourses.has(p.id));
+    for (let offset = 0; offset < providerOwnerIds.length; offset += 200) {
+      const chunk = providerOwnerIds.slice(offset, offset + 200);
+      const { data: providerRows, error: providerError } = await supabase
+        .from('profiles')
+        .select('id, slug')
+        .in('id', chunk)
+        .not('slug', 'is', null);
+      if (providerError) {
+        console.warn('[sitemap] Anbieterprofile konnten nicht geladen werden:', providerError.message);
+        continue;
+      }
+      eligibleProviders.push(...(providerRows || []).filter((row) => SAFE_PROVIDER_SLUG.test(String(row.slug || ''))));
     }
+    eligibleProviders = [...new Map(eligibleProviders.map((row) => [row.slug, row])).values()];
 
     // 5. Generate Static Pages XML
     const staticPages = [
