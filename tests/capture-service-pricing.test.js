@@ -80,7 +80,8 @@ describe('PLANS - keine Ranking-Garantie / keine alten Preise', () => {
   });
 
   it('kein Feature enthält alte Preisangaben CHF 75 oder CHF 50', () => {
-    const forbidden = /75 CHF|CHF 75|50 CHF|CHF 50/i;
+    // Ganze Zahlen: "CHF 500" (Kurspreis-Schwelle der Lead-Paywall) ist kein alter Preis.
+    const forbidden = /\b(?:75 CHF|CHF 75|50 CHF|CHF 50)\b/i;
     for (const plan of PLANS) {
       for (const feature of plan.features) {
         const text = feature.text + ' ' + (feature.description || '');

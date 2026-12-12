@@ -25,13 +25,14 @@ export const PLANS = [
     bookingFactorWithoutKursNavi: 1.0,
 
     features: [
+      { text: "3 kostenlose Anfragen pro Jahr inklusive (danach CHF 15–49 pro Freischaltung)", isStrong: true, description: "Gezählt werden zugestellte Kursanfragen. Ist das Kontingent erreicht, sehen Sie eine Vorschau und entscheiden selbst, ob Sie die Kontaktdaten freischalten: CHF 15 pro Einzelanfrage, CHF 35 bei Kursen ab CHF 500, CHF 49 bei Firmen-Teamevents." },
       { text: "Anbieterprofil in der Anbietersuche (ohne Website-Link)", description: "Ihr Profil mit Name, Standort und Kursen erscheint in der Anbietersuche. Interessierte melden sich über die Kursanfrage bei Ihnen." },
       { text: "Normale Kurslistung" },
       { text: "0 hervorgehobene Kurse" },
       { text: "Kein Kursservice inklusive", dim: true },
       { text: "Keine Verifizierungsprüfung inklusive", dim: true },
       { text: "1 Themenbereich pro Kurs", description: "Jeder Kurs erscheint in einem Themenbereich. Mit einem Upgrade können Sie bis zu 3 oder 5 wählen." },
-      { text: "15% Gebühr bei Online-Buchung", description: "Gilt nur bei aktivierter Online-Buchung – Anfragen sind immer kostenlos." },
+      { text: "15% Gebühr bei Online-Buchung", description: "Gilt nur bei aktivierter Online-Buchung." },
       { text: "Kursservice optional: CHF 30 pro neuem Kurs / CHF 15 pro einfacher Aktualisierung", separator: true, description: "Einfache Aktualisierung umfasst z.B. Datum, Preis, Ort, Durchführungsform, Link oder kurze Textanpassung. Zwei einfache Aktualisierungen zählen als ein Kurs Kursservice." },
     ],
   },
@@ -61,13 +62,14 @@ export const PLANS = [
     bookingFactorWithoutKursNavi: 1.0,
 
     features: [
+      { text: "Bis zu 5 Anfragen pro Monat inklusive", isStrong: true, description: "Gezählt werden zugestellte Kursanfragen. Ist das Kontingent erreicht, sehen Sie eine Vorschau und entscheiden selbst, ob Sie die Kontaktdaten freischalten: CHF 15 pro Einzelanfrage, CHF 35 bei Kursen ab CHF 500, CHF 49 bei Firmen-Teamevents." },
       { text: "Hervorgehobenes Anbieterprofil in der Anbietersuche + direkter Website-Link", isStrong: true, description: "Ihr Profil wird in der Anbietersuche mit Partner-Badge hervorgehoben und vor Profilen ohne Paket gezeigt. Besucher gelangen mit einem Klick auf Ihre Website." },
       { text: "5 hervorgehobene Kurse", isStrong: true, description: "Hervorgehobene Kurse erhalten zusätzliche Sichtbarkeit in passenden Suchergebnissen und Empfehlungen. Die Relevanz bleibt entscheidend." },
       { text: "Link zur Anbieterhomepage in jedem hervorgehobenen Kurs", isStrong: true, description: "Jeder hervorgehobene Kurs kann direkt auf die Homepage des Anbieters verlinken." },
       { text: "Verifizierungsprüfung inklusive", isStrong: true, description: "Bezahlpakete enthalten die Verifizierungsprüfung. Das Verifiziert-Badge erscheint nach erfolgreicher Prüfung durch KursNavi – Verifiziert ist ein Vertrauenssignal, keine Ranking-Garantie." },
       { text: "Kursservice für 5 Kurse pro Jahr inklusive", isStrong: true, separator: true, description: "Wir erfassen oder aktualisieren deine Kurse für KursNavi. Ein neuer Kurs zählt als ein Kurs. Zwei einfache Aktualisierungen zählen ebenfalls als ein Kurs. Zusätzlich: CHF 30 pro neuem Kurs / CHF 15 pro einfacher Aktualisierung." },
       { text: "Bis 3 Themenbereiche pro Kurs", description: "Pro Kurs können Sie bis zu 3 Themenbereiche wählen. So erscheint derselbe Kurs z.B. unter «Sport», «Fitness» und «Gesundheit» – und wird von mehr Interessenten gefunden." },
-      { text: "12% Gebühr bei Online-Buchung", description: "3% weniger als im Basic-Paket. Gilt nur bei aktivierter Online-Buchung – Anfragen sind immer kostenlos." },
+      { text: "12% Gebühr bei Online-Buchung", description: "3% weniger als im Basic-Paket. Gilt nur bei aktivierter Online-Buchung." },
       { text: "Erweiterte Kursstatistiken", description: "Aufrufe, Anfragen und Einblicke nach Kurs und Themenbereich." },
     ],
   },
@@ -97,13 +99,14 @@ export const PLANS = [
     bookingFactorWithoutKursNavi: 1.0,
 
     features: [
+      { text: "Bis zu 15 Anfragen pro Monat inklusive", isStrong: true, description: "Gezählt werden zugestellte Kursanfragen. Ist das Kontingent erreicht, sehen Sie eine Vorschau und entscheiden selbst, ob Sie die Kontaktdaten freischalten: CHF 15 pro Einzelanfrage, CHF 35 bei Kursen ab CHF 500, CHF 49 bei Firmen-Teamevents." },
       { text: "Hervorgehobenes Anbieterprofil in der Anbietersuche + direkter Website-Link", isStrong: true, description: "Ihr Profil wird in der Anbietersuche mit Partner-Badge hervorgehoben und vor Profilen ohne Paket gezeigt. Besucher gelangen mit einem Klick auf Ihre Website." },
       { text: "15 hervorgehobene Kurse", isStrong: true, description: "Hervorgehobene Kurse erhalten zusätzliche Sichtbarkeit in passenden Suchergebnissen und Empfehlungen. Die Relevanz bleibt entscheidend." },
       { text: "Link zur Anbieterhomepage in jedem hervorgehobenen Kurs", isStrong: true, description: "Jeder hervorgehobene Kurs kann direkt auf die Homepage des Anbieters verlinken." },
       { text: "Verifizierungsprüfung inklusive", isStrong: true, description: "Bezahlpakete enthalten die Verifizierungsprüfung. Das Verifiziert-Badge erscheint nach erfolgreicher Prüfung durch KursNavi – Verifiziert ist ein Vertrauenssignal, keine Ranking-Garantie." },
       { text: "Kursservice für 15 Kurse pro Jahr inklusive", isStrong: true, separator: true, description: "Wir erfassen oder aktualisieren deine Kurse für KursNavi. Ein neuer Kurs zählt als ein Kurs. Zwei einfache Aktualisierungen zählen ebenfalls als ein Kurs. Zusätzlich: CHF 30 pro neuem Kurs / CHF 15 pro einfacher Aktualisierung." },
       { text: "Bis 3 Themenbereiche pro Kurs", description: "Pro Kurs können Sie bis zu 3 Themenbereiche wählen. So erscheint derselbe Kurs z.B. unter «Sport», «Fitness» und «Gesundheit» – und wird von mehr Interessenten gefunden." },
-      { text: "10% Gebühr bei Online-Buchung", description: "5% weniger als im Basic-Paket. Gilt nur bei aktivierter Online-Buchung – Anfragen sind immer kostenlos." },
+      { text: "10% Gebühr bei Online-Buchung", description: "5% weniger als im Basic-Paket. Gilt nur bei aktivierter Online-Buchung." },
       { text: "Vollständige Kursstatistiken", isStrong: true, description: "Aufrufe, Anfragen, Themenbereiche und Buchungsverläufe im Überblick." },
     ],
   },
@@ -134,13 +137,14 @@ export const PLANS = [
     bookingFactorWithoutKursNavi: 1.0,
 
     features: [
+      { text: "Unbegrenzte Anfragen inklusive", isStrong: true, description: "Alle Kursanfragen erhalten Sie direkt und vollständig per E-Mail – ohne Kontingent und ohne Freischaltgebühr." },
       { text: "Hervorgehobenes Anbieterprofil in der Anbietersuche + direkter Website-Link", isStrong: true, description: "Ihr Profil wird in der Anbietersuche mit Partner-Badge hervorgehoben und vor Profilen ohne Paket gezeigt. Besucher gelangen mit einem Klick auf Ihre Website." },
       { text: "Anzahl hervorgehobener Kurse nach Absprache", isStrong: true, description: "Hervorgehobene Kurse erhalten zusätzliche Sichtbarkeit in passenden Suchergebnissen und Empfehlungen. Die Relevanz bleibt entscheidend." },
       { text: "Link zur Anbieterhomepage in jedem hervorgehobenen Kurs", isStrong: true, description: "Jeder hervorgehobene Kurs kann direkt auf die Homepage des Anbieters verlinken." },
       { text: "Verifizierungsprüfung inklusive", isStrong: true, description: "Bezahlpakete enthalten die Verifizierungsprüfung. Das Verifiziert-Badge erscheint nach erfolgreicher Prüfung durch KursNavi – Verifiziert ist ein Vertrauenssignal, keine Ranking-Garantie." },
       { text: "Individueller Kursservice nach Absprache", isStrong: true, separator: true, description: "Für grössere Kursbestände und laufende Pflege: Umfang und Konditionen werden individuell vereinbart." },
       { text: "Bis 5 Themenbereiche pro Kurs", description: "Pro Kurs bis zu 5 Themenbereiche – maximale Sichtbarkeit. Ein Kurs kann z.B. unter «Sport», «Fitness», «Gesundheit», «Ernährung» und «Coaching» erscheinen." },
-      { text: "8% Gebühr bei Online-Buchung", description: "Tiefste verfügbare Gebühr. Gilt nur bei aktivierter Online-Buchung – Anfragen sind immer kostenlos." },
+      { text: "8% Gebühr bei Online-Buchung", description: "Tiefste verfügbare Gebühr. Gilt nur bei aktivierter Online-Buchung." },
       { text: "Vollständige Kursstatistiken", isStrong: true, description: "Aufrufe, Anfragen, Themenbereiche und Buchungsverläufe im Überblick." },
     ],
   },

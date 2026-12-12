@@ -20,6 +20,7 @@ import { useTaxonomy } from '../hooks/useTaxonomy';
 import ProviderProfileEditor from './ProviderProfileEditor';
 import AnalyticsDashboard from './AnalyticsDashboard';
 import PlanCardGrid from './PlanCardGrid';
+import ProviderLeadsSection from './ProviderLeadsSection';
 import { getEventCutoffDate } from '../lib/eventDates';
 import { calculateCaptureServicePricing, NEW_COURSE_PRICE, UPDATE_PRICE } from '../lib/captureServicePricing';
 
@@ -2456,7 +2457,7 @@ const Dashboard = ({ user, setUser, t, setView, courses, teacherEarnings, myBook
                     <UserProfileSection user={user} setUser={setUser} showNotification={showNotification} setLang={changeLanguage} t={t} isImpersonating={isImpersonating} />
                 )
              ) :
-             dashView === 'subscription' ? ( <SubscriptionSection user={user} currentTier={userTier} packageExpiresAt={packageExpiresAt} pendingPackageTier={pendingPackageTier} pendingPackageExpiresAt={pendingPackageExpiresAt} checkoutLoading={checkoutLoading} setCheckoutLoading={setCheckoutLoading} showNotification={showNotification} /> ) :
+             dashView === 'subscription' ? ( <div className="space-y-6"><ProviderLeadsSection /><SubscriptionSection user={user} currentTier={userTier} packageExpiresAt={packageExpiresAt} pendingPackageTier={pendingPackageTier} pendingPackageExpiresAt={pendingPackageExpiresAt} checkoutLoading={checkoutLoading} setCheckoutLoading={setCheckoutLoading} showNotification={showNotification} /></div> ) :
              dashView === 'analytics' ? (
                 <AnalyticsDashboard user={user} userTier={userTier} courses={courses} teacherEarnings={teacherEarnings} setDashView={setDashView} />
              ) :
@@ -2797,8 +2798,8 @@ const Dashboard = ({ user, setUser, t, setView, courses, teacherEarnings, myBook
                         </button>
                         <button onClick={() => setDashView('subscription')} className="bg-white border border-gray-200 rounded-xl p-5 text-left hover:border-primary hover:shadow-md transition group">
                             <Crown className="w-8 h-8 text-yellow-500 mb-3 group-hover:scale-110 transition-transform" />
-                            <h3 className="font-bold text-dark">Abonnement</h3>
-                            <p className="text-sm text-gray-500 mt-1">Dein aktuelles Paket verwalten, upgraden oder kündigen</p>
+                            <h3 className="font-bold text-dark">Abonnement & Anfragen</h3>
+                            <p className="text-sm text-gray-500 mt-1">Paket verwalten, Anfrage-Kontingent prüfen und gesperrte Anfragen freischalten</p>
                         </button>
                         <button onClick={() => setDashView('merkliste')} className="bg-white border border-gray-200 rounded-xl p-5 text-left hover:border-primary hover:shadow-md transition group">
                             <Eye className="w-8 h-8 text-blue-500 mb-3 group-hover:scale-110 transition-transform" />

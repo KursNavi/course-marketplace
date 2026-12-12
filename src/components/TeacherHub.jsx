@@ -13,7 +13,7 @@ import { writeStored } from '../lib/safeStorage';
 
 const heroBullets = [
   'Kostenlos starten',
-  'Anfragen erhalten – keine Kosten',
+  'Anfragen erhalten – 3 pro Jahr gratis',
   'Online-Buchung optional',
 ];
 
@@ -26,7 +26,7 @@ const courseModels = [
     accent: 'emerald',
     description: 'Interessenten schreiben Ihnen eine Nachricht. Sie antworten direkt und vereinbaren alles selbst.',
     features: [
-      'Kostenlos – keine Gebühren',
+      'Im Basic-Paket 3 Anfragen pro Jahr gratis',
       'Sie bestimmen Ablauf und Preis',
       'Ideal, wenn Rückfragen erwartet werden',
     ],
@@ -58,11 +58,11 @@ const faqItems = [
   },
   {
     question: 'Kostet mich eine Anfrage etwas?',
-    answer: 'Nein. Anfragen sind immer kostenlos.',
+    answer: 'Im kostenlosen Basic-Paket sind 3 Anfragen pro Jahr gratis, im Pro-Paket bis zu 5 und im Premium-Paket bis zu 15 Anfragen pro Monat, im Enterprise-Paket unbegrenzt. Ist Ihr Kontingent erreicht, erhalten Sie eine Vorschau der Anfrage und entscheiden selbst, ob Sie die Kontaktdaten freischalten: CHF 15 pro Einzelanfrage, CHF 35 bei Kursen ab CHF 500 und CHF 49 bei Firmen-Teamevents.',
   },
   {
     question: 'Wann fällt eine Gebühr an?',
-    answer: 'Nur dann, wenn jemand Ihren Kurs direkt online bucht und Sie die Online-Buchung für diesen Kurs aktiviert haben.',
+    answer: 'Eine Buchungsgebühr fällt nur an, wenn jemand Ihren Kurs direkt online bucht und Sie die Online-Buchung für diesen Kurs aktiviert haben. Bei Anfragen zahlen Sie nur, wenn Ihr inklusives Kontingent erreicht ist und Sie eine weitere Anfrage freischalten möchten.',
   },
   {
     question: 'Kann ich kostenlos starten?',
@@ -103,7 +103,7 @@ const TeacherHub = ({ user, showNotification }) => {
       document.head.appendChild(metaDesc);
     }
     metaDesc.content =
-      'Mehr Teilnehmer für Ihre Kurse: kostenlos starten, Anfragen ohne Gebühren erhalten und Online-Buchung optional aktivieren.';
+      'Mehr Teilnehmer für Ihre Kurse: kostenlos starten, Anfragen erhalten und Online-Buchung optional aktivieren.';
 
     let linkCanonical = document.querySelector('link[rel="canonical"]');
     if (!linkCanonical) {
@@ -190,7 +190,7 @@ const TeacherHub = ({ user, showNotification }) => {
         <div className="mx-auto max-w-2xl rounded-2xl border border-emerald-100 bg-emerald-50 px-6 py-5 text-center">
           <p className="text-xs font-semibold uppercase tracking-[0.2em] text-emerald-600">Das Wichtigste kurz erklärt</p>
           <p className="mt-3 text-base leading-relaxed text-gray-700">
-            Sie können <strong>kostenlos starten</strong> und Anfragen erhalten. Eine Gebühr fällt nur an, wenn Sie die Online-Buchung für einen Kurs aktivieren – <strong>das bleibt immer Ihre Entscheidung</strong>.
+            Sie können <strong>kostenlos starten</strong> und Anfragen erhalten – im Basic-Paket sind 3 Anfragen pro Jahr gratis. Eine Buchungsgebühr fällt nur an, wenn Sie die Online-Buchung für einen Kurs aktivieren – <strong>das bleibt immer Ihre Entscheidung</strong>.
           </p>
         </div>
       </div>
@@ -287,7 +287,7 @@ const TeacherHub = ({ user, showNotification }) => {
           </div>
 
           <div className="mx-auto mt-8 max-w-2xl rounded-2xl border border-orange-400/20 bg-orange-500/10 px-6 py-4 text-center">
-            <p className="font-bold text-white">Online-Buchung ist optional. Wer nur Anfragen empfängt, zahlt keine Gebühren.</p>
+            <p className="font-bold text-white">Im kostenlosen Basic-Paket sind 3 Anfragen pro Jahr gratis – danach zahlen Sie nur, wenn Sie weitere Interessenten freischalten.</p>
           </div>
 
           <div className="mt-10">
@@ -387,7 +387,7 @@ const TeacherHub = ({ user, showNotification }) => {
             '@type': 'WebPage',
             name: 'KursNavi - Für Anbieter',
             description:
-              'Landingpage für Kursanbieter: kostenlos starten, Anfragen ohne Gebühren erhalten und Online-Buchung optional aktivieren.',
+              'Landingpage für Kursanbieter: kostenlos starten, Anfragen erhalten und Online-Buchung optional aktivieren.',
             audience: {
               '@type': 'BusinessAudience',
               audienceType: 'Course Providers, Academies, Schools',
