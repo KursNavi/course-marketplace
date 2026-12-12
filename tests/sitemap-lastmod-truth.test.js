@@ -96,6 +96,8 @@ const COURSE = {
   user_id: 'provider-1',
 };
 
+/** Nur Kursdetail-URLs (/courses/{thema}/{ort}/{id-slug}), keine Themen-Übersichten wie /courses/kunst. */
+const isCourseDetailLoc = (loc) => /\/courses\/[^/]+\/[^/]+\/[^/]+$/.test(loc);
 const COURSE_URL = `${BASE}/courses/sprachen-privat/bern/363-spanisch-konversationskurs`;
 
 const PROVIDER = {
@@ -230,7 +232,7 @@ describe('Sitemap: Course-/Provider-lastmod erfindet kein Änderungsdatum', () =
       .filter((entry) => entry.lastmod !== undefined)
       .map((entry) => entry.loc);
 
-    expect(withLastmod.filter((loc) => loc.includes('/courses/'))).toEqual([]);
+    expect(withLastmod.filter(isCourseDetailLoc)).toEqual([]);
     expect(withLastmod.filter((loc) => loc.startsWith(`${BASE}/anbieter/`))).toEqual([]);
   });
 
@@ -342,7 +344,7 @@ describe('Sitemap: URLs und Eligibility unverändert', () => {
 
     const withCategoryLocs = urlEntries(withCategory._sent)
       .map((entry) => entry.loc)
-      .filter((loc) => loc.includes('/courses/'));
+      .filter(isCourseDetailLoc);
     expect(withCategoryLocs).toEqual([
       COURSE_URL,
       `${BASE}/courses/kunst/zuerich/779-wax-ring-carving`,
@@ -357,7 +359,7 @@ describe('Sitemap: URLs und Eligibility unverändert', () => {
 
     const withoutCategoryLocs = urlEntries(withoutCategory._sent)
       .map((entry) => entry.loc)
-      .filter((loc) => loc.includes('/courses/'));
+      .filter(isCourseDetailLoc);
     expect(withoutCategoryLocs).toEqual([COURSE_URL]);
   });
 

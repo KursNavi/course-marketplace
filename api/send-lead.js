@@ -8,6 +8,8 @@ import { getBaseUrl } from './_lib/base-url.js';
 import { buildCanonicalCoursePath } from '../src/lib/courseUrl.js';
 import { COLORS, generateEmailHtml } from './_lib/email-template.js';
 import { sendLeadDeliveryAlert, sendTeamEventLeadNotice } from './_lib/lead-admin-alert.js';
+import { handleTeamEventConcierge } from './_lib/team-event-concierge.js';
+import { LEAD_INTENT_TEAM_EVENT_CONCIERGE } from '../src/lib/teamEventLanding.js';
 
 /** Aufbewahrungsfrist des Anfragetextes. Der Lead-Datensatz selbst bleibt. */
 const MESSAGE_RETENTION_DAYS = 60;
@@ -141,6 +143,24 @@ function escapeHtml(str) {
 export default async function handler(req, res) {
   if (req.method !== 'POST') {
     return res.status(405).json({ error: 'Method not allowed' });
+  }
+
+  // Zentrale Teamevent-Anfrage von /teamevents-kreativ: kein Kurs, kein
+  // Anbieter — eigener Ablauf (Mail an KursNavi statt an einen Anbieter).
+  if (req.body?.intent === LEAD_INTENT_TEAM_EVENT_CONCIERGE) {
+    try {
+      return await handleTeamEventConcierge({
+        req,
+        res,
+        supabase: createClient(process.env.SUPABASE_URL, process.env.SUPABASE_SERVICE_ROLE_KEY),
+        resend: new Resend(process.env.RESEND_API_KEY),
+        normalizeAttribution,
+        baseUrl: getBaseUrl(req),
+      });
+    } catch (err) {
+      console.error('send-lead (team_event_concierge) error:', err?.message || err);
+      return res.status(500).json({ error: 'Anfrage konnte nicht gesendet werden. Bitte versuche es später erneut.' });
+    }
   }
 
   const {

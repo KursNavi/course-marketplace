@@ -5,6 +5,7 @@ import { BASE_URL, buildCoursePath } from '../lib/siteConfig';
 import { useTaxonomy } from '../hooks/useTaxonomy';
 import { DEFAULT_COURSE_IMAGE } from '../lib/imageUtils';
 import CategoryLocationLinks from './CategoryLocationLinks';
+import TeamEventBanner from './TeamEventBanner';
 import {
     buildCategoryLocationHeading,
     buildCategoryLocationIntro,
@@ -230,6 +231,10 @@ export default function CategoryLocationPage({
                             ? `Aktuell sind keine ausreichend vielfältigen ${topicLabel}-Kurse in ${location} verfügbar. Erweitere deine Suche oder schaue später wieder vorbei.`
                             : buildCategoryLocationIntro({ topicSlug, topicLabel, locationLabel: location, stats })}
                     </p>
+
+                    {String(topicSlug || '').toLowerCase() === 'kunst' && (
+                        <TeamEventBanner className="mb-8 max-w-3xl" />
+                    )}
 
                     {/* Stats Cards (Unique Content for pSEO) */}
                     {stats.totalCourses > 0 && (

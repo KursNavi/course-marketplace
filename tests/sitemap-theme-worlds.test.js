@@ -226,6 +226,14 @@ describe('Sitemap: dynamische Themenwelten aus der Datenbank', () => {
     expect(countLoc(xml, `${BASE}/bereich/privat-hobby/neue-db-themenwelt`)).toBe(1);
   });
 
+  it('enthält die Teamevent-Landingpage und die Themen-Übersichten mit Self-Canonical', async () => {
+    const { xml } = await runSitemap(defaultTables());
+
+    expect(countLoc(xml, `${BASE}/teamevents-kreativ`)).toBe(1);
+    expect(countLoc(xml, `${BASE}/courses/kunst`)).toBe(1);
+    expect(countLoc(xml, `${BASE}/courses/kreativitaet`)).toBe(1);
+  });
+
   it('2. publiziertes Szenario einer publizierten Themenwelt erscheint', async () => {
     const { xml } = await runSitemap(defaultTables());
 

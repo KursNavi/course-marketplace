@@ -552,6 +552,8 @@ export async function loadCourseAndProviderPrerenderRoutes({
 
   return {
     enabled: true,
+    // Rohdaten für weitere Seiten aus derselben Abfrage (Teamevent-Landingpage).
+    courses,
     courseRoutes: buildCoursePrerenderRoutes({
       courses,
       baseUrl,

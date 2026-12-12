@@ -13,6 +13,8 @@ import { isThemeWorldDbEnabledServer } from './_lib/theme-world-takeover.js';
 import { buildCanonicalCoursePath, hasStableCanonicalTopic } from '../src/lib/courseUrl.js';
 import { attachPrimaryCategories, fetchCourseCategoryRows } from './_lib/course-categories.js';
 import { buildCategoryLocationRoutes } from '../src/lib/categoryLocation.js';
+import { TOPIC_HUB_PAGES } from '../src/lib/topicHubPages.js';
+import { TEAM_EVENT_LANDING_PATH } from '../src/lib/teamEventLanding.js';
 
 /** Gleiches Slug-Format wie Prerender und api/provider.js (validate-slug). */
 const SAFE_PROVIDER_SLUG = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
@@ -119,7 +121,10 @@ export default async function handler(req, res) {
       '/datenschutz',
       '/impressum',
       '/vertrauen-sicherheit',
-      '/widerruf-storno'
+      '/widerruf-storno',
+      // Themen-Übersichten mit Self-Canonical und die Teamevent-Landingpage.
+      ...Object.values(TOPIC_HUB_PAGES).map((hub) => hub.path),
+      TEAM_EVENT_LANDING_PATH
     ].map((page) => {
       const isLegal = ['/vertrauen-sicherheit', '/widerruf-storno'].includes(page);
       return `
