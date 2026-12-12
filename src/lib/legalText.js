@@ -1,11 +1,11 @@
 export const LEGAL_CONTENT = {
   de: {
     back_btn: "Zurück",
-    updated_at: "Stand: 27. November 2026",
+    updated_at: "Stand: 12. Dezember 2026",
     agb: {
       title: "Allgemeine Geschäftsbedingungen (AGB)",
       company: "LifeSkills360 GmbH",
-      intro: "Allgemeine Geschäftsbedingungen (AGB) der LifeSkills360 GmbH für die Plattform KursNavi (www.kursnavi.ch) – Stand: 27. November 2026",
+      intro: "Allgemeine Geschäftsbedingungen (AGB) der LifeSkills360 GmbH für die Plattform KursNavi (www.kursnavi.ch) – Stand: 12. Dezember 2026",
       sections: [
         {
           heading: "1. Geltungsbereich und Begriffe",
@@ -41,7 +41,7 @@ export const LEGAL_CONTENT = {
         },
         {
           heading: "9. Preise, Zahlungen, Stripe und Auszahlungen",
-          text: "9.1 Alle Preise sind in CHF anzugeben. Anbieter sind verantwortlich für korrekte Preisangaben sowie die korrekte Behandlung von Steuern und Abgaben (inkl. MWST, sofern geschuldet).\n9.2 Zahlungsabwicklung bei Direktbuchungskursen\nDie Zahlungsabwicklung erfolgt über Stripe (Zahlungsdienstleister). Buchende Personen bezahlen über die von Stripe angebotenen Zahlungsmethoden. LifeSkills360 nimmt die Zahlungen im Rahmen der technischen Zahlungsabwicklung entgegen und leitet sie nach Abzug der Plattformgebühr an den Anbieter weiter.\n9.3 Auszahlungen an Anbieter\nAuszahlungen an Anbieter erfolgen über die von LifeSkills360 eingesetzten Zahlungs- und Auszahlungssysteme, insbesondere Stripe Connect oder andere unterstützte Auszahlungsmethoden, grundsätzlich nach Leistungserbringung bzw. nach dem Kursdatum. LifeSkills360 ist berechtigt, Auszahlungen zur Risikosteuerung zurückzuhalten oder zu verzögern, insbesondere bei laufenden oder zu erwartenden Rückerstattungen, Zahlungsstreitigkeiten (Disputes/Chargebacks), ausstehender Verifikation oder begründetem Missbrauchsverdacht. LifeSkills360 kann konkrete Auszahlungszeitpunkte nicht garantieren.\n9.4 Lead-Kurse\nBei Lead-Kursen werden über KursNavi keine Zahlungen abgewickelt. Es erfolgen keine Auszahlungen über KursNavi.\n9.5 Plattformgebühr\nLifeSkills360 erhebt für Direktbuchungskurse eine Plattformgebühr in Höhe von 15 % des Kursentgelts. Die Plattformgebühr wird vom Kursentgelt abgezogen, bevor die Auszahlung an den Anbieter erfolgt; buchende Personen zahlen keinen Aufschlag. Bei einer vollständigen Rückerstattung an die buchende Person wird die Plattformgebühr ebenfalls vollständig zurückerstattet; bei einer Teilrückerstattung anteilig. Im Falle eines Chargebacks trägt der Anbieter die von Stripe erhobenen Gebühren gemäss den Stripe-Nutzungsbedingungen.\n9.6 Allfällige weitere Zahlungsgebühren werden im Anbieterbereich bzw. in den jeweils vereinbarten Konditionen ausgewiesen."
+          text: "9.1 Alle Preise sind in CHF anzugeben. Anbieter sind verantwortlich für korrekte Preisangaben sowie die korrekte Behandlung von Steuern und Abgaben (inkl. MWST, sofern geschuldet).\n9.2 Zahlungsabwicklung bei Direktbuchungskursen\nDie Zahlungsabwicklung erfolgt über Stripe (Zahlungsdienstleister). Buchende Personen bezahlen über die von Stripe angebotenen Zahlungsmethoden. LifeSkills360 nimmt die Zahlungen im Rahmen der technischen Zahlungsabwicklung entgegen und leitet sie nach Abzug der Plattformgebühr an den Anbieter weiter.\n9.3 Auszahlungen an Anbieter\nBei Direktbuchungskursen nimmt LifeSkills360 das Kursentgelt als direkte Stellvertreterin im Namen und auf Rechnung des Anbieters entgegen. Die Auszahlung an den Anbieter erfolgt automatisch über Stripe Connect (bzw. andere unterstützte Auszahlungsmethoden) nach Leistungserbringung: bei Kursen mit festem Termin nach dem Kursdatum, bei flexiblen Direktbuchungen nach der Bestätigung der Durchführung durch den Anbieter. LifeSkills360 ist berechtigt, Auszahlungen zur Risikosteuerung zurückzuhalten oder zu verzögern, insbesondere bei laufenden oder zu erwartenden Rückerstattungen, Zahlungsstreitigkeiten (Disputes/Chargebacks), ausstehender Verifikation oder begründetem Missbrauchsverdacht. LifeSkills360 kann konkrete Auszahlungszeitpunkte nicht garantieren.\n9.4 Lead-Kurse\nBei Lead-Kursen werden über KursNavi keine Zahlungen abgewickelt. Es erfolgen keine Auszahlungen über KursNavi.\n9.5 Plattformgebühr\nLifeSkills360 erhebt für Direktbuchungskurse eine Plattformgebühr in Prozent des Kursentgelts. Massgebend ist der Gebührensatz des vom Anbieter gewählten Anbieterpakets gemäss der jeweils aktuellen Übersicht auf www.kursnavi.ch/teacher-hub bzw. die individuell vereinbarten Konditionen. Die Plattformgebühr wird vom Kursentgelt abgezogen, bevor die Auszahlung an den Anbieter erfolgt; buchende Personen zahlen keinen Aufschlag. Bei einer vollständigen Rückerstattung an die buchende Person wird die Plattformgebühr ebenfalls vollständig zurückerstattet; bei einer Teilrückerstattung anteilig. Im Falle eines Chargebacks trägt der Anbieter die von Stripe erhobenen Gebühren gemäss den Stripe-Nutzungsbedingungen.\n9.6 Allfällige weitere Zahlungsgebühren werden im Anbieterbereich bzw. in den jeweils vereinbarten Konditionen ausgewiesen."
         },
         {
           heading: "10. Anbieterpakete, Zusatzleistungen und Upgrade",
@@ -80,7 +80,7 @@ export const LEGAL_CONTENT = {
     datenschutz: {
       title: "Datenschutzerklärung",
       company: "LifeSkills360 GmbH",
-      intro: "Datenschutzerklärung der LifeSkills360 GmbH für die Plattform KursNavi (Stand: 27. November 2026)",
+      intro: "Datenschutzerklärung der LifeSkills360 GmbH für die Plattform KursNavi (Stand: 12. Dezember 2026)",
       sections: [
         {
           heading: "1. Verantwortliche Stelle",
@@ -207,7 +207,7 @@ export const LEGAL_CONTENT = {
   },
   en: {
     back_btn: "Back",
-    updated_at: "Last updated: 27 November 2026",
+    updated_at: "Last updated: 12 December 2026",
     agb: {
       title: "Terms and Conditions",
       company: "LifeSkills360 GmbH",
@@ -247,7 +247,7 @@ export const LEGAL_CONTENT = {
         },
         {
           heading: "9. Prices, payments, Stripe and payouts",
-          text: "9.1 All prices must be stated in CHF. Providers are responsible for correct pricing and correct handling of taxes/charges (including VAT where applicable).\n9.2 Payment processing for Direct Booking Courses\nPayment processing is handled via Stripe (payment service provider). Participants pay using the payment methods offered by Stripe. LifeSkills360 receives the payments in the context of technical payment processing and forwards them to the Provider after deduction of the platform fee.\n9.3 Stripe Connect / payouts to Providers\nPayouts to Providers are made via Stripe Connect and are generally processed after the Course has been delivered (i.e. after the Course date). LifeSkills360 is entitled to withhold or delay payouts for risk management purposes, in particular in the event of pending or anticipated refunds, payment disputes (disputes/chargebacks), outstanding verification or substantiated suspicion of misuse. LifeSkills360 cannot guarantee specific payout timing.\n9.4 Lead Courses\nNo payments are processed via KursNavi for Lead Courses. No payouts are made via KursNavi.\n9.5 Platform fee\nLifeSkills360 charges a platform fee of 15% of the Course fee for Direct Booking Courses. The platform fee is deducted from the Course fee before the payout to the Provider; Participants do not pay any surcharge. In the event of a full refund to the Participant, the platform fee is also fully refunded; in the event of a partial refund, proportionally. In the case of a chargeback, the Provider bears the fees charged by Stripe in accordance with the Stripe terms of service.\n9.6 Any additional payment-related fees are shown in the Provider area and/or in the agreed commercial terms."
+          text: "9.1 All prices must be stated in CHF. Providers are responsible for correct pricing and correct handling of taxes/charges (including VAT where applicable).\n9.2 Payment processing for Direct Booking Courses\nPayment processing is handled via Stripe (payment service provider). Participants pay using the payment methods offered by Stripe. LifeSkills360 receives the payments in the context of technical payment processing and forwards them to the Provider after deduction of the platform fee.\n9.3 Stripe Connect / payouts to Providers\nFor Direct Booking Courses, LifeSkills360 receives the Course fee as direct agent in the name and on behalf of the Provider. Payouts to Providers are made automatically via Stripe Connect (or other supported payout methods) after the Course has been delivered: for Courses with a fixed date after the Course date, for flexible direct bookings after the Provider has confirmed delivery. LifeSkills360 is entitled to withhold or delay payouts for risk management purposes, in particular in the event of pending or anticipated refunds, payment disputes (disputes/chargebacks), outstanding verification or substantiated suspicion of misuse. LifeSkills360 cannot guarantee specific payout timing.\n9.4 Lead Courses\nNo payments are processed via KursNavi for Lead Courses. No payouts are made via KursNavi.\n9.5 Platform fee\nLifeSkills360 charges a platform fee, expressed as a percentage of the Course fee, for Direct Booking Courses. The applicable rate is the one of the provider package chosen by the Provider as shown in the current overview at www.kursnavi.ch/teacher-hub, or the individually agreed terms. The platform fee is deducted from the Course fee before the payout to the Provider; Participants do not pay any surcharge. In the event of a full refund to the Participant, the platform fee is also fully refunded; in the event of a partial refund, proportionally. In the case of a chargeback, the Provider bears the fees charged by Stripe in accordance with the Stripe terms of service.\n9.6 Any additional payment-related fees are shown in the Provider area and/or in the agreed commercial terms."
         },
         {
           heading: "10. Cancellations, refunds and Course cancellations by Providers",
@@ -282,7 +282,7 @@ export const LEGAL_CONTENT = {
     datenschutz: {
       title: "Privacy Policy",
       company: "LifeSkills360 GmbH",
-      intro: "Privacy Policy of LifeSkills360 GmbH for the KursNavi Platform (Status: 27 November 2026)",
+      intro: "Privacy Policy of LifeSkills360 GmbH for the KursNavi Platform (Status: 12 December 2026)",
       sections: [
         {
           heading: "1. Controller",
@@ -409,7 +409,7 @@ export const LEGAL_CONTENT = {
   },
   fr: {
     back_btn: "Retour",
-    updated_at: "Dernière mise à jour : 27 novembre 2026",
+    updated_at: "Dernière mise à jour : 12 décembre 2026",
     agb: {
       title: "Conditions Générales",
       company: "LifeSkills360 GmbH",
@@ -449,7 +449,7 @@ export const LEGAL_CONTENT = {
         },
         {
           heading: "9. Prix, paiements, Stripe et versements",
-          text: "9.1 Tous les prix doivent être indiqués en CHF. Les Fournisseurs sont responsables de l'exactitude des prix et du traitement correct des taxes et charges (y compris TVA si applicable).\n9.2 Traitement des paiements pour les réservations directes\nLe traitement des paiements s'effectue via Stripe (prestataire de paiement). Les Participants paient au moyen des modes de paiement proposés par Stripe. LifeSkills360 encaisse les paiements dans le cadre du traitement technique et les reverse au Fournisseur après déduction de la commission de plateforme.\n9.3 Stripe Connect / versements aux Fournisseurs\nLes versements aux Fournisseurs sont effectués via Stripe Connect en principe après la prestation du Cours (c'est-à-dire après la date du Cours). LifeSkills360 est en droit de retenir ou de retarder les versements à des fins de gestion des risques, notamment en cas de remboursements en cours ou anticipés, de litiges de paiement (disputes/chargebacks), de vérification en attente ou de soupçon fondé d'abus. LifeSkills360 ne peut garantir des dates de versement précises.\n9.4 Cours de type lead\nAucun paiement n'est traité via KursNavi pour les Cours de type lead. Aucun versement n'est effectué via KursNavi.\n9.5 Commission de plateforme\nLifeSkills360 perçoit pour les Cours avec réservation directe une commission de plateforme de 15 % du prix du Cours. La commission est déduite du prix du Cours avant le versement au Fournisseur ; les Participants ne paient aucun supplément. En cas de remboursement intégral au Participant, la commission est également intégralement remboursée ; en cas de remboursement partiel, proportionnellement. En cas de chargeback, le Fournisseur supporte les frais facturés par Stripe conformément aux conditions d'utilisation de Stripe.\n9.6 D'éventuels frais de paiement supplémentaires sont indiqués dans l'espace Fournisseur et/ou dans les conditions commerciales convenues."
+          text: "9.1 Tous les prix doivent être indiqués en CHF. Les Fournisseurs sont responsables de l'exactitude des prix et du traitement correct des taxes et charges (y compris TVA si applicable).\n9.2 Traitement des paiements pour les réservations directes\nLe traitement des paiements s'effectue via Stripe (prestataire de paiement). Les Participants paient au moyen des modes de paiement proposés par Stripe. LifeSkills360 encaisse les paiements dans le cadre du traitement technique et les reverse au Fournisseur après déduction de la commission de plateforme.\n9.3 Stripe Connect / versements aux Fournisseurs\nPour les Cours avec réservation directe, LifeSkills360 encaisse le prix du Cours en qualité de représentante directe, au nom et pour le compte du Fournisseur. Les versements aux Fournisseurs sont effectués automatiquement via Stripe Connect (ou d'autres modes de versement pris en charge) après la prestation du Cours : pour les Cours à date fixe, après la date du Cours ; pour les réservations directes flexibles, après confirmation de la prestation par le Fournisseur. LifeSkills360 est en droit de retenir ou de retarder les versements à des fins de gestion des risques, notamment en cas de remboursements en cours ou anticipés, de litiges de paiement (disputes/chargebacks), de vérification en attente ou de soupçon fondé d'abus. LifeSkills360 ne peut garantir des dates de versement précises.\n9.4 Cours de type lead\nAucun paiement n'est traité via KursNavi pour les Cours de type lead. Aucun versement n'est effectué via KursNavi.\n9.5 Commission de plateforme\nLifeSkills360 perçoit pour les Cours avec réservation directe une commission de plateforme exprimée en pourcentage du prix du Cours. Le taux applicable est celui du forfait choisi par le Fournisseur selon l'aperçu actuel sur www.kursnavi.ch/teacher-hub, ou celui des conditions convenues individuellement. La commission est déduite du prix du Cours avant le versement au Fournisseur ; les Participants ne paient aucun supplément. En cas de remboursement intégral au Participant, la commission est également intégralement remboursée ; en cas de remboursement partiel, proportionnellement. En cas de chargeback, le Fournisseur supporte les frais facturés par Stripe conformément aux conditions d'utilisation de Stripe.\n9.6 D'éventuels frais de paiement supplémentaires sont indiqués dans l'espace Fournisseur et/ou dans les conditions commerciales convenues."
         },
         {
           heading: "10. Annulation, remboursement et annulation du Cours par le Fournisseur",
@@ -484,7 +484,7 @@ export const LEGAL_CONTENT = {
     datenschutz: {
       title: "Déclaration de Confidentialité",
       company: "LifeSkills360 GmbH",
-      intro: "Déclaration de confidentialité de LifeSkills360 GmbH pour la plateforme KursNavi (État : 27 novembre 2026)",
+      intro: "Déclaration de confidentialité de LifeSkills360 GmbH pour la plateforme KursNavi (État : 12 décembre 2026)",
       sections: [
         {
           heading: "1. Responsable",
@@ -607,7 +607,7 @@ export const LEGAL_CONTENT = {
   },
   it: {
     back_btn: "Indietro",
-    updated_at: "Stato: 27 novembre 2026",
+    updated_at: "Stato: 12 dicembre 2026",
     agb: {
       title: "Termini e Condizioni Generali",
       company: "LifeSkills360 GmbH",
@@ -647,7 +647,7 @@ export const LEGAL_CONTENT = {
         },
         {
           heading: "9. Prezzi, pagamenti, Stripe e versamenti",
-          text: "9.1 Tutti i prezzi devono essere indicati in CHF. I Fornitori sono responsabili della corretta determinazione dei prezzi e della corretta gestione di tasse/oneri (inclusa l'IVA ove applicabile).\n9.2 Elaborazione dei pagamenti per i Corsi con Prenotazione Diretta\nL'elaborazione dei pagamenti è gestita tramite Stripe (fornitore di servizi di pagamento). I Partecipanti pagano utilizzando i metodi di pagamento offerti da Stripe.\n9.3 Stripe Connect / versamenti ai Fornitori\nI versamenti ai Fornitori vengono effettuati tramite Stripe Connect di norma dopo l'erogazione del Corso (ossia dopo la data del Corso). LifeSkills360 ha il diritto di trattenere o ritardare i versamenti ai fini della gestione del rischio, in particolare in caso di rimborsi in corso o previsti, controversie di pagamento (dispute/chargeback), verifiche in sospeso o fondato sospetto di abuso. LifeSkills360 non può garantire date di versamento specifiche.\n9.4 Corsi Lead\nNessun pagamento viene elaborato tramite KursNavi per i Corsi Lead. Nessun versamento viene effettuato tramite KursNavi.\n9.5 Commissione di piattaforma\nLifeSkills360 applica per i Corsi con prenotazione diretta una commissione di piattaforma pari al 15 % del prezzo del Corso. La commissione viene detratta dal prezzo del Corso prima del versamento al Fornitore; i Partecipanti non pagano alcun sovrapprezzo. In caso di rimborso integrale al Partecipante, la commissione di piattaforma viene anch'essa interamente rimborsata; in caso di rimborso parziale, in proporzione. In caso di chargeback, il Fornitore sostiene le commissioni addebitate da Stripe conformemente alle condizioni d'uso di Stripe.\n9.6 Eventuali commissioni aggiuntive relative ai pagamenti sono indicate nell'area Fornitore e/o nei termini commerciali concordati."
+          text: "9.1 Tutti i prezzi devono essere indicati in CHF. I Fornitori sono responsabili della corretta determinazione dei prezzi e della corretta gestione di tasse/oneri (inclusa l'IVA ove applicabile).\n9.2 Elaborazione dei pagamenti per i Corsi con Prenotazione Diretta\nL'elaborazione dei pagamenti è gestita tramite Stripe (fornitore di servizi di pagamento). I Partecipanti pagano utilizzando i metodi di pagamento offerti da Stripe.\n9.3 Stripe Connect / versamenti ai Fornitori\nPer i Corsi con prenotazione diretta, LifeSkills360 incassa il prezzo del Corso in qualità di rappresentante diretta, in nome e per conto del Fornitore. I versamenti ai Fornitori vengono effettuati automaticamente tramite Stripe Connect (o altri metodi di versamento supportati) dopo l'erogazione del Corso: per i Corsi con data fissa dopo la data del Corso, per le prenotazioni dirette flessibili dopo la conferma dell'erogazione da parte del Fornitore. LifeSkills360 ha il diritto di trattenere o ritardare i versamenti ai fini della gestione del rischio, in particolare in caso di rimborsi in corso o previsti, controversie di pagamento (dispute/chargeback), verifiche in sospeso o fondato sospetto di abuso. LifeSkills360 non può garantire date di versamento specifiche.\n9.4 Corsi Lead\nNessun pagamento viene elaborato tramite KursNavi per i Corsi Lead. Nessun versamento viene effettuato tramite KursNavi.\n9.5 Commissione di piattaforma\nLifeSkills360 applica per i Corsi con prenotazione diretta una commissione di piattaforma espressa in percentuale del prezzo del Corso. Fa stato l'aliquota del pacchetto scelto dal Fornitore secondo la panoramica attuale su www.kursnavi.ch/teacher-hub, oppure le condizioni concordate individualmente. La commissione viene detratta dal prezzo del Corso prima del versamento al Fornitore; i Partecipanti non pagano alcun sovrapprezzo. In caso di rimborso integrale al Partecipante, la commissione di piattaforma viene anch'essa interamente rimborsata; in caso di rimborso parziale, in proporzione. In caso di chargeback, il Fornitore sostiene le commissioni addebitate da Stripe conformemente alle condizioni d'uso di Stripe.\n9.6 Eventuali commissioni aggiuntive relative ai pagamenti sono indicate nell'area Fornitore e/o nei termini commerciali concordati."
         },
         {
           heading: "10. Cancellazioni, rimborsi e cancellazioni del Corso da parte dei Fornitori",
@@ -682,7 +682,7 @@ export const LEGAL_CONTENT = {
     datenschutz: {
       title: "Informativa sulla Privacy",
       company: "LifeSkills360 GmbH",
-      intro: "Informativa sulla privacy di LifeSkills360 GmbH per la piattaforma KursNavi (Stato: 27 novembre 2026)",
+      intro: "Informativa sulla privacy di LifeSkills360 GmbH per la piattaforma KursNavi (Stato: 12 dicembre 2026)",
       sections: [
         {
           heading: "1. Titolare del Trattamento",
@@ -819,6 +819,23 @@ for (const [language, notice] of Object.entries(GOOGLE_ADS_PRIVACY_NOTICES)) {
   const privacySection = LEGAL_CONTENT[language]?.datenschutz?.sections
     ?.find((section) => section.heading.startsWith('5.'));
   if (privacySection && !privacySection.text.includes('Google Ads')) {
+    privacySection.text = `${privacySection.text}\n${notice}`;
+  }
+}
+
+// Kampagnen-Zuordnung von Anfragen (siehe getLeadAttribution in analytics.js):
+// erst nach Cookiebot-Einwilligung, Herkunft nur als Hostname.
+const CAMPAIGN_ATTRIBUTION_PRIVACY_NOTICES = {
+  de: '• Messung der Kampagnenwirkung: Nach Ihrer Einwilligung in die Cookiebot-Kategorie «Statistik» oder «Marketing» können wir die Kampagnen-Parameter Ihres Einstiegslinks (z. B. utm_source, utm_campaign), die Einstiegsseite sowie die Herkunfts-Domain speichern. Von der Herkunft wird nur der Hostname erfasst (z. B. «google.com») – ohne Pfad und ohne dort eingegebene Suchbegriffe. Mit Einwilligung in «Marketing» kann zusätzlich die Google-Klick-ID gespeichert werden. Diese Angaben werden während Ihrer Browser-Sitzung gespeichert und zusammen mit einer abgesendeten Anfrage übermittelt. Ohne Einwilligung wird nichts davon gespeichert.',
+  en: '• Measuring campaign performance: After your consent to Cookiebot’s “Statistics” or “Marketing” category, we may store the campaign parameters of your entry link (e.g. utm_source, utm_campaign), the landing page and the referring domain. Only the hostname of the referring site is recorded (e.g. “google.com”) – without path and without any search terms entered there. With consent to “Marketing”, the Google click ID may also be stored. This information is kept for your browser session and transmitted together with a submitted enquiry. Without consent, none of it is stored.',
+  fr: '• Mesure de l’efficacité des campagnes : Après votre consentement à la catégorie « Statistiques » ou « Marketing » de Cookiebot, nous pouvons enregistrer les paramètres de campagne de votre lien d’accès (p. ex. utm_source, utm_campaign), la page d’entrée ainsi que le domaine de provenance. Seul le nom d’hôte de la provenance est enregistré (p. ex. « google.com »), sans chemin ni termes de recherche saisis sur ce site. Avec le consentement « Marketing », l’identifiant de clic Google peut en outre être enregistré. Ces informations sont conservées pendant votre session de navigation et transmises avec une demande envoyée. Sans consentement, rien n’est enregistré.',
+  it: '• Misurazione dell’efficacia delle campagne: Dopo il suo consenso alla categoria «Statistiche» o «Marketing» di Cookiebot, possiamo salvare i parametri di campagna del link di accesso (ad es. utm_source, utm_campaign), la pagina di ingresso e il dominio di provenienza. Della provenienza viene registrato solo il nome host (ad es. «google.com»), senza percorso e senza i termini di ricerca inseriti. Con il consenso «Marketing» può essere salvato anche l’ID di clic di Google. Queste informazioni vengono conservate per la durata della sessione del browser e trasmesse insieme a una richiesta inviata. Senza consenso non viene salvato nulla.',
+};
+
+for (const [language, notice] of Object.entries(CAMPAIGN_ATTRIBUTION_PRIVACY_NOTICES)) {
+  const privacySection = LEGAL_CONTENT[language]?.datenschutz?.sections
+    ?.find((section) => section.heading.startsWith('5.'));
+  if (privacySection && !privacySection.text.includes(notice)) {
     privacySection.text = `${privacySection.text}\n${notice}`;
   }
 }

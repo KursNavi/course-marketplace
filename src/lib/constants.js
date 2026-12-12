@@ -708,7 +708,7 @@ export const TRANSLATIONS = {
     student_step_3: "Learn", student_desc_3: "Meet your local expert and start learning.",
     tutor_step_1: "List", tutor_desc_1: "Create a profile and list your skills for free.",
     tutor_step_2: "Schedule", tutor_desc_2: "Set your own dates, location, and class size.",
-    tutor_step_3: "Earn", tutor_desc_3: "Get paid automatically 24h after the course starts.",
+    tutor_step_3: "Earn", tutor_desc_3: "Get paid automatically after the course has taken place.",
     cta_title: "Become a Course Provider", cta_subtitle: "Share your skills and knowledge with learners across Switzerland. Set your own schedule and prices.", cta_btn: "Get Started",
     
     // FOOTER
@@ -765,7 +765,7 @@ export const TRANSLATIONS = {
     faq_q2: "Is the course search free for me?", faq_a2: "Yes! searching and contacting course providers is 100% free for learners. You only pay the course fee when you book.",
     faq_q3: "How do I book a course?", faq_a3: "Choose a course and click 'Book Now' to pay securely online – you will receive an instant confirmation. For some courses you can send a contact request instead, and the provider will get back to you.",
     faq_q4: "Do I need to register to book?", faq_a4: "Yes, you need a free account so that the course provider can contact you and we can send you the booking confirmation.",
-    faq_q5: "How do I pay for the course?", faq_a5: "We accept all major credit cards and TWINT (via Stripe). Your payment is held securely until the course starts.",
+    faq_q5: "How do I pay for the course?", faq_a5: "We accept all major credit cards and TWINT (via Stripe). Your payment is processed securely and paid out to the provider only after the course has taken place.",
     faq_q6: "Are the course providers verified?", faq_a6: "Yes. We check the identity of all providers. Providers marked as 'Verified' have also submitted diplomas/certificates, which we have manually verified.",
     faq_q7: "Can I cancel a booking?", faq_a7: "Yes. Fixed-date bookings can be cancelled free of charge via the dashboard up to 14 days before the course date. Flex bookings can be cancelled free of charge within 7 days after payment. The amount is credited to your KursNavi account as platform credit, which is automatically applied to your next booking. After the automatic cancellation window, you can send a goodwill request to the provider, who may approve a 0%, 25%, 50% or 100% refund.",
     faq_q8: "Are there courses for companies or groups?", faq_a8: "Yes. Many of our course providers offer private group courses. Simply use the 'Contact' button on the course profile to ask.",
@@ -881,7 +881,7 @@ export const TRANSLATIONS = {
     student_step_3: "Lernen", student_desc_3: "Triff Experten und lerne Neues.",
     tutor_step_1: "Erstellen", tutor_desc_1: "Erstelle dein Profil kostenlos.",
     tutor_step_2: "Planen", tutor_desc_2: "Bestimme Datum, Ort und Preis.",
-    tutor_step_3: "Verdienen", tutor_desc_3: "Automatische Auszahlung nach Kursbeginn.",
+    tutor_step_3: "Verdienen", tutor_desc_3: "Automatische Auszahlung nach Durchführung des Kurses.",
     cta_title: "Werde Kursanbieter", cta_subtitle: "Teile dein Wissen in der ganzen Schweiz. Bestimme deinen eigenen Zeitplan.", cta_btn: "Loslegen",
     
     // FOOTER
