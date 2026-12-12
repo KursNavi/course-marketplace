@@ -59,11 +59,11 @@ describe('Datenschutzerklärung: KI-Suche in allen vier Sprachen übereinstimmen
     expect(section('it', 3)).toMatch(/Fornitura della ricerca IA/);
   });
 
-  it('Stand-Datum in allen Sprachen auf den 27. November 2026 gesetzt', () => {
-    expect(LEGAL_CONTENT.de.datenschutz.intro).toMatch(/Stand: 27\. November 2026/);
-    expect(LEGAL_CONTENT.en.datenschutz.intro).toMatch(/Status: 27 November 2026/);
-    expect(LEGAL_CONTENT.fr.datenschutz.intro).toMatch(/État : 27 novembre 2026/);
-    expect(LEGAL_CONTENT.it.datenschutz.intro).toMatch(/Stato: 27 novembre 2026/);
+  it('Stand-Datum in allen Sprachen auf den 12. Dezember 2026 gesetzt', () => {
+    expect(LEGAL_CONTENT.de.datenschutz.intro).toMatch(/Stand: 12. Dezember 2026/);
+    expect(LEGAL_CONTENT.en.datenschutz.intro).toMatch(/Status: 12 December 2026/);
+    expect(LEGAL_CONTENT.fr.datenschutz.intro).toMatch(/État : 12 décembre 2026/);
+    expect(LEGAL_CONTENT.it.datenschutz.intro).toMatch(/Stato: 12 dicembre 2026/);
   });
 
   it('keine Behauptung, die nicht belegt ist: keine DPF-Zertifizierung von OpenAI, keine Schweizer SCC-Anpassung, keine technische Altersprüfung, keine EU-Verarbeitung', () => {
@@ -87,10 +87,10 @@ describe('Datenschutzerklärung: KI-Suche in allen vier Sprachen übereinstimmen
       it: [/a\) Un account utente KursNavi personale può essere aperto e gestito solo da persone di almeno 18 anni/, /espressamente al momento della registrazione e, per gli account esistenti, prima del primo utilizzo della ricerca IA/, /autodichiarazione; KursNavi non verifica l'età/, /b\) Gli adulti possono anche cercare, richiedere e prenotare tramite il proprio account corsi per bambini e ragazzi/, /c\) Le prenotazioni/, /e\) I Fornitori/],
     };
     for (const lang of LANGS) for (const pattern of RULE[lang]) expect(agb(lang), `${lang} ${pattern}`).toMatch(pattern);
-    expect(LEGAL_CONTENT.de.updated_at).toBe('Stand: 27. November 2026');
-    expect(LEGAL_CONTENT.en.updated_at).toBe('Last updated: 27 November 2026');
-    expect(LEGAL_CONTENT.fr.updated_at).toBe('Dernière mise à jour : 27 novembre 2026');
-    expect(LEGAL_CONTENT.it.updated_at).toBe('Stato: 27 novembre 2026');
+    expect(LEGAL_CONTENT.de.updated_at).toBe('Stand: 12. Dezember 2026');
+    expect(LEGAL_CONTENT.en.updated_at).toBe('Last updated: 12 December 2026');
+    expect(LEGAL_CONTENT.fr.updated_at).toBe('Dernière mise à jour : 12 décembre 2026');
+    expect(LEGAL_CONTENT.it.updated_at).toBe('Stato: 12 dicembre 2026');
     // Alte Regel „Minderjährige nur mit Zustimmung“ ist ersetzt (kein Widerspruch zur 18-Regel).
     for (const lang of ['en', 'fr', 'it']) expect(section(lang, 2)).not.toMatch(/consent of their legal guardians|consentement de leurs tuteurs|consenso dei tutori/);
   });
