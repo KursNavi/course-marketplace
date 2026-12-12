@@ -58,7 +58,7 @@ const faqItems = [
   },
   {
     question: 'Kostet mich eine Anfrage etwas?',
-    answer: 'Im kostenlosen Basic-Paket sind 3 Anfragen pro Jahr gratis, im Pro-Paket bis zu 5 und im Premium-Paket bis zu 15 Anfragen pro Monat, im Enterprise-Paket unbegrenzt. Ist Ihr Kontingent erreicht, erhalten Sie eine Vorschau der Anfrage und entscheiden selbst, ob Sie die Kontaktdaten freischalten: CHF 15 pro Einzelanfrage, CHF 35 bei Kursen ab CHF 500 und CHF 49 bei Firmen-Teamevents.',
+    answer: 'Im kostenlosen Basic-Paket sind 3 Anfragen pro Jahr gratis, im Pro-Paket bis zu 5 und im Premium-Paket bis zu 15 Anfragen pro Monat, im Enterprise-Paket unbegrenzt. Ist Ihr Kontingent erreicht, erhalten Sie eine Vorschau der Anfrage und entscheiden selbst, ob Sie die Kontaktdaten freischalten: CHF 15 bei Kursen unter CHF 500, CHF 35 ab CHF 500 oder bei «Preis auf Anfrage», CHF 49 bei Firmen-Teamevents.',
   },
   {
     question: 'Wann fällt eine Gebühr an?',

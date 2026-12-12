@@ -39,12 +39,35 @@ describe('Preisstaffel der Freischaltung', () => {
     expect(leadUnlockPriceCents({ coursePrice: '650.00' })).toBe(3500);
   });
 
-  it('Einzelanfrage unter CHF 500 oder ohne Preis kostet CHF 15', () => {
+  it('Einzelanfrage mit transparentem Kurspreis unter CHF 500 kostet CHF 15', () => {
     expect(leadUnlockPriceCents({ leadIntent: 'single_inquiry', coursePrice: 499.95 })).toBe(1500);
-    expect(leadUnlockPriceCents({ coursePrice: 0 })).toBe(1500);
-    expect(leadUnlockPriceCents({ coursePrice: null })).toBe(1500);
-    expect(leadUnlockPriceCents({ coursePrice: 'auf Anfrage' })).toBe(1500);
-    expect(leadUnlockPriceCents()).toBe(1500);
+    expect(leadUnlockPriceCents({ leadIntent: 'single_inquiry', coursePrice: 120 })).toBe(1500);
+    expect(leadUnlockPriceCents({ coursePrice: '80.00' })).toBe(1500);
+  });
+
+  it('ausdrücklich kostenloser Kurs (Preis 0 mit free_reason) kostet CHF 15', () => {
+    expect(leadUnlockPriceCents({ leadIntent: 'single_inquiry', coursePrice: 0, freeReason: 'Schnupperlektion' })).toBe(1500);
+    expect(leadUnlockPriceCents({ coursePrice: '0', freeReason: 'Gemeinnütziger Verein' })).toBe(1500);
+  });
+
+  it('"Preis auf Anfrage" kostet CHF 35 – kein Schlupfloch zum günstigeren Preis', () => {
+    // price NULL / leer
+    expect(leadUnlockPriceCents({ leadIntent: 'single_inquiry', coursePrice: null })).toBe(3500);
+    expect(leadUnlockPriceCents({ leadIntent: 'single_inquiry', coursePrice: undefined })).toBe(3500);
+    expect(leadUnlockPriceCents({ leadIntent: 'single_inquiry', coursePrice: '' })).toBe(3500);
+    // price 0 ohne (oder mit leerem) free_reason
+    expect(leadUnlockPriceCents({ leadIntent: 'single_inquiry', coursePrice: 0 })).toBe(3500);
+    expect(leadUnlockPriceCents({ leadIntent: 'single_inquiry', coursePrice: 0, freeReason: null })).toBe(3500);
+    expect(leadUnlockPriceCents({ leadIntent: 'single_inquiry', coursePrice: 0, freeReason: '   ' })).toBe(3500);
+    // kein lesbarer Betrag
+    expect(leadUnlockPriceCents({ coursePrice: 'auf Anfrage' })).toBe(3500);
+    expect(leadUnlockPriceCents({ coursePrice: -10 })).toBe(3500);
+    expect(leadUnlockPriceCents()).toBe(3500);
+  });
+
+  it('Teamevent bleibt CHF 49 auch bei "Preis auf Anfrage"', () => {
+    expect(leadUnlockPriceCents({ leadIntent: 'team_event', coursePrice: null })).toBe(4900);
+    expect(leadUnlockPriceCents({ leadIntent: 'team_event', coursePrice: 0 })).toBe(4900);
   });
 
   it('formatiert Beträge für Buttons', () => {

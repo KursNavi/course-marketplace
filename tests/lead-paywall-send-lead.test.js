@@ -34,7 +34,7 @@ const REQUESTER = {
   message: 'Hallo! Wir sind ein Team aus Bern. Erreichbar unter 079 555 66 77 oder anna.muster@example.com, siehe auch www.muster-ag.ch',
 };
 
-function seed({ tier = 'basic', expires = null, includedLeads = 0, coursePrice = 120 } = {}) {
+function seed({ tier = 'basic', expires = null, includedLeads = 0, coursePrice = 120, freeReason = null } = {}) {
   const recent = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
   db = createMemorySupabase({
     courses: [{
@@ -45,6 +45,7 @@ function seed({ tier = 'basic', expires = null, includedLeads = 0, coursePrice =
       category_area: 'kunst_kreativitaet',
       canton: 'Bern',
       price: coursePrice,
+      free_reason: freeReason,
     }],
     profiles: [{ id: PROVIDER, email: 'atelier@test.local', lead_email: null, package_tier: tier, package_expires_at: expires, full_name: 'Atelier Ton' }],
     leads: Array.from({ length: includedLeads }, (_, i) => ({
@@ -208,6 +209,22 @@ describe('Kontingent erschöpft', () => {
     await sendLead();
     expect(newLead().unlock_price_cents).toBe(3500);
     expect(mail('lead-preview-to-provider').html).toContain('Kontaktdaten jetzt freischalten (CHF 35)');
+  });
+
+  it.each([
+    ['ohne Preis (NULL)', null],
+    ['mit Preis 0 ohne free_reason', 0],
+  ])('Preis CHF 35 bei «Preis auf Anfrage» %s', async (_label, coursePrice) => {
+    seed({ tier: 'basic', includedLeads: 3, coursePrice });
+    await sendLead();
+    expect(newLead().unlock_price_cents).toBe(3500);
+    expect(mail('lead-preview-to-provider').html).toContain('Kontaktdaten jetzt freischalten (CHF 35)');
+  });
+
+  it('Preis CHF 15 bei ausdrücklich kostenlosem Kurs (Preis 0 mit free_reason)', async () => {
+    seed({ tier: 'basic', includedLeads: 3, coursePrice: 0, freeReason: 'Schnupperabend' });
+    await sendLead();
+    expect(newLead().unlock_price_cents).toBe(1500);
   });
 
   it('Admin-Info an KursNavi ohne Klartext-Kontaktdaten', async () => {

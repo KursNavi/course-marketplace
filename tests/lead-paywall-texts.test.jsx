@@ -22,6 +22,17 @@ describe('Paketübersicht', () => {
     expect(featureTexts('enterprise')).toContain('Unbegrenzte Anfragen inklusive');
   });
 
+  it('Preisstaffel der Freischaltung nennt «Preis auf Anfrage» auf /teacher-hub und in allen Paketen', () => {
+    const staffel = 'CHF 15 bei Kursen unter CHF 500, CHF 35 ab CHF 500 oder bei «Preis auf Anfrage», CHF 49 bei Firmen-Teamevents.';
+    const hub = readFileSync(resolve(process.cwd(), 'src/components/TeacherHub.jsx'), 'utf8');
+    expect(hub).toContain(staffel);
+    for (const id of ['basic', 'pro', 'premium']) {
+      const descriptions = PLANS.find((plan) => plan.id === id).features.map((feature) => feature.description || '');
+      expect(descriptions.some((text) => text.includes(staffel)), id).toBe(true);
+    }
+    expect(hub).not.toContain('CHF 15 pro Einzelanfrage');
+  });
+
   it('Texte und Konfiguration stimmen überein', () => {
     expect(LEAD_QUOTAS.basic.limit).toBe(3);
     expect(LEAD_QUOTAS.pro.limit).toBe(5);
