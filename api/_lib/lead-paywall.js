@@ -26,6 +26,7 @@ import {
   formatChfAmount,
   isLeadQuotaExhausted,
   leadQuotaForTier,
+  LEAD_QUOTAS,
   leadQuotaWindowStart,
   LEAD_UNLOCK_PAGE_PATH,
 } from '../../src/lib/leadPaywall.js';
@@ -212,7 +213,7 @@ export function buildLeadPreviewEmail({
       </div>
       <p style="color:#6B7280; font-size:14px;">Nach der Zahlung erhältst du sofort automatisch die vollständige Anfrage mit Name, E-Mail-Adresse und unveränderter Nachricht. Kein Login nötig.</p>
       <p style="text-align:center; margin-top:24px;">
-        <a href="${escapeHtml(upgradeUrl)}" style="${BUTTON_SECONDARY_STYLE}">Paket upgraden (Pro: bis zu 5 Anfragen/Monat + Website-Link)</a>
+        <a href="${escapeHtml(upgradeUrl)}" style="${BUTTON_SECONDARY_STYLE}">Paket upgraden (Pro: bis zu ${LEAD_QUOTAS.pro.limit} Anfragen/Monat + Website-Link)</a>
       </p>
     `;
 

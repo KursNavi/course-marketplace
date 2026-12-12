@@ -200,7 +200,7 @@ describe('Kontingent erschöpft', () => {
     expect(preview.html).toContain('Dein kostenloses Kontingent (3 Gratis-Anfragen pro Jahr im Basic-Paket) ist erreicht');
     expect(preview.html).toContain('Kontaktdaten jetzt freischalten (CHF 49)');
     expect(preview.html).toContain(`https://kursnavi.ch/api/lead-unlock?token=${token}`);
-    expect(preview.html).toContain('Paket upgraden (Pro: bis zu 5 Anfragen/Monat + Website-Link)');
+    expect(preview.html).toContain('Paket upgraden (Pro: bis zu 3 Anfragen/Monat + Website-Link)');
     expect(preview.html).toContain('https://kursnavi.ch/teacher-hub');
   });
 

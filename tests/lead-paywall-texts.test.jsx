@@ -17,8 +17,8 @@ const featureTexts = (id) => PLANS.find((plan) => plan.id === id).features.map((
 describe('Paketübersicht', () => {
   it('weist die inklusiven Anfragen bei allen 4 Paketen aus', () => {
     expect(featureTexts('basic')).toContain('3 kostenlose Anfragen pro Jahr inklusive (danach CHF 15–49 pro Freischaltung)');
-    expect(featureTexts('pro')).toContain('Bis zu 5 Anfragen pro Monat inklusive');
-    expect(featureTexts('premium')).toContain('Bis zu 15 Anfragen pro Monat inklusive');
+    expect(featureTexts('pro')).toContain('Bis zu 3 Anfragen pro Monat inklusive');
+    expect(featureTexts('premium')).toContain('Bis zu 10 Anfragen pro Monat inklusive');
     expect(featureTexts('enterprise')).toContain('Unbegrenzte Anfragen inklusive');
   });
 
@@ -35,9 +35,13 @@ describe('Paketübersicht', () => {
 
   it('Texte und Konfiguration stimmen überein', () => {
     expect(LEAD_QUOTAS.basic.limit).toBe(3);
-    expect(LEAD_QUOTAS.pro.limit).toBe(5);
-    expect(LEAD_QUOTAS.premium.limit).toBe(15);
+    expect(LEAD_QUOTAS.pro.limit).toBe(3);
+    expect(LEAD_QUOTAS.premium.limit).toBe(10);
     expect(LEAD_QUOTAS.enterprise.limit).toBeNull();
+    const hub = readFileSync(resolve(process.cwd(), 'src/components/TeacherHub.jsx'), 'utf8');
+    expect(hub).toContain(
+      `im Pro-Paket bis zu ${LEAD_QUOTAS.pro.limit} und im Premium-Paket bis zu ${LEAD_QUOTAS.premium.limit} Anfragen pro Monat`,
+    );
   });
 
   it('Paketpreise bleiben unverändert', () => {

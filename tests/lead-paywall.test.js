@@ -84,13 +84,13 @@ describe('Kontingente je Paket', () => {
     expect(isLeadQuotaExhausted('basic', 3)).toBe(true);
   });
 
-  it('Pro: 5 und Premium: 15 im Kalendermonat', () => {
-    expect(leadQuotaForTier('pro')).toEqual({ limit: 5, period: LEAD_QUOTA_PERIOD_CALENDAR_MONTH });
-    expect(leadQuotaForTier('premium')).toEqual({ limit: 15, period: LEAD_QUOTA_PERIOD_CALENDAR_MONTH });
-    expect(isLeadQuotaExhausted('pro', 4)).toBe(false);
-    expect(isLeadQuotaExhausted('pro', 5)).toBe(true);
-    expect(isLeadQuotaExhausted('premium', 14)).toBe(false);
-    expect(isLeadQuotaExhausted('premium', 15)).toBe(true);
+  it('Pro: 3 und Premium: 10 im Kalendermonat', () => {
+    expect(leadQuotaForTier('pro')).toEqual({ limit: 3, period: LEAD_QUOTA_PERIOD_CALENDAR_MONTH });
+    expect(leadQuotaForTier('premium')).toEqual({ limit: 10, period: LEAD_QUOTA_PERIOD_CALENDAR_MONTH });
+    expect(isLeadQuotaExhausted('pro', 2)).toBe(false);
+    expect(isLeadQuotaExhausted('pro', 3)).toBe(true);
+    expect(isLeadQuotaExhausted('premium', 9)).toBe(false);
+    expect(isLeadQuotaExhausted('premium', 10)).toBe(true);
   });
 
   it('Enterprise: unbegrenzt', () => {
