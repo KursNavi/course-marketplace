@@ -17,8 +17,8 @@ export const LEAD_QUOTA_PERIOD_CALENDAR_MONTH = 'calendar_month';
 /** limit: null = unbegrenzt. */
 export const LEAD_QUOTAS = Object.freeze({
   basic: Object.freeze({ limit: 3, period: LEAD_QUOTA_PERIOD_ROLLING_12_MONTHS }),
-  pro: Object.freeze({ limit: 5, period: LEAD_QUOTA_PERIOD_CALENDAR_MONTH }),
-  premium: Object.freeze({ limit: 15, period: LEAD_QUOTA_PERIOD_CALENDAR_MONTH }),
+  pro: Object.freeze({ limit: 3, period: LEAD_QUOTA_PERIOD_CALENDAR_MONTH }),
+  premium: Object.freeze({ limit: 10, period: LEAD_QUOTA_PERIOD_CALENDAR_MONTH }),
   enterprise: Object.freeze({ limit: null, period: null }),
 });
 
