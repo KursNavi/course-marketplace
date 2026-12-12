@@ -15,6 +15,8 @@ import { trackCourseCardCta, trackSearch } from '../lib/analytics';
 import { trackContentsquareSearchFilterApplied } from '../lib/contentsquare';
 import { getSearchHeader } from '../lib/searchHeaderConfig';
 import { getSearchAreaSlugs } from '../lib/searchAreaAliases';
+import { getTopicHubPageForSearchState } from '../lib/topicHubPages';
+import TeamEventBanner from './TeamEventBanner';
 import { sortCoursesByRelevance, stableSeed } from '../lib/searchRelevance';
 import { SectionMarker } from './SectionMarker';
 import { SEGMENT_VISUALS, SEG_BORDER_60 } from '../lib/segmentVisuals';
@@ -193,6 +195,14 @@ const SearchPageView = ({
         return areaSlug;
     };
 
+    // Themen-Übersicht (/courses/kunst, /courses/kreativitaet): genau deren
+    // Bereich, sonst kein Filter → eigene Adresse als Canonical statt /search.
+    const topicHub = getTopicHubPageForSearchState({
+        searchType, searchArea, searchQuery, searchSpecialty, searchFocus, selectedLocations,
+        filterDateFrom, filterDateTo, filterPriceMax, filterLevel, filterPro, filterDirectBooking,
+        selectedLanguages, selectedDeliveryTypes, selectedSaule, selectedKursart, radiusActive,
+    });
+
     // --- SEO LOGIC: Zero-Result Rule + Dynamic Meta Tags ---
     useEffect(() => {
         if (loading) return; // Wait for data
@@ -205,13 +215,17 @@ const SearchPageView = ({
 
         const locationLabel = selectedLocations.length > 0 ? selectedLocations[0] : 'Schweiz';
 
-        const pageTitle = searchQuery
+        const pageTitle = topicHub
+            ? topicHub.title
+            : searchQuery
             ? `${searchQuery} - Kurssuche | KursNavi`
             : areaLabel
                 ? `${areaLabel} in ${locationLabel} | KursNavi`
                 : `${typeLabel} in ${locationLabel} | KursNavi`;
 
-        const pageDescription = filteredCourses.length > 0
+        const pageDescription = topicHub
+            ? topicHub.description
+            : filteredCourses.length > 0
             ? `${filteredCourses.length} ${areaLabel || typeLabel} in ${locationLabel} finden. Angebote vergleichen und unverbindlich anfragen auf KursNavi.`
             : `Finde Kurse in ${locationLabel} - Der Schweizer Kursmarktplatz für Weiterbildung, Freizeit und Kinderkurse.`;
 
@@ -230,7 +244,7 @@ const SearchPageView = ({
         const ogTags = {
             'og:title': pageTitle,
             'og:description': pageDescription,
-            'og:url': window.location.href,
+            'og:url': topicHub ? `${BASE_URL}${topicHub.path}` : window.location.href,
             'og:type': 'website',
             'og:image': `${BASE_URL}/og-default.png`,
             'og:locale': 'de_CH',
@@ -287,7 +301,7 @@ const SearchPageView = ({
             document.head.appendChild(canonicalTag);
             createdCanonical = true;
         }
-        canonicalTag.href = `${BASE_URL}/search`;
+        canonicalTag.href = `${BASE_URL}${topicHub ? topicHub.path : '/search'}`;
 
         // Clean up stale hreflang tags
         document.querySelectorAll('link[rel="alternate"][hreflang]').forEach(tag => tag.remove());
@@ -302,7 +316,7 @@ const SearchPageView = ({
                 robotsMeta.content = "index,follow";
             }
         };
-    }, [filteredCourses.length, loading, searchQuery, searchType, searchArea, selectedLocations]);
+    }, [filteredCourses.length, loading, searchQuery, searchType, searchArea, selectedLocations, topicHub]);
 
     // GA4: Track search when results are loaded
     useEffect(() => {
@@ -1288,6 +1302,7 @@ const SearchPageView = ({
 
                     {/* ================= RESULTS COLUMN ================= */}
                     <main ref={resultsRef} className="lg:col-span-8 min-w-0" style={{ scrollMarginTop: '180px' }}>
+                        {topicHub?.slug === 'kunst' && <TeamEventBanner className="mb-4" />}
                         {/* Kompakter Browse-Status: zeigt, in welchem Bereich/welcher Kategorie man
                             sich aktuell befindet. Die volle Navigation lebt in der Seitenleiste links. */}
                         {searchType && canonSegKey && (() => {

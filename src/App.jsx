@@ -17,6 +17,8 @@ import { withTrackingParams } from './lib/trackingParams';
 import { trackContentsquareRouteChange } from './lib/contentsquare';
 import { useTaxonomy } from './hooks/useTaxonomy';
 import { getSearchAreaSlugs } from './lib/searchAreaAliases';
+import { getTopicHubPageByPath } from './lib/topicHubPages';
+import { TEAM_EVENT_LANDING_PATH } from './lib/teamEventLanding';
 import { RADIUS_OPTIONS, courseWithinRadius, createGeoResolver, realCantonSelections } from './lib/courseGeo';
 import { loadSwissPlaces, resolvePlaceId } from './lib/swissPlaces';
 import { isAiSearchEntryVisible } from './lib/aiSearch/previewGuard';
@@ -136,6 +138,7 @@ const BereichLandingPage = lazyWithRetry(() => import('./components/BereichLandi
 const SzenarioArtikelView = lazyWithRetry(() => import('./components/SzenarioArtikelView'));
 const SimpleTopicLandingPage = lazyWithRetry(() => import('./components/SimpleTopicLandingPage'));
 const CampaignLandingPage = lazyWithRetry(() => import('./components/CampaignLandingPage'));
+const TeamEventLandingPage = lazyWithRetry(() => import('./components/TeamEventLandingPage'));
 const NotFoundPage = lazyWithRetry(() => import('./components/NotFoundPage'));
 const SetPasswordView = lazyWithRetry(() => import('./components/SetPasswordView'));
 // KI-Suche (Preview): nur auf Vorschau-/Entwicklungsadressen erreichbar; der
@@ -297,7 +300,8 @@ export default function KursNaviPro() {  // 1. Initial State Logic
           '/widerruf-storno': 'widerruf',
           '/vertrauen-sicherheit': 'trust',
           '/set-password': 'set-password',
-          '/lead-confirmation': 'lead-confirmation'
+          '/lead-confirmation': 'lead-confirmation',
+          [TEAM_EVENT_LANDING_PATH]: 'teamevents-kreativ'
       };
       
       if (routes[path]) return routes[path];
@@ -488,6 +492,9 @@ export default function KursNaviPro() {  // 1. Initial State Logic
   // Initialize search filters from URL params so the URL-sync effect doesn't strip
   // them on first render (avoids React StrictMode double-effect race condition).
   const [searchType, setSearchType] = useState(() => {
+    // /courses/kunst & Co.: Suche mit vorausgewähltem Bereich (eigenes Canonical).
+    const topicHub = getTopicHubPageByPath(window.location.pathname);
+    if (topicHub) return topicHub.searchType;
     if (window.location.pathname !== '/search') return "";
     return new URLSearchParams(window.location.search).get('type') || "";
   });
@@ -496,6 +503,8 @@ export default function KursNaviPro() {  // 1. Initial State Logic
     return new URLSearchParams(window.location.search).get('autoType') === '1';
   });
   const [searchArea, setSearchArea] = useState(() => {
+    const topicHub = getTopicHubPageByPath(window.location.pathname);
+    if (topicHub) return topicHub.searchArea;
     if (window.location.pathname !== '/search') return "";
     return new URLSearchParams(window.location.search).get('area') || "";
   });
@@ -2081,6 +2090,13 @@ export default function KursNaviPro() {  // 1. Initial State Logic
           }
           setSearchMapView(mapParam === '1');
         }
+
+        // /courses/kunst & Co. haben keine Query — der Bereich kommt aus der Adresse.
+        const topicHub = getTopicHubPageByPath(window.location.pathname);
+        if (topicHub && !hasAnyParam) {
+          setSearchType(topicHub.searchType);
+          setSearchArea(topicHub.searchArea);
+        }
       }
     };
 
@@ -2196,8 +2212,21 @@ export default function KursNaviPro() {  // 1. Initial State Logic
     }
     if (searchMapView) params.set('map', '1');
 
+    // Themen-Übersichtsseite (/courses/kunst …): Adresse bleiben lassen, solange
+    // genau ihr Bereich und sonst kein Filter gewählt ist.
+    const currentTopicHub = getTopicHubPageByPath(window.location.pathname);
+    const otherSearchParams = new URLSearchParams(params);
+    otherSearchParams.delete('type');
+    otherSearchParams.delete('area');
+    const keepTopicHubPath = Boolean(currentTopicHub)
+      && otherSearchParams.toString() === ''
+      && currentTopicHub.searchType === searchType
+      && currentTopicHub.searchArea === searchArea;
+
     // Kampagnen-Parameter (utm_*, gclid …) bleiben beim Filter-Abgleich stehen.
-    const newUrl = withTrackingParams('/search' + (params.toString() ? '?' + params.toString() : ''));
+    const newUrl = withTrackingParams(keepTopicHubPath
+      ? currentTopicHub.path
+      : '/search' + (params.toString() ? '?' + params.toString() : ''));
     const currentUrl = window.location.pathname + window.location.search;
     if (currentUrl !== newUrl) {
       isUrlSyncingRef.current = true;
@@ -2865,6 +2894,14 @@ useEffect(() => {
           setSearchType={setSearchType}
           setSearchArea={setSearchArea}
           publishedCourses={publishedCourses}
+          setSelectedCourse={setSelectedCourse}
+        />
+      )}
+      {view === 'teamevents-kreativ' && (
+        <TeamEventLandingPage
+          courses={publishedCourses}
+          loading={loading}
+          setView={setView}
           setSelectedCourse={setSelectedCourse}
         />
       )}

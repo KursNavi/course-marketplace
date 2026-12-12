@@ -43,6 +43,13 @@ import {
 } from '../api/_lib/course-prerender.js';
 import { buildActiveThemeWorldTopicKeys } from '../src/lib/themeWorldTakeover.js';
 import { CAMPAIGN_LANDING_CONFIG } from '../src/lib/campaignLandingConfig.js';
+import { TOPIC_HUB_PAGES } from '../src/lib/topicHubPages.js';
+import {
+  buildTeamEventLandingStaticHtml,
+  TEAM_EVENT_LANDING_PATH,
+  TEAM_EVENT_LANDING_SEO,
+} from '../src/lib/teamEventLanding.js';
+import { loadTeamEventLandingCourseLinks } from '../api/_lib/team-event-prerender.js';
 import {
   RATGEBER_SEO_CATEGORY_SLUGS,
   getRatgeberCategorySeo,
@@ -76,8 +83,9 @@ function generateHtml(path, title, description, {
   ogImageAlt,
   robots,
   jsonLd,
+  bodyHtml,
 } = {}) {
-  return injectHeadMeta(template, {
+  const html = injectHeadMeta(template, {
     canonical: `${BASE_URL}${path}`,
     title,
     description,
@@ -89,6 +97,13 @@ function generateHtml(path, title, description, {
     ogImageAlt,
     jsonLd,
   });
+  if (!bodyHtml) return html;
+  // Sichtbarer Inhalt im ersten HTML. createRoot() ersetzt ihn beim Start.
+  const ROOT = '<div id="root" class="notranslate"></div>';
+  if (!html.includes(ROOT)) {
+    throw new Error(`prerender: ${ROOT} nicht in dist/index.html gefunden — Seiteninhalt kann nicht eingefügt werden.`);
+  }
+  return html.replace(ROOT, `<div id="root" class="notranslate">${bodyHtml}</div>`);
 }
 
 /**
@@ -477,6 +492,13 @@ for (const { path, title, description } of STATIC_PAGES) {
   writeRoute(path, title, description);
 }
 
+// Themen-Übersichten /courses/kunst und /courses/kreativitaet: eigenes erstes
+// HTML mit Self-Canonical (vorher lieferte Vercel die generische SPA-Shell,
+// und die Suche setzte das Canonical auf /search).
+for (const hub of Object.values(TOPIC_HUB_PAGES)) {
+  writeRoute(hub.path, hub.title, hub.description);
+}
+
 // Kampagnenrouten erhalten ein eigenes erstes HTML mit Canonical und noindex.
 // Die Kurskarten werden nach der Hydration aus der öffentlichen Kursliste geladen.
 for (const [slug, config] of Object.entries(CAMPAIGN_LANDING_CONFIG)) {
@@ -655,6 +677,20 @@ if (courseAndProviders.enabled) {
       `${courseAndProviders.categoryLocationRoutes.length} Kategorie-/Kanton-Seite(n) prerendert ` +
       `(${count - before} Dateien).`
   );
+}
+
+// ─── Teamevent-Landingpage ────────────────────────────────────────────────────
+// Immer geschrieben (Title, Canonical, H1, Einleitung). Die Kursliste im ersten
+// HTML kommt dazu, wenn der Kurs-Prerender Daten hat; fehlt sie, lädt die
+// Seite die Kurse wie bisher erst nach dem Start.
+{
+  const courseLinks = courseAndProviders.enabled
+    ? await loadTeamEventLandingCourseLinks({ supabase: supabaseClient, courses: courseAndProviders.courses })
+    : [];
+  writeRoute(TEAM_EVENT_LANDING_PATH, TEAM_EVENT_LANDING_SEO.title, TEAM_EVENT_LANDING_SEO.description, {
+    bodyHtml: buildTeamEventLandingStaticHtml(courseLinks),
+  });
+  console.log(`  → Teamevent-Landingpage mit ${courseLinks.length} Kurslink(s) im ersten HTML.`);
 }
 
 console.log(`\n✓ ${count} static HTML files generated${skipped ? ` (${skipped} /thema/-Seiten von Themenwelten übernommen)` : ''}.\n`);

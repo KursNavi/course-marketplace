@@ -127,8 +127,9 @@ const EXPECTED_CATEGORY_779 = {
   is_primary: true,
 };
 
+/** Nur Kursdetail-URLs (/courses/{thema}/{ort}/{id-slug}), keine Themen-Übersichten. */
 function courseLocs(xml) {
-  return [...xml.matchAll(/<loc>([^<]*\/courses\/[^<]*)<\/loc>/g)].map((match) => match[1]);
+  return [...xml.matchAll(/<loc>([^<]*\/courses\/[^/<]+\/[^/<]+\/[^/<]+)<\/loc>/g)].map((match) => match[1]);
 }
 
 async function renderSitemap(tables) {

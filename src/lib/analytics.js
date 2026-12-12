@@ -516,6 +516,22 @@ export function trackLeadSubmitted(courseId, eventId) {
   trackAdsLeadConversion(courseId, eventId);
 }
 
+/**
+ * Zentrale Teamevent-Anfrage auf /teamevents-kreativ (ohne konkreten Kurs).
+ * Gleiche Lead-Conversion wie eine Kursanfrage, eigener lead_type.
+ */
+export function trackTeamEventConciergeSubmitted(eventId) {
+  if (conversionAlreadyTracked('generate_lead_team_event_concierge', eventId)) return;
+  const params = {
+    lead_type: 'team_event_concierge',
+    ...(eventId ? { event_id: eventId } : {}),
+  };
+  gtagSafe('statistics', 'event', 'lead_submitted', params);
+  gtagSafe('statistics', 'event', 'generate_lead', params);
+  contentsquareSafe('Team Event Concierge Submitted');
+  trackAdsLeadConversion(null, eventId);
+}
+
 export function trackLeadDelivered(courseId, eventId) {
   if (conversionAlreadyTracked('lead_delivered', eventId)) return;
   gtagSafe('statistics', 'event', 'lead_delivered', {
