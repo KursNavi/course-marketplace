@@ -24,7 +24,10 @@ export const LEAD_QUOTAS = Object.freeze({
 
 /** Preise der Freischaltung in Rappen (CHF × 100). */
 export const LEAD_UNLOCK_PRICES_CENTS = Object.freeze({
+  /** Firmen-Teamevent, Kurspreis ab CHF 100 pro Person oder «Preis auf Anfrage» */
   teamEvent: 4900,
+  /** Firmen-Teamevent, Kurspreis unter CHF 100 pro Person oder ausdrücklich kostenlos */
+  teamEventLow: 2500,
   /** Kurspreis ab CHF 500 oder «Preis auf Anfrage» */
   highValueCourse: 3500,
   /** Kurspreis CHF 250 – 499.99 */
@@ -45,6 +48,9 @@ export const LEAD_UNLOCK_PRICE_TIERS = Object.freeze([
   Object.freeze({ belowPriceChf: 250, cents: LEAD_UNLOCK_PRICES_CENTS.midCourse }),
   Object.freeze({ belowPriceChf: 500, cents: LEAD_UNLOCK_PRICES_CENTS.upperCourse }),
 ]);
+
+/** Unter diesem Kurspreis pro Person (CHF) gilt der günstigere Teamevent-Preis. */
+export const TEAM_EVENT_LOW_PRICE_BELOW_CHF = 100;
 
 /** Ab diesem Kurspreis (CHF) gilt der höchste Einzelanfrage-Preis. */
 export const HIGH_VALUE_COURSE_MIN_PRICE_CHF = 500;
@@ -125,7 +131,10 @@ export function isLeadQuotaExhausted(tier, used) {
 
 /**
  * Preis der Freischaltung in Rappen.
- *  - Firmen-Teamevent / Privatgruppe:                     CHF 49
+ *  - Firmen-Teamevent / Privatgruppe, Kurspreis unter CHF 100 pro Person
+ *    (inkl. ausdrücklich kostenloser Kurse):              CHF 25
+ *  - Firmen-Teamevent / Privatgruppe, Kurspreis ab CHF 100 pro Person
+ *    oder "Preis auf Anfrage":                            CHF 49
  *  - Einzelanfrage, Kurspreis unter CHF 100:              CHF 5
  *    (inkl. ausdrücklich kostenloser Kurse: Preis 0 mit `free_reason`)
  *  - Einzelanfrage, Kurspreis CHF 100 – 249.99:           CHF 10
@@ -138,10 +147,13 @@ export function isLeadQuotaExhausted(tier, used) {
  * Schlupfloch um den höheren Preis.
  */
 export function leadUnlockPriceCents({ leadIntent, coursePrice, freeReason } = {}) {
-  if (leadIntent === 'team_event') return LEAD_UNLOCK_PRICES_CENTS.teamEvent;
   const hasPrice = coursePrice !== null && coursePrice !== undefined && String(coursePrice).trim() !== '';
   const price = hasPrice ? Number(coursePrice) : Number.NaN;
   const explicitlyFree = price === 0 && String(freeReason ?? '').trim() !== '';
+  if (leadIntent === 'team_event') {
+    const lowPriced = explicitlyFree || (price > 0 && price < TEAM_EVENT_LOW_PRICE_BELOW_CHF);
+    return lowPriced ? LEAD_UNLOCK_PRICES_CENTS.teamEventLow : LEAD_UNLOCK_PRICES_CENTS.teamEvent;
+  }
   if (explicitlyFree) return LEAD_UNLOCK_PRICES_CENTS.lowCourse;
   if (price > 0) {
     const tier = LEAD_UNLOCK_PRICE_TIERS.find((entry) => price < entry.belowPriceChf);
@@ -170,7 +182,7 @@ export const LEAD_UNLOCK_PRICE_SUMMARY = [
   `${chf(LEAD_UNLOCK_PRICES_CENTS.midCourse)} ab CHF ${LEAD_UNLOCK_PRICE_TIERS[0].belowPriceChf}`,
   `${chf(LEAD_UNLOCK_PRICES_CENTS.upperCourse)} ab CHF ${LEAD_UNLOCK_PRICE_TIERS[1].belowPriceChf}`,
   `${chf(LEAD_UNLOCK_PRICES_CENTS.highValueCourse)} ab CHF ${HIGH_VALUE_COURSE_MIN_PRICE_CHF} oder bei «Preis auf Anfrage»`,
-  `${chf(LEAD_UNLOCK_PRICES_CENTS.teamEvent)} bei Firmen-Teamevents.`,
+  `${chf(LEAD_UNLOCK_PRICES_CENTS.teamEventLow)} bzw. ${chf(LEAD_UNLOCK_PRICES_CENTS.teamEvent)} bei Firmen-Teamevents (unter/ab CHF ${TEAM_EVENT_LOW_PRICE_BELOW_CHF} pro Person).`,
 ].join(', ');
 
 /** Kurzer, kundenfreundlicher Satz zum Kontingent, z. B. für Mails. */

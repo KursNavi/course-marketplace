@@ -210,6 +210,18 @@ describe('Kontingent erschöpft', () => {
     expect(preview.html).toContain('https://kursnavi.ch/teacher-hub');
   });
 
+  it.each([
+    ['unter CHF 100 pro Person', 85, null, 2500, 'CHF 25'],
+    ['ausdrücklich kostenlos', 0, 'Schnupperabend', 2500, 'CHF 25'],
+    ['ab CHF 100 pro Person', 100, null, 4900, 'CHF 49'],
+    ['«Preis auf Anfrage»', null, null, 4900, 'CHF 49'],
+  ])('Teamevent %s → %s Rappen', async (_label, coursePrice, freeReason, cents, label) => {
+    seed({ tier: 'basic', includedLeads: 3, coursePrice, freeReason });
+    await sendLead({ intent: 'team_event', groupSize: 10 });
+    expect(newLead().unlock_price_cents).toBe(cents);
+    expect(mail('lead-preview-to-provider').html).toContain(`Kontaktdaten jetzt freischalten (${label})`);
+  });
+
   it('Preis CHF 35 bei Kursen ab CHF 500', async () => {
     seed({ tier: 'basic', includedLeads: 3, coursePrice: 890 });
     await sendLead();
