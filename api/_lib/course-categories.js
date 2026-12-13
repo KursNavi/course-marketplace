@@ -91,3 +91,27 @@ export function attachPrimaryCategories(courses, categoriesByCourseId) {
     return { ...course, all_categories: categories };
   });
 }
+
+/**
+ * Ein einzelner Kurs mit aufgelöster Primärkategorie — für Kurs-Links in
+ * E-Mails. `courses.category_area` ist bei neueren Kursen eine Zahl; ohne
+ * diese Auflösung landet im Link der Platzhalter `kurs` statt z. B. `kunst`.
+ *
+ * Jeder Fehler fällt still auf den unveränderten Kurs zurück: Ein nicht ganz
+ * kanonischer Link funktioniert trotzdem (api/course-redirect.js leitet per
+ * 308 um) — eine wegen des Links nicht versendete Mail wäre schlimmer.
+ *
+ * @param {object} supabase - Supabase-Client
+ * @param {object|null} course - Kurs mit mindestens `id`
+ * @returns {Promise<object|null>}
+ */
+export async function withPrimaryCategories(supabase, course) {
+  if (!course?.id) return course;
+  try {
+    const { byCourseId } = await fetchCourseCategoryRows(supabase, [course.id]);
+    return attachPrimaryCategories([course], byCourseId)[0];
+  } catch (err) {
+    console.warn('[course-categories] Kategorien für Kurs-Link nicht ladbar:', err?.message || 'unknown error');
+    return course;
+  }
+}

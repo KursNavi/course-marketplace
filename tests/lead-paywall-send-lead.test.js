@@ -2,7 +2,8 @@
  * Lead-Paywall im Anfrageformular (api/send-lead.js):
  *  - innerhalb des Kontingents: alles wie bisher
  *  - Kontingent erschöpft: gesperrt speichern, Vorschau-Mail ohne
- *    Kontaktdaten, Admin-Info ohne Kontaktdaten
+ *    Kontaktdaten, KursNavi bekommt genau diese Vorschau per BCC (keine
+ *    separate Admin-Info — die gibt es nur, wenn die Vorschau scheitert)
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { createMemorySupabase } from './helpers/memorySupabase.js';
@@ -10,6 +11,7 @@ import { decryptLeadContact } from '../api/_lib/lead-paywall.js';
 
 let db;
 let sentEmails;
+let failMailTag;
 
 vi.mock('@supabase/supabase-js', () => ({ createClient: vi.fn(() => db.client) }));
 vi.mock('resend', () => ({ Resend: class Resend {} }));
@@ -21,6 +23,7 @@ vi.mock('../api/_lib/email-config.js', () => ({
   }),
   resolveUserEmail: async (_s, _u, email) => email,
   sendEmailOrThrow: async (_r, tag, payload) => {
+    if (tag === failMailTag) throw new Error(`${tag} rejected`);
     sentEmails.push({ tag, ...payload });
     return { data: { id: `mail-${sentEmails.length}` }, error: null };
   },
@@ -91,6 +94,7 @@ beforeEach(() => {
   process.env.LEAD_MESSAGE_ENCRYPTION_KEY = Buffer.alloc(32, 7).toString('base64');
   process.env.VITE_SITE_URL = 'https://kursnavi.ch';
   sentEmails = [];
+  failMailTag = null;
   vi.spyOn(console, 'error').mockImplementation(() => {});
   vi.spyOn(console, 'warn').mockImplementation(() => {});
 });
@@ -178,7 +182,8 @@ describe('Kontingent erschöpft', () => {
     const preview = mail('lead-preview-to-provider');
     expect(preview.to).toBe('atelier@test.local');
     expect(preview.replyTo).toBeUndefined();
-    expect(preview.bcc).toBeUndefined();
+    // KursNavi sieht exakt, was der Anbieter bekommt.
+    expect(preview.bcc).toBe('admin@test.local');
 
     expect(preview.html).toContain('Keramik-Workshop');
     expect(preview.html).toContain('Firmen-Teamevent / Privatgruppe');
@@ -227,11 +232,21 @@ describe('Kontingent erschöpft', () => {
     expect(newLead().unlock_price_cents).toBe(1500);
   });
 
-  it('Admin-Info an KursNavi ohne Klartext-Kontaktdaten', async () => {
+  it('keine separate Admin-Info, wenn die Vorschau (mit BCC) rausging — keine Doppel-Mail', async () => {
     await sendLead();
+    expect(mail('lead-preview-to-provider').bcc).toBe('admin@test.local');
+    expect(mail('lead-locked-admin-notice')).toBeUndefined();
+    expect(sentEmails.filter((m) => m.to === 'admin@test.local' || m.bcc === 'admin@test.local')).toHaveLength(1);
+  });
+
+  it('scheitert die Vorschau-Mail: Warnung an KursNavi ohne Klartext-Kontaktdaten', async () => {
+    failMailTag = 'lead-preview-to-provider';
+    const res = await sendLead();
+    expect(res._status).toBe(500);
     const notice = mail('lead-locked-admin-notice');
     expect(notice.to).toBe('admin@test.local');
-    expect(notice.subject).toContain('Neuer gesperrter Lead – wartet auf Freischaltung');
+    expect(notice.subject).toContain('Vorschau-Mail an Anbieter fehlgeschlagen');
+    expect(notice.html).toContain('FEHLGESCHLAGEN');
     expect(notice.html).toContain(newLead().id);
     expect(notice.html).toContain('Keramik-Workshop');
     expect(notice.html).toContain('Atelier Ton');
@@ -239,6 +254,20 @@ describe('Kontingent erschöpft', () => {
     expect(notice.html).not.toContain('Anna');
     expect(notice.html).not.toContain('anna.muster@example.com');
     expect(notice.html).not.toContain('079 555 66 77');
+  });
+
+  it('Kurs-Link nutzt den echten Kategorie-Slug statt «kurs», wenn category_area eine Taxonomie-ID ist', async () => {
+    db.tables.courses[0].category_area = '12';
+    db.tables.v_course_full_categories = [{
+      course_id: 42, is_primary: true,
+      level1_slug: 'privat_hobby', level1_label_de: 'Privat & Hobby',
+      level2_slug: 'kunst', level2_label_de: 'Kunst',
+      level3_slug: 'textil', level3_label_de: 'Textil',
+    }];
+    await sendLead();
+    const html = mail('lead-preview-to-provider').html;
+    expect(html).toContain('https://kursnavi.ch/courses/kunst/bern/42-keramik-workshop');
+    expect(html).not.toContain('/courses/kurs/');
   });
 
   it('keine Mail an irgendwen enthält die Kontaktdaten — ausser der Bestätigung an die anfragende Person selbst', async () => {
