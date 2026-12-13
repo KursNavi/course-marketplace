@@ -164,6 +164,8 @@ describe('Webhook: Freischaltung (checkout.session.completed)', () => {
     const [full] = unlockMails();
     expect(full.to).toBe('anfragen@atelier.test');
     expect(full.replyTo).toBe('anna@example.com');
+    // KursNavi sieht als BCC exakt, was der Anbieter nach der Zahlung bekommt.
+    expect(full.bcc).toBe('admin@test.local');
     expect(full.html).toContain('Anna Muster');
     expect(full.html).toContain('anna@example.com');
     expect(full.html).toContain('079 555 66 77');
@@ -171,6 +173,20 @@ describe('Webhook: Freischaltung (checkout.session.completed)', () => {
     expect(full.html).toContain('Bitte ruf an: 079 555 66 77');
     expect(full.html).not.toContain('[nach Freischaltung sichtbar]');
     expect(full.html).toContain('Töpfern am Abend');
+  });
+
+  it('Kurs-Link nutzt den echten Kategorie-Slug, wenn category_area eine Taxonomie-ID ist', async () => {
+    db.tables.courses[0].category_area = '12';
+    db.tables.v_course_full_categories = [{
+      course_id: 42, is_primary: true,
+      level1_slug: 'privat_hobby', level1_label_de: 'Privat & Hobby',
+      level2_slug: 'kunst', level2_label_de: 'Kunst',
+      level3_slug: 'keramik', level3_label_de: 'Keramik',
+    }];
+    await deliver();
+    const [full] = unlockMails();
+    expect(full.html).toContain('https://kursnavi.ch/courses/kunst/zuerich/42-toepfern-am-abend');
+    expect(full.html).not.toContain('/courses/kurs/');
   });
 
   it('ist streng idempotent: dasselbe Event dreimal → genau eine Mail', async () => {

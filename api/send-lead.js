@@ -6,6 +6,7 @@ import { encryptLeadMessage, normalizeLeadMessage } from './_lib/lead-message-cr
 import { providerMessageIdFromSendResult } from './_lib/lead-email-delivery.js';
 import { getBaseUrl } from './_lib/base-url.js';
 import { buildCanonicalCoursePath } from '../src/lib/courseUrl.js';
+import { withPrimaryCategories } from './_lib/course-categories.js';
 import { generateEmailHtml } from './_lib/email-template.js';
 import { sendLeadDeliveryAlert, sendTeamEventLeadNotice } from './_lib/lead-admin-alert.js';
 import {
@@ -466,14 +467,16 @@ export default async function handler(req, res) {
     // Die Kurs-URL wird mit demselben Pfad-Bauer erzeugt, den auch Sitemap und
     // Kursdetailseite nutzen. Die App liest die Kurs-ID aus dem letzten
     // Segment; die vorderen Segmente sind reine SEO-Kosmetik und muessen nicht
-    // exakt kanonisch sein, damit der Link trifft.
-    const courseUrl = `${baseUrl}${buildCanonicalCoursePath(course)}`;
+    // exakt kanonisch sein, damit der Link trifft. Die Kategorie wird trotzdem
+    // aufgelöst, sonst steht bei numerischem category_area `kurs` im Link.
+    const courseUrl = `${baseUrl}${buildCanonicalCoursePath(await withPrimaryCategories(supabase, course))}`;
     const courseLink = buildCourseLinkHtml(courseUrl, course.title);
 
     let providerMail;
     if (paywall) {
-      // Gesperrt: KEIN Name, KEINE E-Mail, KEIN Reply-To, KEINE BCC-Kopie mit
-      // Klartext. Die Nachricht wird maskiert (E-Mail, Telefon, URLs).
+      // Gesperrt: KEIN Name, KEINE E-Mail, KEIN Reply-To. Die Nachricht wird
+      // maskiert (E-Mail, Telefon, URLs). Die BCC-Kopie an KursNavi zeigt
+      // genau diese Vorschau — sie ersetzt die frühere separate Admin-Info.
       const preview = buildLeadPreviewEmail({
         courseTitle: course.title,
         courseLink,
@@ -491,6 +494,7 @@ export default async function handler(req, res) {
         payload: {
           from: emailConfig.from,
           to: leadEmail,
+          bcc: emailConfig.adminEmail,
           subject: preview.subject,
           html: preview.html,
         },
@@ -574,18 +578,6 @@ export default async function handler(req, res) {
         console.error('send-lead: Bestätigung an anfragende Person fehlgeschlagen:', confirmationError?.message || 'unknown error');
       }
 
-      // Paywall erreicht: kurze Info an KursNavi, ohne Kontaktdaten.
-      if (paywall) {
-        await sendLockedLeadAdminNotice({
-          resend,
-          leadId: lead.id,
-          course: { id: course.id, title: course.title, url: courseUrl },
-          provider: { id: course.user_id, name: providerName },
-          tier: quotaTier,
-          priceCents: paywall.priceCents,
-        });
-      }
-
       // Teamevents sind für KursNavi besonders wertvoll: kurze Info zum
       // Nachfassen. Wirft nie und ändert die Antwort an die Person nicht.
       if (normalizedIntent === 'team_event') {
@@ -620,6 +612,8 @@ export default async function handler(req, res) {
         if (paywall) {
           // Gesperrter Lead: auch an KursNavi keine Klartext-Kontaktdaten.
           // Der Lead ist gespeichert und lässt sich über die Lead-ID finden.
+          // Nur hier eine eigene Admin-Mail — die BCC-Kopie der Vorschau
+          // ist ja ebenfalls nicht rausgegangen.
           await sendLockedLeadAdminNotice({
             resend,
             leadId: lead.id,
@@ -627,7 +621,6 @@ export default async function handler(req, res) {
             provider: { id: course.user_id, name: providerName },
             tier: quotaTier,
             priceCents: paywall.priceCents,
-            previewDelivered: false,
             errorDetail: cleanText(emailErr?.message, 300),
           });
           throw emailErr;

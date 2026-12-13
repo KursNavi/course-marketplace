@@ -21,6 +21,7 @@ import {
   intentLabelFor,
 } from './lead-provider-email.js';
 import { buildCanonicalCoursePath } from '../../src/lib/courseUrl.js';
+import { withPrimaryCategories } from './course-categories.js';
 import {
   describeLeadQuota,
   formatChfAmount,
@@ -230,8 +231,12 @@ export function buildLeadPreviewEmail({
 }
 
 /**
- * Info an KursNavi: Ein Anbieter hat die Paywall erreicht. Ohne
- * Klartext-Kontaktdaten. Wirft nie.
+ * Warnung an KursNavi: Die Vorschau-Mail zu einem gesperrten Lead ging nicht
+ * raus. Ohne Klartext-Kontaktdaten. Wirft nie.
+ *
+ * Im Normalfall gibt es keine eigene Admin-Mail: KursNavi bekommt die
+ * Vorschau-Mail per BCC. Diese Warnung braucht es nur, wenn genau diese Mail
+ * (und damit auch die BCC-Kopie) gescheitert ist.
  */
 export async function sendLockedLeadAdminNotice({
   resend,
@@ -240,7 +245,6 @@ export async function sendLockedLeadAdminNotice({
   provider = {},
   tier,
   priceCents,
-  previewDelivered = true,
   errorDetail = null,
 }) {
   try {
@@ -250,7 +254,7 @@ export async function sendLockedLeadAdminNotice({
       : `<tr><td style="padding:6px 12px 6px 0; color:#6B7280; white-space:nowrap;">${escapeHtml(label)}:</td><td style="padding:6px 0;"><strong>${escapeHtml(value)}</strong></td></tr>`);
 
     const bodyHtml = `
-      <p>Ein Anbieter hat sein Anfrage-Kontingent erreicht. Die Anfrage ist gespeichert und wartet auf Freischaltung.</p>
+      <p>Ein Anbieter hat sein Anfrage-Kontingent erreicht. Die Anfrage ist gespeichert, aber die Vorschau-Mail an den Anbieter konnte <strong>nicht versendet</strong> werden. Der Anbieter weiss also noch nichts von dieser Anfrage.</p>
       <table style="border-collapse:collapse; margin:16px 0;">
         ${row('Lead-ID', leadId)}
         ${row('Kurs', course.title ? `${course.title}${course.id ? ` (ID ${course.id})` : ''}` : course.id)}
@@ -259,17 +263,17 @@ export async function sendLockedLeadAdminNotice({
         ${row('Anbieter-ID', provider.id)}
         ${row('Paket', tier)}
         ${row('Preis Freischaltung', `CHF ${formatChfAmount(priceCents)}`)}
-        ${row('Vorschau-Mail an Anbieter', previewDelivered ? 'versendet' : 'FEHLGESCHLAGEN')}
+        ${row('Vorschau-Mail an Anbieter', 'FEHLGESCHLAGEN')}
         ${row('Fehlerdetail', errorDetail)}
       </table>
-      <p style="color:#6B7280; font-size:14px;">Kontaktdaten der anfragenden Person sind bewusst nicht enthalten. Falls der Anbieter nach 24 Stunden nicht freigeschaltet hat, kannst du bei Bedarf nachfassen.</p>
+      <p style="color:#6B7280; font-size:14px;">Kontaktdaten der anfragenden Person sind bewusst nicht enthalten. Bitte den Anbieter manuell informieren.</p>
     `;
 
     await sendEmailOrThrow(resend, 'lead-locked-admin-notice', {
       from: emailConfig.from,
       to: emailConfig.adminEmail,
-      subject: `Neuer gesperrter Lead – wartet auf Freischaltung: ${course.title || leadId}`,
-      html: generateEmailHtml('Neuer gesperrter Lead', bodyHtml, 'Zum Dashboard'),
+      subject: `Gesperrter Lead – Vorschau-Mail an Anbieter fehlgeschlagen: ${course.title || leadId}`,
+      html: generateEmailHtml('Vorschau-Mail fehlgeschlagen', bodyHtml, 'Zum Dashboard'),
     });
     return true;
   } catch (err) {
@@ -393,7 +397,7 @@ async function loadCourse(supabase, courseId) {
     .select('id, title, category_area, canton')
     .eq('id', courseId)
     .maybeSingle();
-  return data || null;
+  return data ? withPrimaryCategories(supabase, data) : null;
 }
 
 /**
