@@ -10,6 +10,10 @@ import {
   leadQuotaWindowStart,
   leadUnlockPriceCents,
   LEAD_QUOTA_PERIOD_CALENDAR_MONTH,
+  LEAD_UNLOCK_FROM_PRICE_TEXT,
+  LEAD_UNLOCK_MIN_PRICE_CENTS,
+  LEAD_UNLOCK_PRICE_SUMMARY,
+  LEAD_UNLOCK_PRICES_CENTS,
   LEAD_QUOTA_PERIOD_ROLLING_12_MONTHS,
 } from '../src/lib/leadPaywall.js';
 import {
@@ -39,15 +43,50 @@ describe('Preisstaffel der Freischaltung', () => {
     expect(leadUnlockPriceCents({ coursePrice: '650.00' })).toBe(3500);
   });
 
-  it('Einzelanfrage mit transparentem Kurspreis unter CHF 500 kostet CHF 15', () => {
-    expect(leadUnlockPriceCents({ leadIntent: 'single_inquiry', coursePrice: 499.95 })).toBe(1500);
-    expect(leadUnlockPriceCents({ leadIntent: 'single_inquiry', coursePrice: 120 })).toBe(1500);
-    expect(leadUnlockPriceCents({ coursePrice: '80.00' })).toBe(1500);
+  it('Kurspreis CHF 250 bis 499.99 kostet CHF 15', () => {
+    expect(leadUnlockPriceCents({ leadIntent: 'single_inquiry', coursePrice: 499.99 })).toBe(1500);
+    expect(leadUnlockPriceCents({ leadIntent: 'single_inquiry', coursePrice: 250 })).toBe(1500);
+    expect(leadUnlockPriceCents({ coursePrice: '320.00' })).toBe(1500);
   });
 
-  it('ausdrücklich kostenloser Kurs (Preis 0 mit free_reason) kostet CHF 15', () => {
-    expect(leadUnlockPriceCents({ leadIntent: 'single_inquiry', coursePrice: 0, freeReason: 'Schnupperlektion' })).toBe(1500);
-    expect(leadUnlockPriceCents({ coursePrice: '0', freeReason: 'Gemeinnütziger Verein' })).toBe(1500);
+  it('Kurspreis CHF 100 bis 249.99 kostet CHF 10', () => {
+    expect(leadUnlockPriceCents({ leadIntent: 'single_inquiry', coursePrice: 249.99 })).toBe(1000);
+    expect(leadUnlockPriceCents({ leadIntent: 'single_inquiry', coursePrice: 120 })).toBe(1000);
+    expect(leadUnlockPriceCents({ coursePrice: '100' })).toBe(1000);
+  });
+
+  it('Kurspreis unter CHF 100 kostet CHF 5', () => {
+    expect(leadUnlockPriceCents({ leadIntent: 'single_inquiry', coursePrice: 99.99 })).toBe(500);
+    expect(leadUnlockPriceCents({ coursePrice: '80.00' })).toBe(500);
+    expect(leadUnlockPriceCents({ coursePrice: 1 })).toBe(500);
+  });
+
+  it('ausdrücklich kostenloser Kurs (Preis 0 mit free_reason) kostet CHF 5', () => {
+    expect(leadUnlockPriceCents({ leadIntent: 'single_inquiry', coursePrice: 0, freeReason: 'Schnupperlektion' })).toBe(500);
+    expect(leadUnlockPriceCents({ coursePrice: '0', freeReason: 'Gemeinnütziger Verein' })).toBe(500);
+  });
+
+  it('Grenzwerte der Staffel: 99.99 / 100 / 249.99 / 250 / 499.99 / 500', () => {
+    const cents = [99.99, 100, 249.99, 250, 499.99, 500].map((coursePrice) => leadUnlockPriceCents({ coursePrice }));
+    expect(cents).toEqual([500, 1000, 1000, 1500, 1500, 3500]);
+  });
+
+  it('Preise in Rappen entsprechen der Vorgabe', () => {
+    expect(LEAD_UNLOCK_PRICES_CENTS).toEqual({
+      teamEvent: 4900,
+      highValueCourse: 3500,
+      upperCourse: 1500,
+      midCourse: 1000,
+      lowCourse: 500,
+    });
+    expect(LEAD_UNLOCK_MIN_PRICE_CENTS).toBe(500);
+  });
+
+  it('Texte der Staffel werden aus den Zahlen erzeugt', () => {
+    expect(LEAD_UNLOCK_FROM_PRICE_TEXT).toBe('ab CHF 5 pro Freischaltung');
+    expect(LEAD_UNLOCK_PRICE_SUMMARY).toBe(
+      'CHF 5 bei Kursen unter CHF 100 und kostenlosen Kursen, CHF 10 ab CHF 100, CHF 15 ab CHF 250, CHF 35 ab CHF 500 oder bei «Preis auf Anfrage», CHF 49 bei Firmen-Teamevents.',
+    );
   });
 
   it('"Preis auf Anfrage" kostet CHF 35 – kein Schlupfloch zum günstigeren Preis', () => {

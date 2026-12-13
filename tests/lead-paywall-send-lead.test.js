@@ -156,7 +156,8 @@ describe('Kontingent erschöpft', () => {
     expect(res._status).toBe(200);
     const lead = newLead();
     expect(lead.unlock_status).toBe('locked');
-    expect(lead.unlock_price_cents).toBe(1500);
+    // Kurspreis CHF 120 → Staffel CHF 100–249.99
+    expect(lead.unlock_price_cents).toBe(1000);
     expect(lead.unlock_token).toMatch(/^[A-Za-z0-9_-]{43}$/);
   });
 
@@ -226,10 +227,31 @@ describe('Kontingent erschöpft', () => {
     expect(mail('lead-preview-to-provider').html).toContain('Kontaktdaten jetzt freischalten (CHF 35)');
   });
 
-  it('Preis CHF 15 bei ausdrücklich kostenlosem Kurs (Preis 0 mit free_reason)', async () => {
+  it('Preis CHF 5 bei ausdrücklich kostenlosem Kurs (Preis 0 mit free_reason)', async () => {
     seed({ tier: 'basic', includedLeads: 3, coursePrice: 0, freeReason: 'Schnupperabend' });
     await sendLead();
-    expect(newLead().unlock_price_cents).toBe(1500);
+    expect(newLead().unlock_price_cents).toBe(500);
+    expect(mail('lead-preview-to-provider').html).toContain('Kontaktdaten jetzt freischalten (CHF 5)');
+  });
+
+  it.each([
+    [60, 500, 'CHF 5'],
+    [180, 1000, 'CHF 10'],
+    [390, 1500, 'CHF 15'],
+  ])('Kurspreis CHF %s → Freischaltung %s Rappen', async (coursePrice, cents, label) => {
+    seed({ tier: 'basic', includedLeads: 3, coursePrice });
+    await sendLead();
+    expect(newLead().unlock_price_cents).toBe(cents);
+    expect(mail('lead-preview-to-provider').html).toContain(`Kontaktdaten jetzt freischalten (${label})`);
+  });
+
+  it('Vorschau-Mail enthält den dezenten Link «Anfrage kostenlos absagen» auf die Bestätigungsseite (kein direkter API-Link)', async () => {
+    await sendLead();
+    const preview = mail('lead-preview-to-provider');
+    const token = newLead().unlock_token;
+    expect(preview.html).toContain('Anfrage kostenlos absagen');
+    expect(preview.html).toContain(`https://kursnavi.ch/anfrage-absagen?token=${token}`);
+    expect(preview.html).not.toContain('action=decline');
   });
 
   it('keine separate Admin-Info, wenn die Vorschau (mit BCC) rausging — keine Doppel-Mail', async () => {
@@ -250,7 +272,7 @@ describe('Kontingent erschöpft', () => {
     expect(notice.html).toContain(newLead().id);
     expect(notice.html).toContain('Keramik-Workshop');
     expect(notice.html).toContain('Atelier Ton');
-    expect(notice.html).toContain('CHF 15');
+    expect(notice.html).toContain('CHF 10');
     expect(notice.html).not.toContain('Anna');
     expect(notice.html).not.toContain('anna.muster@example.com');
     expect(notice.html).not.toContain('079 555 66 77');

@@ -10,6 +10,7 @@ import {
 import { BASE_URL } from '../lib/siteConfig';
 import PlanCardGrid from './PlanCardGrid';
 import { writeStored } from '../lib/safeStorage';
+import { LEAD_UNLOCK_FROM_PRICE_TEXT, LEAD_UNLOCK_PRICE_SUMMARY } from '../lib/leadPaywall';
 
 const heroBullets = [
   'Kostenlos starten',
@@ -58,7 +59,7 @@ const faqItems = [
   },
   {
     question: 'Kostet mich eine Anfrage etwas?',
-    answer: 'Im kostenlosen Basic-Paket sind 3 Anfragen pro Jahr gratis, im Pro-Paket bis zu 3 und im Premium-Paket bis zu 10 Anfragen pro Monat, im Enterprise-Paket unbegrenzt. Ist Ihr Kontingent erreicht, erhalten Sie eine Vorschau der Anfrage und entscheiden selbst, ob Sie die Kontaktdaten freischalten: CHF 15 bei Kursen unter CHF 500, CHF 35 ab CHF 500 oder bei «Preis auf Anfrage», CHF 49 bei Firmen-Teamevents.',
+    answer: `Im kostenlosen Basic-Paket sind 3 Anfragen pro Jahr gratis, im Pro-Paket bis zu 3 und im Premium-Paket bis zu 10 Anfragen pro Monat, im Enterprise-Paket unbegrenzt. Ist Ihr Kontingent erreicht, erhalten Sie eine Vorschau der Anfrage und entscheiden selbst, ob Sie die Kontaktdaten freischalten: ${LEAD_UNLOCK_PRICE_SUMMARY}`,
   },
   {
     question: 'Wann fällt eine Gebühr an?',
@@ -287,7 +288,7 @@ const TeacherHub = ({ user, showNotification }) => {
           </div>
 
           <div className="mx-auto mt-8 max-w-2xl rounded-2xl border border-orange-400/20 bg-orange-500/10 px-6 py-4 text-center">
-            <p className="font-bold text-white">Im kostenlosen Basic-Paket sind 3 Anfragen pro Jahr gratis – danach zahlen Sie nur, wenn Sie weitere Interessenten freischalten.</p>
+            <p className="font-bold text-white">Im kostenlosen Basic-Paket sind 3 Anfragen pro Jahr gratis – danach zahlen Sie nur, wenn Sie weitere Interessenten freischalten ({LEAD_UNLOCK_FROM_PRICE_TEXT}).</p>
           </div>
 
           <div className="mt-10">

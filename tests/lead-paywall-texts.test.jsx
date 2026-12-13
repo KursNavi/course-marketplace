@@ -8,7 +8,7 @@ import { resolve } from 'node:path';
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { render, screen, waitFor } from '@testing-library/react';
 import { PLANS } from '../src/constants/plans.js';
-import { LEAD_QUOTAS } from '../src/lib/leadPaywall.js';
+import { LEAD_QUOTAS, LEAD_UNLOCK_PRICE_SUMMARY } from '../src/lib/leadPaywall.js';
 import LeadUnlockPage from '../src/components/LeadUnlockPage.jsx';
 import { LEGAL_CONTENT } from '../src/lib/legalText.js';
 
@@ -16,16 +16,20 @@ const featureTexts = (id) => PLANS.find((plan) => plan.id === id).features.map((
 
 describe('Paketübersicht', () => {
   it('weist die inklusiven Anfragen bei allen 4 Paketen aus', () => {
-    expect(featureTexts('basic')).toContain('3 kostenlose Anfragen pro Jahr inklusive (danach CHF 15–49 pro Freischaltung)');
+    expect(featureTexts('basic')).toContain('3 kostenlose Anfragen pro Jahr inklusive (danach ab CHF 5 pro Freischaltung)');
     expect(featureTexts('pro')).toContain('Bis zu 3 Anfragen pro Monat inklusive');
     expect(featureTexts('premium')).toContain('Bis zu 10 Anfragen pro Monat inklusive');
     expect(featureTexts('enterprise')).toContain('Unbegrenzte Anfragen inklusive');
   });
 
   it('Preisstaffel der Freischaltung nennt «Preis auf Anfrage» auf /teacher-hub und in allen Paketen', () => {
-    const staffel = 'CHF 15 bei Kursen unter CHF 500, CHF 35 ab CHF 500 oder bei «Preis auf Anfrage», CHF 49 bei Firmen-Teamevents.';
+    const staffel = LEAD_UNLOCK_PRICE_SUMMARY;
+    expect(staffel).toContain('CHF 5 bei Kursen unter CHF 100');
+    expect(staffel).toContain('CHF 35 ab CHF 500 oder bei «Preis auf Anfrage»');
     const hub = readFileSync(resolve(process.cwd(), 'src/components/TeacherHub.jsx'), 'utf8');
-    expect(hub).toContain(staffel);
+    // FAQ übernimmt die Staffel direkt aus der Konfiguration.
+    expect(hub).toContain('entscheiden selbst, ob Sie die Kontaktdaten freischalten: ${LEAD_UNLOCK_PRICE_SUMMARY}');
+    expect(hub).not.toContain('CHF 15 bei Kursen unter CHF 500');
     for (const id of ['basic', 'pro', 'premium']) {
       const descriptions = PLANS.find((plan) => plan.id === id).features.map((feature) => feature.description || '');
       expect(descriptions.some((text) => text.includes(staffel)), id).toBe(true);
@@ -58,7 +62,7 @@ describe('Paketübersicht', () => {
     expect(hub).not.toContain('Wer nur Anfragen empfängt, zahlt keine Gebühren');
     expect(hub).not.toContain('Anfragen sind immer kostenlos');
     expect(hub).not.toContain('Anfragen ohne Gebühren');
-    expect(hub).toContain('Im kostenlosen Basic-Paket sind 3 Anfragen pro Jahr gratis – danach zahlen Sie nur, wenn Sie weitere Interessenten freischalten.');
+    expect(hub).toContain('Im kostenlosen Basic-Paket sind 3 Anfragen pro Jahr gratis – danach zahlen Sie nur, wenn Sie weitere Interessenten freischalten ({LEAD_UNLOCK_FROM_PRICE_TEXT}).');
   });
 });
 

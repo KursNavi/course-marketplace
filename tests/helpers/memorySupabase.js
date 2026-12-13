@@ -56,6 +56,7 @@ export function createMemorySupabase(initial = {}, { users = {} } = {}) {
     };
     b.insert = (payload) => { state.op = 'insert'; state.payload = payload; return b; };
     b.update = (payload) => { state.op = 'update'; state.payload = payload; return b; };
+    b.delete = () => { state.op = 'delete'; return b; };
     b.order = (column, options = {}) => { state.order = [column, options.ascending !== false]; return b; };
     b.limit = (n) => { state.limit = n; return b; };
 
@@ -79,6 +80,11 @@ export function createMemorySupabase(initial = {}, { users = {} } = {}) {
         const hit = rows.filter((row) => matches(row, state.filters));
         hit.forEach((row) => Object.assign(row, state.payload));
         return { data: state.returning ? hit.map((row) => ({ ...row })) : null, error: null };
+      }
+      if (state.op === 'delete') {
+        const removed = rows.filter((row) => matches(row, state.filters));
+        tables[table] = rows.filter((row) => !matches(row, state.filters));
+        return { data: state.returning ? removed.map((row) => ({ ...row })) : null, error: null };
       }
       let hit = rows.filter((row) => matches(row, state.filters)).map((row) => ({ ...row }));
       if (state.order) {

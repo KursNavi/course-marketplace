@@ -21,19 +21,24 @@ import {
   intentLabelFor,
 } from './lead-provider-email.js';
 import { buildCanonicalCoursePath } from '../../src/lib/courseUrl.js';
+import { getCategoryLocationPathForCourse } from '../../src/lib/categoryLocation.js';
 import { withPrimaryCategories } from './course-categories.js';
 import {
   describeLeadQuota,
   formatChfAmount,
   isLeadQuotaExhausted,
   leadQuotaForTier,
+  LEAD_DECLINE_PAGE_PATH,
+  LEAD_DECLINE_REASONS,
   LEAD_QUOTAS,
   leadQuotaWindowStart,
   LEAD_UNLOCK_PAGE_PATH,
+  normalizeLeadDeclineReason,
 } from '../../src/lib/leadPaywall.js';
 
 export const LEAD_UNLOCK_STATUS_LOCKED = 'locked';
 export const LEAD_UNLOCK_STATUS_UNLOCKED = 'unlocked';
+export const LEAD_UNLOCK_STATUS_DECLINED = 'declined';
 export const LEAD_UNLOCK_CHECKOUT_TYPE = 'lead_unlock';
 export const MASK_PLACEHOLDER = '[nach Freischaltung sichtbar]';
 
@@ -116,6 +121,14 @@ export function buildUnlockPageUrl(baseUrl, params = {}) {
   return `${baseUrl}${LEAD_UNLOCK_PAGE_PATH}${query ? `?${query}` : ''}`;
 }
 
+/**
+ * Link "Anfrage kostenlos absagen". Öffnet nur die Bestätigungsseite —
+ * abgesagt wird erst per POST nach dem Klick auf den Bestätigungs-Button.
+ */
+export function buildDeclinePageUrl(baseUrl, token) {
+  return `${baseUrl}${LEAD_DECLINE_PAGE_PATH}?token=${encodeURIComponent(token)}`;
+}
+
 // ---------------------------------------------------------------------------
 // Kontingent
 // ---------------------------------------------------------------------------
@@ -183,6 +196,7 @@ export function buildLeadPreviewEmail({
   priceCents,
   unlockUrl,
   upgradeUrl,
+  declineUrl = null,
 }) {
   const isTeamEvent = leadIntent === 'team_event';
   const typeLabel = isTeamEvent ? 'Firmen-Teamevent / Privatgruppe' : 'Einzelanfrage';
@@ -216,6 +230,12 @@ export function buildLeadPreviewEmail({
       <p style="text-align:center; margin-top:24px;">
         <a href="${escapeHtml(upgradeUrl)}" style="${BUTTON_SECONDARY_STYLE}">Paket upgraden (Pro: bis zu ${LEAD_QUOTAS.pro.limit} Anfragen/Monat + Website-Link)</a>
       </p>
+      ${declineUrl ? `
+      <p style="text-align:center; margin-top:20px; color:#6B7280; font-size:13px;">
+        Passt die Anfrage nicht?
+        <a href="${escapeHtml(declineUrl)}" style="color:#6B7280; text-decoration:underline;">Anfrage kostenlos absagen</a><br>
+        Die interessierte Person erhält dann automatisch eine freundliche Absage von KursNavi.
+      </p>` : ''}
     `;
 
   return {
@@ -333,6 +353,10 @@ export async function applyLeadUnlockPayment({ supabase, session, now = new Date
       ? { status: 'already_unlocked', lead }
       : { status: 'duplicate_payment', lead };
   }
+  if (lead.unlock_status === LEAD_UNLOCK_STATUS_DECLINED) {
+    // Zahlung zu einem Checkout, der vor der Absage geöffnet wurde: wird erstattet.
+    return { status: 'declined_paid', lead };
+  }
   if (lead.unlock_status !== LEAD_UNLOCK_STATUS_LOCKED) {
     return { status: 'invalid', reason: 'lead_not_locked', lead };
   }
@@ -369,6 +393,9 @@ export async function applyLeadUnlockPayment({ supabase, session, now = new Date
     return current.unlock_stripe_session_id === session.id
       ? { status: 'already_unlocked', lead: current }
       : { status: 'duplicate_payment', lead: current };
+  }
+  if (current?.unlock_status === LEAD_UNLOCK_STATUS_DECLINED) {
+    return { status: 'declined_paid', lead: current };
   }
   return { status: 'error', reason: 'unlock_update_not_applied' };
 }
@@ -499,18 +526,25 @@ export async function processLeadUnlockCheckout({ supabase, resend, stripe, sess
     console.error('lead-unlock webhook: ungültige Session', { sessionId: session?.id, reason: result.reason });
     return { httpStatus: 200, body: { received: true, note: `Lead unlock ignored: ${result.reason}` } };
   }
-  if (result.status === 'duplicate_payment') {
-    // Der Lead war schon mit einer anderen Zahlung freigeschaltet (z. B. zwei
-    // offene Checkout-Tabs). Zweite Zahlung automatisch zurückerstatten.
+  if (result.status === 'duplicate_payment' || result.status === 'declined_paid') {
+    // duplicate_payment: Der Lead war schon mit einer anderen Zahlung
+    // freigeschaltet (z. B. zwei offene Checkout-Tabs).
+    // declined_paid: Der Anbieter hat die Anfrage abgesagt, während noch ein
+    // Checkout offen war — der Lead bleibt abgesagt.
+    // In beiden Fällen wird die Zahlung automatisch zurückerstattet.
+    const declined = result.status === 'declined_paid';
     const paymentIntent = typeof session.payment_intent === 'string' ? session.payment_intent : session.payment_intent?.id;
     try {
       if (paymentIntent && stripe) await stripe.refunds.create({ payment_intent: paymentIntent });
     } catch (refundErr) {
-      console.error('lead-unlock webhook: Rückerstattung der Doppelzahlung fehlgeschlagen:', refundErr?.message);
-      return { httpStatus: 500, body: { error: 'Duplicate lead unlock refund failed' } };
+      console.error(`lead-unlock webhook: Rückerstattung (${result.status}) fehlgeschlagen:`, refundErr?.message);
+      return { httpStatus: 500, body: { error: declined ? 'Declined lead payment refund failed' : 'Duplicate lead unlock refund failed' } };
     }
-    console.warn('lead-unlock webhook: Doppelzahlung erstattet', { leadId: result.lead?.id, sessionId: session.id });
-    return { httpStatus: 200, body: { received: true, note: 'Duplicate lead unlock refunded' } };
+    console.warn(`lead-unlock webhook: Zahlung erstattet (${result.status})`, { leadId: result.lead?.id, sessionId: session.id });
+    return {
+      httpStatus: 200,
+      body: { received: true, note: declined ? 'Payment for declined lead refunded' : 'Duplicate lead unlock refunded' },
+    };
   }
 
   // unlocked | already_unlocked → vollständige Mail genau einmal senden.
@@ -524,4 +558,279 @@ export async function processLeadUnlockCheckout({ supabase, resend, stripe, sess
     console.error('lead-unlock webhook: Mail nach Freischaltung fehlgeschlagen:', mailErr?.message || 'unknown error');
     return { httpStatus: 500, body: { error: 'Lead unlock email failed' } };
   }
+}
+
+// ---------------------------------------------------------------------------
+// Kostenlose Absage
+// ---------------------------------------------------------------------------
+
+const LEAD_DECLINE_SELECT = `${LEAD_UNLOCK_SELECT}, declined_at, decline_reason, decline_email_sent_at`;
+
+/**
+ * Ziel des "Weitere Workshops entdecken"-Links in der Absage-Mail: die
+ * Thema/Kanton-Seite des Kurses, wenn es dort noch mindestens einen anderen
+ * veröffentlichten Kurs gibt (sonst sähe die Person nur den abgesagten Kurs),
+ * andernfalls die Kurssuche.
+ */
+export async function resolveDeclineDiscoverPath(supabase, course) {
+  try {
+    if (!course?.id || !course.canton) return '/search';
+    const enriched = await withPrimaryCategories(supabase, course);
+    const path = getCategoryLocationPathForCourse(enriched);
+    if (!path) return '/search';
+    let query = supabase
+      .from('courses')
+      .select('id', { count: 'exact', head: true })
+      .eq('status', 'published')
+      .eq('canton', course.canton)
+      .neq('id', course.id);
+    if (course.category_area !== null && course.category_area !== undefined && course.category_area !== '') {
+      query = query.eq('category_area', course.category_area);
+    }
+    const { count, error } = await query;
+    if (error || !(Number(count) > 0)) return '/search';
+    return path;
+  } catch {
+    return '/search';
+  }
+}
+
+/**
+ * Neutrale Absage-Mail an die anfragende Person — im Namen von KursNavi, ohne
+ * Anbieternamen und ohne den (internen) Absagegrund.
+ */
+export function buildLeadDeclineRequesterEmail({ courseTitle, name, discoverUrl, searchUrl }) {
+  const title = courseTitle || 'deinen Kurs';
+  const greetingName = typeof name === 'string' ? name.trim().split(/\s+/)[0] : '';
+  const greeting = greetingName ? `Hallo ${escapeHtml(greetingName)}` : 'Hallo';
+  const showSearchHint = searchUrl && discoverUrl !== searchUrl;
+  const bodyHtml = `
+      <p>${greeting},</p>
+      <p>Vielen Dank für deine Anfrage für <strong>${escapeHtml(title)}</strong>.</p>
+      <p>Leider konnte der Anbieter deine Anfrage aktuell nicht annehmen (z. B. terminlich oder wegen Auslastung).</p>
+      <p>Entdecke hier weitere passende Workshops in deiner Region:</p>
+      ${showSearchHint ? `<p style="color:#6B7280; font-size:14px;">Oder durchsuche <a href="${escapeHtml(searchUrl)}" style="color:#FA6E28;">alle Kurse auf KursNavi</a>.</p>` : ''}
+    `;
+  return {
+    subject: `Deine Kursanfrage: ${title}`,
+    html: generateEmailHtml(
+      'Update zu deiner Anfrage',
+      bodyHtml,
+      'Weitere Workshops entdecken',
+      escapeHtml(discoverUrl),
+    ),
+  };
+}
+
+/**
+ * Status-Info an KursNavi, dass ein Lead abgesagt wurde. Bewusst KEINE
+ * BCC-Kopie der Absage-Mail: deren An-Zeile enthielte die E-Mail-Adresse der
+ * anfragenden Person. Ohne Klartext-Kontaktdaten. Wirft nie.
+ */
+export async function sendLeadDeclinedAdminNotice({
+  resend,
+  lead = {},
+  course = {},
+  requesterMail,
+  contactDeleted,
+  errorDetail = null,
+}) {
+  try {
+    const emailConfig = getEmailConfig();
+    const row = (label, value) => (value === null || value === undefined || value === ''
+      ? ''
+      : `<tr><td style="padding:6px 12px 6px 0; color:#6B7280; white-space:nowrap;">${escapeHtml(label)}:</td><td style="padding:6px 0;"><strong>${escapeHtml(value)}</strong></td></tr>`);
+    const mailLabel = {
+      sent: 'versendet',
+      failed: 'FEHLGESCHLAGEN',
+      no_contact: 'nicht möglich (keine Kontaktdaten gespeichert)',
+    }[requesterMail] || requesterMail;
+
+    const bodyHtml = `
+      <p>Ein Anbieter hat eine gesperrte Anfrage kostenlos abgesagt.</p>
+      <table style="border-collapse:collapse; margin:16px 0;">
+        ${row('Lead-ID', lead.id)}
+        ${row('Kurs', course?.title ? `${course.title}${course.id ? ` (ID ${course.id})` : ''}` : lead.course_id)}
+        ${row('Anbieter-ID', lead.provider_id)}
+        ${row('Grund', LEAD_DECLINE_REASONS[lead.decline_reason] || 'nicht angegeben')}
+        ${row('Absage-Mail an Interessent', mailLabel)}
+        ${row('Kontaktdaten gelöscht', contactDeleted ? 'ja' : 'nein')}
+        ${row('Fehlerdetail', errorDetail)}
+      </table>
+      <p style="color:#6B7280; font-size:14px;">Kontaktdaten der anfragenden Person sind bewusst nicht enthalten.</p>
+    `;
+
+    await sendEmailOrThrow(resend, 'lead-declined-admin-notice', {
+      from: emailConfig.from,
+      to: emailConfig.adminEmail,
+      subject: `Lead abgesagt${requesterMail === 'failed' ? ' – Absage-Mail FEHLGESCHLAGEN' : ''}: ${course?.title || lead.id}`,
+      html: generateEmailHtml('Anfrage abgesagt', bodyHtml, 'Zum Dashboard'),
+    });
+    return true;
+  } catch (err) {
+    console.error('lead-paywall: Admin-Info zur Absage fehlgeschlagen:', err?.message || 'unknown error');
+    return false;
+  }
+}
+
+async function loadLeadForDecline(supabase, leadId) {
+  const { data, error } = await supabase
+    .from('leads')
+    .select(LEAD_DECLINE_SELECT)
+    .eq('id', leadId)
+    .maybeSingle();
+  return { lead: data || null, error: error || null };
+}
+
+async function loadCourseForDecline(supabase, courseId) {
+  if (!courseId) return null;
+  const { data } = await supabase
+    .from('courses')
+    .select('id, title, category_area, canton')
+    .eq('id', courseId)
+    .maybeSingle();
+  return data || null;
+}
+
+/**
+ * Sagt einen gesperrten Lead kostenlos ab.
+ *
+ *  1. locked → declined in EINEM bedingten Update (Rennen mit einer
+ *     parallelen Freischaltung gewinnt genau eine Seite).
+ *  2. Absage-Mail an die anfragende Person genau einmal
+ *     (decline_email_sent_at wird vor dem Versand beansprucht; scheitert der
+ *     Versand, wird die Markierung zurückgesetzt — ein erneuter Klick holt
+ *     ihn nach).
+ *  3. Direkt nach dem Versand werden die verschlüsselten Kontaktdaten in
+ *     lead_unlock_contacts gelöscht.
+ *  4. Status-Info an KursNavi (ohne Kontaktdaten).
+ *
+ * @returns {Promise<{status: 'declined'|'already_declined'|'already_unlocked'|'invalid'|'error', lead?: object, requesterNotified?: boolean, contactDeleted?: boolean, reason?: string}>}
+ */
+export async function declineLockedLead({ supabase, resend, lead, reason, baseUrl, now = new Date() }) {
+  if (!lead?.id) return { status: 'invalid', reason: 'lead_missing' };
+  if (lead.unlock_status === LEAD_UNLOCK_STATUS_UNLOCKED) return { status: 'already_unlocked', lead };
+  if (lead.unlock_status !== LEAD_UNLOCK_STATUS_LOCKED && lead.unlock_status !== LEAD_UNLOCK_STATUS_DECLINED) {
+    return { status: 'invalid', reason: 'lead_not_locked', lead };
+  }
+
+  let declinedNow = false;
+  if (lead.unlock_status === LEAD_UNLOCK_STATUS_LOCKED) {
+    const { data: rows, error } = await supabase
+      .from('leads')
+      .update({
+        unlock_status: LEAD_UNLOCK_STATUS_DECLINED,
+        declined_at: now.toISOString(),
+        decline_reason: normalizeLeadDeclineReason(reason),
+      })
+      .eq('id', lead.id)
+      .eq('unlock_status', LEAD_UNLOCK_STATUS_LOCKED)
+      .select('id');
+    if (error) return { status: 'error', reason: error.message };
+    declinedNow = Array.isArray(rows) && rows.length > 0;
+  }
+
+  const { lead: current, error: loadError } = await loadLeadForDecline(supabase, lead.id);
+  if (loadError) return { status: 'error', reason: loadError.message };
+  if (!current) return { status: 'invalid', reason: 'lead_not_found' };
+  if (current.unlock_status === LEAD_UNLOCK_STATUS_UNLOCKED) return { status: 'already_unlocked', lead: current };
+  if (current.unlock_status !== LEAD_UNLOCK_STATUS_DECLINED) return { status: 'error', reason: 'decline_update_not_applied' };
+
+  const alreadyDone = { status: 'already_declined', lead: current, requesterNotified: true };
+  if (current.decline_email_sent_at) return declinedNow ? { ...alreadyDone, status: 'declined' } : alreadyDone;
+
+  // Versand beanspruchen (Genau-einmal, auch bei Doppelklick).
+  const { data: claimedRows, error: claimError } = await supabase
+    .from('leads')
+    .update({ decline_email_sent_at: now.toISOString() })
+    .eq('id', current.id)
+    .eq('unlock_status', LEAD_UNLOCK_STATUS_DECLINED)
+    .is('decline_email_sent_at', null)
+    .select('id');
+  if (claimError) return { status: 'error', reason: claimError.message };
+  if (!Array.isArray(claimedRows) || claimedRows.length === 0) return alreadyDone;
+
+  const release = async () => {
+    await supabase.from('leads').update({ decline_email_sent_at: null }).eq('id', current.id);
+  };
+
+  const course = await loadCourseForDecline(supabase, current.course_id);
+
+  const { data: contactRow, error: contactError } = await supabase
+    .from('lead_unlock_contacts')
+    .select('ciphertext')
+    .eq('lead_id', current.id)
+    .maybeSingle();
+  if (contactError) {
+    await release();
+    return { status: 'error', reason: contactError.message };
+  }
+
+  let contact = null;
+  if (contactRow?.ciphertext) {
+    try {
+      contact = decryptLeadContact(contactRow.ciphertext);
+    } catch (err) {
+      // z. B. Schlüssel fehlt in dieser Umgebung — nichts löschen, erneut versuchbar.
+      await release();
+      console.error('lead-paywall: Kontaktdaten für Absage nicht entschlüsselbar:', err?.message || 'unknown error');
+      return { status: 'error', reason: 'contact_decrypt_failed' };
+    }
+  }
+
+  if (!contact?.email) {
+    // Nichts zu versenden (Kontaktdaten fehlen). Absage bleibt gültig.
+    const { error: deleteError } = await supabase.from('lead_unlock_contacts').delete().eq('lead_id', current.id);
+    await sendLeadDeclinedAdminNotice({ resend, lead: current, course, requesterMail: 'no_contact', contactDeleted: !deleteError });
+    return { status: 'declined', lead: current, requesterNotified: false, contactDeleted: !deleteError };
+  }
+
+  const searchUrl = `${baseUrl}/search`;
+  const discoverUrl = `${baseUrl}${await resolveDeclineDiscoverPath(supabase, course)}`;
+  const mail = buildLeadDeclineRequesterEmail({
+    courseTitle: course?.title,
+    name: contact.name,
+    discoverUrl,
+    searchUrl,
+  });
+
+  try {
+    const emailConfig = getEmailConfig();
+    await sendEmailOrThrow(resend, 'lead-declined-to-requester', {
+      from: emailConfig.from,
+      to: contact.email,
+      replyTo: emailConfig.supportEmail,
+      subject: mail.subject,
+      html: mail.html,
+    });
+  } catch (err) {
+    await release();
+    console.error('lead-paywall: Absage-Mail an anfragende Person fehlgeschlagen:', err?.message || 'unknown error');
+    await sendLeadDeclinedAdminNotice({
+      resend,
+      lead: current,
+      course,
+      requesterMail: 'failed',
+      contactDeleted: false,
+      errorDetail: err?.message || null,
+    });
+    return { status: 'error', reason: 'decline_email_failed', lead: current };
+  }
+
+  // Direkt nach dem Versand: verschlüsselte Kontaktdaten löschen.
+  const { error: deleteError } = await supabase.from('lead_unlock_contacts').delete().eq('lead_id', current.id);
+  if (deleteError) {
+    console.error('lead-paywall: Kontaktdaten nach Absage nicht gelöscht:', deleteError.message);
+  }
+
+  await sendLeadDeclinedAdminNotice({
+    resend,
+    lead: current,
+    course,
+    requesterMail: 'sent',
+    contactDeleted: !deleteError,
+    errorDetail: deleteError ? `Löschen fehlgeschlagen: ${deleteError.message}` : null,
+  });
+
+  return { status: 'declined', lead: current, requesterNotified: true, contactDeleted: !deleteError };
 }

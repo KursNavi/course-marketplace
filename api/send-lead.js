@@ -18,6 +18,7 @@ import {
 } from './_lib/lead-provider-email.js';
 import {
   buildLeadPreviewEmail,
+  buildDeclinePageUrl,
   buildUnlockUrl,
   createUnlockToken,
   encryptLeadContact,
@@ -488,6 +489,7 @@ export default async function handler(req, res) {
         priceCents: paywall.priceCents,
         unlockUrl: buildUnlockUrl(baseUrl, paywall.token),
         upgradeUrl: `${baseUrl}/teacher-hub`,
+        declineUrl: buildDeclinePageUrl(baseUrl, paywall.token),
       });
       providerMail = {
         tag: 'lead-preview-to-provider',
