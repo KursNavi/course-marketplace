@@ -344,3 +344,45 @@ describe('Concierge-Anfragen (/teamevents-kreativ)', () => {
     expect(quotaQueries).toHaveLength(0);
   });
 });
+
+describe('Anzahl Personen & Wunschzeitraum', () => {
+  it('innerhalb des Kontingents: gespeichert und in der regulären Mail sichtbar', async () => {
+    seed({ tier: 'basic', includedLeads: 0 });
+    const res = await sendLead({ participants: '3-4', timeframe: 'next_month' });
+    expect(res._status).toBe(200);
+    expect(newLead()).toMatchObject({ participants_bucket: '3-4', preferred_timeframe: 'next_month' });
+    const full = mail('lead-to-provider');
+    expect(full.html).toMatch(/Anzahl Personen:<\/td><td[^>]*><strong>3–4 Personen<\/strong>/);
+    expect(full.html).toMatch(/Wunschzeitraum:<\/td><td[^>]*><strong>Nächster Monat<\/strong>/);
+  });
+
+  it('ungültige Werte werden verworfen', async () => {
+    seed({ tier: 'basic', includedLeads: 0 });
+    await sendLead({ participants: '<b>99</b>', timeframe: 'gestern' });
+    expect(newLead().participants_bucket).toBeUndefined();
+    expect(newLead().preferred_timeframe).toBeUndefined();
+    expect(mail('lead-to-provider').html).not.toContain('Anzahl Personen');
+  });
+
+  it('gesperrt: Vorschau-Mail zeigt beide Angaben und den Link zur kostenlosen Kurzantwort', async () => {
+    seed({ tier: 'basic', includedLeads: 3 });
+    await sendLead({ participants: '1', timeframe: 'asap' });
+    const preview = mail('lead-preview-to-provider');
+    const token = newLead().unlock_token;
+    expect(preview.html).toContain('1 Person');
+    expect(preview.html).toContain('Möglichst bald');
+    expect(preview.html).toContain('Kurze Rückfrage kostenlos beantworten (ohne Kontaktdaten)');
+    expect(preview.html).toContain(`https://kursnavi.ch/anfrage-beantworten?token=${token}`);
+    expect(preview.html).toContain(`https://kursnavi.ch/anfrage-absagen?token=${token}`);
+  });
+
+  it('Migration fehlt: Lead wird ohne die Angaben gespeichert, Mail zeigt sie trotzdem', async () => {
+    seed({ tier: 'basic', includedLeads: 0 });
+    db.failOn('leads', 'insert', { message: 'column "participants_bucket" of relation "leads" does not exist' });
+    const res = await sendLead({ participants: '2', timeframe: 'flexible' });
+    expect(res._status).toBe(200);
+    expect(newLead().participants_bucket).toBeUndefined();
+    expect(mail('lead-to-provider').html).toContain('2 Personen');
+    expect(mail('lead-to-provider').html).toContain('Flexibel');
+  });
+});

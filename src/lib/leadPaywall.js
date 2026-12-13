@@ -196,6 +196,18 @@ export const LEAD_UNLOCK_PAGE_PATH = '/anfrage-freischalten';
  */
 export const LEAD_DECLINE_PAGE_PATH = '/anfrage-absagen';
 
+/**
+ * Reaktionsseite mit geöffnetem Bereich "Kurze Rückfrage kostenlos
+ * beantworten". Gleiche Seite wie LEAD_DECLINE_PAGE_PATH.
+ */
+export const LEAD_REPLY_PAGE_PATH = '/anfrage-beantworten';
+
+/** Höchstlänge der kostenlosen Kurzantwort (Zeichen). */
+export const LEAD_FREE_REPLY_MAX_LENGTH = 400;
+
+/** Hinweis direkt über dem Textfeld der Kurzantwort (Wortlaut verbindlich). */
+export const LEAD_FREE_REPLY_NOTICE = 'Hinweis: In dieser kostenlosen Kurzantwort sind keinerlei Kontaktdaten erlaubt (keine E-Mail-Adressen, Telefonnummern, Webseiten, Social-Media-Namen oder umschriebene Angaben wie «at» / «punkt»). Unsere automatische & KI-gestützte Prüfung erkennt Kontaktdaten in jeder Schreibweise und blockiert solche Antworten.';
+
 /** Optionale Absagegründe (Wert → Beschriftung). Nur für Statistik/Admin. */
 export const LEAD_DECLINE_REASONS = Object.freeze({
   date_mismatch: 'Termin passt nicht',

@@ -122,7 +122,7 @@ const HowItWorksPage = lazyWithRetry(() => import('./components/HowItWorksPage')
 const SuccessView = lazyWithRetry(() => import('./components/SuccessView'));
 const LeadConfirmationPage = lazyWithRetry(() => import('./components/LeadConfirmationPage'));
 const LeadUnlockPage = lazyWithRetry(() => import('./components/LeadUnlockPage'));
-const LeadDeclinePage = lazyWithRetry(() => import('./components/LeadDeclinePage'));
+const LeadRespondPage = lazyWithRetry(() => import('./components/LeadRespondPage'));
 const BlogList = lazyWithRetry(() => import('./components/BlogList'));
 const BlogDetail = lazyWithRetry(() => import('./components/BlogDetail'));
 const AdminBlogManager = lazyWithRetry(() => import('./components/AdminBlogManager'));
@@ -304,7 +304,8 @@ export default function KursNaviPro() {  // 1. Initial State Logic
           '/set-password': 'set-password',
           '/lead-confirmation': 'lead-confirmation',
           '/anfrage-freischalten': 'lead-unlock',
-          '/anfrage-absagen': 'lead-decline',
+          '/anfrage-absagen': 'lead-respond',
+          '/anfrage-beantworten': 'lead-respond',
           [TEAM_EVENT_LANDING_PATH]: 'teamevents-kreativ'
       };
       
@@ -2788,7 +2789,7 @@ useEffect(() => {
             {view === 'success' && <SuccessView setView={setView} t={t} />}
             {view === 'lead-confirmation' && <LeadConfirmationPage setView={setView} />}
             {view === 'lead-unlock' && <LeadUnlockPage setView={setView} />}
-            {view === 'lead-decline' && <LeadDeclinePage setView={setView} />}
+            {view === 'lead-respond' && <LeadRespondPage setView={setView} />}
 
       {view === 'detail' && selectedCourse && (
         <DetailView
