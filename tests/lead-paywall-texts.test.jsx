@@ -26,6 +26,7 @@ describe('Paketübersicht', () => {
     const staffel = LEAD_UNLOCK_PRICE_SUMMARY;
     expect(staffel).toContain('CHF 5 bei Kursen unter CHF 100');
     expect(staffel).toContain('CHF 35 ab CHF 500 oder bei «Preis auf Anfrage»');
+    expect(staffel).toContain('CHF 25 bzw. CHF 49 bei Firmen-Teamevents (unter/ab CHF 100 pro Person)');
     const hub = readFileSync(resolve(process.cwd(), 'src/components/TeacherHub.jsx'), 'utf8');
     // FAQ übernimmt die Staffel direkt aus der Konfiguration.
     expect(hub).toContain('entscheiden selbst, ob Sie die Kontaktdaten freischalten: ${LEAD_UNLOCK_PRICE_SUMMARY}');

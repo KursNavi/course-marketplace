@@ -31,10 +31,27 @@ import { createMemorySupabase } from './helpers/memorySupabase.js';
 const KEY_ENV = { LEAD_MESSAGE_ENCRYPTION_KEY: Buffer.alloc(32, 9).toString('base64') };
 
 describe('Preisstaffel der Freischaltung', () => {
-  it('Firmen-Teamevent kostet immer CHF 49 – unabhängig vom Kurspreis', () => {
-    expect(leadUnlockPriceCents({ leadIntent: 'team_event', coursePrice: 80 })).toBe(4900);
+  it('Firmen-Teamevent ab CHF 100 pro Person kostet CHF 49', () => {
+    expect(leadUnlockPriceCents({ leadIntent: 'team_event', coursePrice: 100 })).toBe(4900);
+    expect(leadUnlockPriceCents({ leadIntent: 'team_event', coursePrice: '180.00' })).toBe(4900);
     expect(leadUnlockPriceCents({ leadIntent: 'team_event', coursePrice: 2000 })).toBe(4900);
-    expect(leadUnlockPriceCents({ leadIntent: 'team_event' })).toBe(4900);
+  });
+
+  it('Firmen-Teamevent unter CHF 100 pro Person kostet CHF 25', () => {
+    expect(leadUnlockPriceCents({ leadIntent: 'team_event', coursePrice: 99.99 })).toBe(2500);
+    expect(leadUnlockPriceCents({ leadIntent: 'team_event', coursePrice: 80 })).toBe(2500);
+    expect(leadUnlockPriceCents({ leadIntent: 'team_event', coursePrice: '45.00' })).toBe(2500);
+    expect(leadUnlockPriceCents({ leadIntent: 'team_event', coursePrice: 1 })).toBe(2500);
+  });
+
+  it('Firmen-Teamevent bei ausdrücklich kostenlosem Kurs (Preis 0 mit free_reason) kostet CHF 25', () => {
+    expect(leadUnlockPriceCents({ leadIntent: 'team_event', coursePrice: 0, freeReason: 'Schnupperabend' })).toBe(2500);
+    expect(leadUnlockPriceCents({ leadIntent: 'team_event', coursePrice: '0', freeReason: 'Gemeinnütziger Verein' })).toBe(2500);
+  });
+
+  it('Teamevent-Grenzwert: 99.99 → CHF 25, 100 → CHF 49', () => {
+    const cents = [99.99, 100].map((coursePrice) => leadUnlockPriceCents({ leadIntent: 'team_event', coursePrice }));
+    expect(cents).toEqual([2500, 4900]);
   });
 
   it('Einzelanfrage bei Kursen ab CHF 500 kostet CHF 35', () => {
@@ -74,6 +91,7 @@ describe('Preisstaffel der Freischaltung', () => {
   it('Preise in Rappen entsprechen der Vorgabe', () => {
     expect(LEAD_UNLOCK_PRICES_CENTS).toEqual({
       teamEvent: 4900,
+      teamEventLow: 2500,
       highValueCourse: 3500,
       upperCourse: 1500,
       midCourse: 1000,
@@ -85,7 +103,7 @@ describe('Preisstaffel der Freischaltung', () => {
   it('Texte der Staffel werden aus den Zahlen erzeugt', () => {
     expect(LEAD_UNLOCK_FROM_PRICE_TEXT).toBe('ab CHF 5 pro Freischaltung');
     expect(LEAD_UNLOCK_PRICE_SUMMARY).toBe(
-      'CHF 5 bei Kursen unter CHF 100 und kostenlosen Kursen, CHF 10 ab CHF 100, CHF 15 ab CHF 250, CHF 35 ab CHF 500 oder bei «Preis auf Anfrage», CHF 49 bei Firmen-Teamevents.',
+      'CHF 5 bei Kursen unter CHF 100 und kostenlosen Kursen, CHF 10 ab CHF 100, CHF 15 ab CHF 250, CHF 35 ab CHF 500 oder bei «Preis auf Anfrage», CHF 25 bzw. CHF 49 bei Firmen-Teamevents (unter/ab CHF 100 pro Person).',
     );
   });
 
@@ -104,9 +122,15 @@ describe('Preisstaffel der Freischaltung', () => {
     expect(leadUnlockPriceCents()).toBe(3500);
   });
 
-  it('Teamevent bleibt CHF 49 auch bei "Preis auf Anfrage"', () => {
+  it('Teamevent bleibt CHF 49 bei "Preis auf Anfrage" – kein Schlupfloch zum günstigeren Preis', () => {
     expect(leadUnlockPriceCents({ leadIntent: 'team_event', coursePrice: null })).toBe(4900);
+    expect(leadUnlockPriceCents({ leadIntent: 'team_event', coursePrice: undefined })).toBe(4900);
+    expect(leadUnlockPriceCents({ leadIntent: 'team_event', coursePrice: '' })).toBe(4900);
     expect(leadUnlockPriceCents({ leadIntent: 'team_event', coursePrice: 0 })).toBe(4900);
+    expect(leadUnlockPriceCents({ leadIntent: 'team_event', coursePrice: 0, freeReason: '   ' })).toBe(4900);
+    expect(leadUnlockPriceCents({ leadIntent: 'team_event', coursePrice: 'auf Anfrage' })).toBe(4900);
+    expect(leadUnlockPriceCents({ leadIntent: 'team_event', coursePrice: -10 })).toBe(4900);
+    expect(leadUnlockPriceCents({ leadIntent: 'team_event' })).toBe(4900);
   });
 
   it('formatiert Beträge für Buttons', () => {

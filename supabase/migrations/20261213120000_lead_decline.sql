@@ -42,7 +42,7 @@ ALTER TABLE public.leads
 COMMENT ON COLUMN public.leads.unlock_status IS
   'Lead-Paywall: NULL = im Kontingent regulär zugestellt, locked = Kontingent erschöpft, Kontaktdaten gesperrt, unlocked = per Stripe freigeschaltet, declined = vom Anbieter kostenlos abgesagt (Kontaktdaten gelöscht).';
 COMMENT ON COLUMN public.leads.unlock_price_cents IS
-  'Preis der Freischaltung in Rappen (500 / 1000 / 1500 / 3500 / 4900), festgelegt beim Eingang der Anfrage.';
+  'Preis der Freischaltung in Rappen (500 / 1000 / 1500 / 2500 / 3500 / 4900), festgelegt beim Eingang der Anfrage.';
 COMMENT ON COLUMN public.leads.declined_at IS
   'Zeitpunkt, zu dem der Anbieter die gesperrte Anfrage kostenlos abgesagt hat.';
 COMMENT ON COLUMN public.leads.decline_reason IS
