@@ -5,6 +5,7 @@ import {
   describeLeadQuota,
   formatChfAmount,
   LEAD_DECLINE_PAGE_PATH,
+  LEAD_REPLY_PAGE_PATH,
   LEAD_QUOTA_PERIOD_ROLLING_12_MONTHS,
   LEAD_UNLOCK_FROM_PRICE_TEXT,
   LEAD_UNLOCK_PRICE_SUMMARY,
@@ -25,16 +26,19 @@ function quotaSentence(quota) {
   return `${used} von ${quota.limit} inklusiven Anfragen ${span} genutzt (${describeLeadQuota(quota.tier)}).`;
 }
 
-/** Relativer Pfad der Absage-Bestätigungsseite (Server liefert eine absolute URL). */
-function declineHref(lead) {
-  if (!lead.declineUrl) return null;
+/** Relativer Pfad der Reaktionsseite (Server liefert eine absolute URL). */
+function respondHref(absoluteUrl, expectedPath) {
+  if (!absoluteUrl) return null;
   try {
-    const url = new URL(lead.declineUrl, window.location.origin);
-    return url.pathname === LEAD_DECLINE_PAGE_PATH ? `${url.pathname}${url.search}` : null;
+    const url = new URL(absoluteUrl, window.location.origin);
+    return url.pathname === expectedPath ? `${url.pathname}${url.search}` : null;
   } catch {
     return null;
   }
 }
+
+const declineHref = (lead) => respondHref(lead.declineUrl, LEAD_DECLINE_PAGE_PATH);
+const replyHref = (lead) => (lead.repliedAt ? null : respondHref(lead.replyUrl, LEAD_REPLY_PAGE_PATH));
 
 /**
  * Dashboard-Block "Deine Anfragen": Kontingent + gesperrte und freigeschaltete
@@ -113,6 +117,17 @@ export default function ProviderLeadsSection() {
                           >
                             Freischalten (CHF {formatChfAmount(lead.priceCents)})
                           </a>
+                        )}
+                        {replyHref(lead) && (
+                          <a
+                            href={replyHref(lead)}
+                            className="text-center text-xs text-gray-600 underline hover:text-gray-800"
+                          >
+                            Kurze Rückfrage kostenlos beantworten
+                          </a>
+                        )}
+                        {lead.repliedAt && (
+                          <span className="text-center text-xs text-gray-500">Kurzantwort gesendet am {formatDate(lead.repliedAt)}</span>
                         )}
                         {declineHref(lead) && (
                           <a

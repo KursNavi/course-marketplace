@@ -23,6 +23,7 @@ import {
 import { buildCanonicalCoursePath } from '../../src/lib/courseUrl.js';
 import { getCategoryLocationPathForCourse } from '../../src/lib/categoryLocation.js';
 import { withPrimaryCategories } from './course-categories.js';
+import { leadParticipantsLabel, leadTimeframeLabel } from '../../src/lib/leadForm.js';
 import {
   describeLeadQuota,
   formatChfAmount,
@@ -31,6 +32,8 @@ import {
   LEAD_DECLINE_PAGE_PATH,
   LEAD_DECLINE_REASONS,
   LEAD_QUOTAS,
+  LEAD_FREE_REPLY_MAX_LENGTH,
+  LEAD_REPLY_PAGE_PATH,
   leadQuotaWindowStart,
   LEAD_UNLOCK_PAGE_PATH,
   normalizeLeadDeclineReason,
@@ -129,6 +132,11 @@ export function buildDeclinePageUrl(baseUrl, token) {
   return `${baseUrl}${LEAD_DECLINE_PAGE_PATH}?token=${encodeURIComponent(token)}`;
 }
 
+/** Link "Kurze Rückfrage kostenlos beantworten" (Reaktionsseite, Antwort-Bereich offen). */
+export function buildReplyPageUrl(baseUrl, token) {
+  return `${baseUrl}${LEAD_REPLY_PAGE_PATH}?token=${encodeURIComponent(token)}`;
+}
+
 // ---------------------------------------------------------------------------
 // Kontingent
 // ---------------------------------------------------------------------------
@@ -197,6 +205,9 @@ export function buildLeadPreviewEmail({
   unlockUrl,
   upgradeUrl,
   declineUrl = null,
+  replyUrl = null,
+  participantsLabel = null,
+  timeframeLabel = null,
 }) {
   const isTeamEvent = leadIntent === 'team_event';
   const typeLabel = isTeamEvent ? 'Firmen-Teamevent / Privatgruppe' : 'Einzelanfrage';
@@ -219,6 +230,8 @@ export function buildLeadPreviewEmail({
         ${row('Kurs', escapeHtml(courseTitle))}
         ${row('Art der Anfrage', escapeHtml(typeLabel))}
         ${row('Gruppengrösse', groupSize ? `ca. ${Number(groupSize)} Personen` : null)}
+        ${row('Anzahl Personen', participantsLabel ? escapeHtml(participantsLabel) : null)}
+        ${row('Wunschzeitraum', timeframeLabel ? escapeHtml(timeframeLabel) : null)}
         ${row('Region / Kanton', region ? escapeHtml(region) : null)}
         ${row('Name / E-Mail', escapeHtml(MASK_PLACEHOLDER))}
       </table>
@@ -230,8 +243,13 @@ export function buildLeadPreviewEmail({
       <p style="text-align:center; margin-top:24px;">
         <a href="${escapeHtml(upgradeUrl)}" style="${BUTTON_SECONDARY_STYLE}">Paket upgraden (Pro: bis zu ${LEAD_QUOTAS.pro.limit} Anfragen/Monat + Website-Link)</a>
       </p>
-      ${declineUrl ? `
+      ${replyUrl ? `
       <p style="text-align:center; margin-top:20px; color:#6B7280; font-size:13px;">
+        Nur eine kurze Rückfrage?
+        <a href="${escapeHtml(replyUrl)}" style="color:#6B7280; text-decoration:underline;">Kurze Rückfrage kostenlos beantworten (ohne Kontaktdaten)</a>
+      </p>` : ''}
+      ${declineUrl ? `
+      <p style="text-align:center; margin-top:${replyUrl ? '8px' : '20px'}; color:#6B7280; font-size:13px;">
         Passt die Anfrage nicht?
         <a href="${escapeHtml(declineUrl)}" style="color:#6B7280; text-decoration:underline;">Anfrage kostenlos absagen</a><br>
         Die interessierte Person erhält dann automatisch eine freundliche Absage von KursNavi.
@@ -400,6 +418,30 @@ export async function applyLeadUnlockPayment({ supabase, session, now = new Date
   return { status: 'error', reason: 'unlock_update_not_applied' };
 }
 
+/**
+ * Zusatzangaben eines Leads (Anzahl Personen, Wunschzeitraum, Kurzantwort).
+ * Bewusst eine eigene, fehlertolerante Abfrage: Fehlt die Migration
+ * 20261214120000_lead_details_and_reply.sql noch, liefert sie {} — Freischaltung
+ * und Absage laufen dann unverändert weiter.
+ */
+export async function loadLeadExtras(supabase, leadId) {
+  try {
+    const { data, error } = await supabase
+      .from('leads')
+      .select('participants_bucket, preferred_timeframe, replied_at')
+      .eq('id', leadId)
+      .maybeSingle();
+    if (error || !data) return {};
+    return {
+      participants: data.participants_bucket || null,
+      timeframe: data.preferred_timeframe || null,
+      repliedAt: data.replied_at || null,
+    };
+  } catch {
+    return {};
+  }
+}
+
 /** Kontaktdaten eines freigeschalteten Leads. Für gesperrte Leads: null. */
 export async function loadUnlockedContact(supabase, lead) {
   if (!lead || lead.unlock_status !== LEAD_UNLOCK_STATUS_UNLOCKED) return null;
@@ -478,6 +520,7 @@ export async function sendUnlockedLeadEmail({ supabase, resend, lead, baseUrl })
 
     const intentLabel = intentLabelFor(lead.lead_intent);
     const emailConfig = getEmailConfig();
+    const extras = await loadLeadExtras(supabase, lead.id);
     const bodyHtml = buildFullLeadEmailBody({
       courseLink,
       intro: `Vielen Dank für die Freischaltung. Hier ist die vollständige Anfrage für deinen Kurs ${courseLink}.`,
@@ -486,6 +529,8 @@ export async function sendUnlockedLeadEmail({ supabase, resend, lead, baseUrl })
       phone: contact.phone,
       intentLabel,
       groupSize: lead.group_size_estimate,
+      participantsLabel: leadParticipantsLabel(extras.participants),
+      timeframeLabel: leadTimeframeLabel(extras.timeframe),
       message: contact.message || defaultLeadMessage(intentLabel),
     });
 
@@ -833,4 +878,181 @@ export async function declineLockedLead({ supabase, resend, lead, reason, baseUr
   });
 
   return { status: 'declined', lead: current, requesterNotified: true, contactDeleted: !deleteError };
+}
+
+// ---------------------------------------------------------------------------
+// Kostenlose Kurzantwort (ohne Kontaktdaten)
+// ---------------------------------------------------------------------------
+
+/**
+ * Meldung bei blockierter Kurzantwort. Bewusst ohne Angabe, WAS erkannt
+ * wurde — sonst liesse sich der Filter gezielt umschreiben.
+ */
+export function leadReplyBlockedMessage(priceCents) {
+  return `Deine Antwort scheint Kontaktdaten oder Hinweise zur direkten Kontaktaufnahme zu enthalten. Bitte entferne diese – oder schalte die Anfrage direkt für CHF ${formatChfAmount(priceCents)} frei.`;
+}
+
+/** Kurzantwort an die anfragende Person — im Namen von KursNavi. */
+export function buildLeadReplyRequesterEmail({ courseTitle, providerName, name, replyText, courseUrl }) {
+  const title = courseTitle || 'deinen Kurs';
+  const sender = providerName ? String(providerName).trim() : '';
+  const greetingName = typeof name === 'string' ? name.trim().split(/\s+/)[0] : '';
+  const greeting = greetingName ? `Hallo ${escapeHtml(greetingName)}` : 'Hallo';
+  const safeReply = escapeHtml(replyText).replace(/\n/g, '<br>');
+  const heading = sender
+    ? `Antwort von <strong>${escapeHtml(sender)}</strong> auf deine Frage zu <strong>${escapeHtml(title)}</strong>:`
+    : `Antwort des Anbieters auf deine Frage zu <strong>${escapeHtml(title)}</strong>:`;
+  const bodyHtml = `
+      <p>${greeting},</p>
+      <p>${heading}</p>
+      <div style="background:#F9FAFB; border-left:3px solid #FA6E28; padding:16px; border-radius:0 8px 8px 0; margin:20px 0;">
+        <p style="margin:0;">${safeReply}</p>
+      </div>
+      <p style="color:#6B7280; font-size:14px;">Diese Kurzantwort wurde über KursNavi übermittelt. Möchtest du den Kurs buchen oder Details klären? Sende dem Anbieter eine konkrete Anfrage – dann meldet er sich direkt bei dir.</p>
+    `;
+  return {
+    subject: sender
+      ? `Antwort von ${sender} auf deine Frage zu ${title}`
+      : `Antwort auf deine Frage zu ${title}`,
+    html: generateEmailHtml('Antwort auf deine Anfrage', bodyHtml, 'Jetzt konkret anfragen', escapeHtml(courseUrl)),
+  };
+}
+
+/** Status-Info an KursNavi: Kurzantwort verschickt. Ohne Daten der anfragenden Person. Wirft nie. */
+export async function sendLeadReplyAdminNotice({ resend, lead = {}, course = {}, providerName, replyText, aiStatus }) {
+  try {
+    const emailConfig = getEmailConfig();
+    const row = (label, value) => (value === null || value === undefined || value === ''
+      ? ''
+      : `<tr><td style="padding:6px 12px 6px 0; color:#6B7280; white-space:nowrap; vertical-align:top;">${escapeHtml(label)}:</td><td style="padding:6px 0;"><strong>${escapeHtml(value)}</strong></td></tr>`);
+    const bodyHtml = `
+      <p>Ein Anbieter hat eine gesperrte Anfrage kostenlos kurz beantwortet (ohne Kontaktdaten). Die Anfrage bleibt freischaltbar.</p>
+      <table style="border-collapse:collapse; margin:16px 0;">
+        ${row('Lead-ID', lead.id)}
+        ${row('Kurs', course?.title ? `${course.title}${course.id ? ` (ID ${course.id})` : ''}` : lead.course_id)}
+        ${row('Anbieter', providerName)}
+        ${row('Anbieter-ID', lead.provider_id)}
+        ${row('KI-Prüfung', aiStatus === 'clean' ? 'unauffällig' : `nicht verfügbar – nur Regelprüfung (${aiStatus})`)}
+      </table>
+      <div style="background:#F9FAFB; border-left:3px solid #FA6E28; padding:12px 16px; margin:12px 0;">
+        <p style="margin:0;">${escapeHtml(replyText).replace(/\n/g, '<br>')}</p>
+      </div>
+      <p style="color:#6B7280; font-size:14px;">Kontaktdaten der anfragenden Person sind bewusst nicht enthalten.</p>
+    `;
+    await sendEmailOrThrow(resend, 'lead-reply-admin-notice', {
+      from: emailConfig.from,
+      to: emailConfig.adminEmail,
+      subject: `Kurzantwort auf gesperrten Lead: ${course?.title || lead.id}`,
+      html: generateEmailHtml('Kurzantwort verschickt', bodyHtml, 'Zum Dashboard'),
+    });
+    return true;
+  } catch (err) {
+    console.error('lead-paywall: Admin-Info zur Kurzantwort fehlgeschlagen:', err?.message || 'unknown error');
+    return false;
+  }
+}
+
+/**
+ * Kostenlose Kurzantwort auf einen gesperrten Lead.
+ *
+ *  1. Nur bei unlock_status = locked und höchstens einmal (replied_at).
+ *  2. Text 1–400 Zeichen; Prüfung auf Kontaktdaten (checkReply, zwei Stufen)
+ *     VOR dem Beanspruchen — eine blockierte Antwort verbraucht nichts.
+ *  3. replied_at per bedingtem Update beanspruchen (Doppelklick-sicher).
+ *  4. Mail an die anfragende Person; scheitert sie, wird replied_at
+ *     zurückgesetzt. Die Kontaktdaten bleiben gespeichert — der Lead bleibt
+ *     freischaltbar.
+ *  5. Status-Info an KursNavi (ohne Daten der anfragenden Person).
+ *
+ * @param {object} p
+ * @param {(text: string) => Promise<{allowed: boolean, stage: string|null, reasons: string[], ai: string}>} p.checkReply
+ * @returns {Promise<{status: 'replied'|'blocked'|'already_replied'|'not_locked'|'invalid_text'|'invalid'|'error', reason?: string, message?: string}>}
+ */
+export async function replyToLockedLead({ supabase, resend, lead, text, baseUrl, checkReply, now = new Date() }) {
+  if (!lead?.id) return { status: 'invalid', reason: 'lead_missing' };
+  if (lead.unlock_status !== LEAD_UNLOCK_STATUS_LOCKED) return { status: 'not_locked', lead };
+
+  const replyText = typeof text === 'string' ? text.replace(/\r\n?/g, '\n').trim() : '';
+  if (!replyText) return { status: 'invalid_text', reason: 'empty' };
+  if (replyText.length > LEAD_FREE_REPLY_MAX_LENGTH) return { status: 'invalid_text', reason: 'too_long' };
+
+  const extras = await loadLeadExtras(supabase, lead.id);
+  if (extras.repliedAt) return { status: 'already_replied', lead };
+
+  const check = await checkReply(replyText);
+  if (!check?.allowed) {
+    console.warn('lead-paywall: Kurzantwort blockiert', { leadId: lead.id, stage: check?.stage, reasons: check?.reasons });
+    return { status: 'blocked', stage: check?.stage || 'rules', message: leadReplyBlockedMessage(lead.unlock_price_cents) };
+  }
+
+  const { data: claimedRows, error: claimError } = await supabase
+    .from('leads')
+    .update({ replied_at: now.toISOString() })
+    .eq('id', lead.id)
+    .eq('unlock_status', LEAD_UNLOCK_STATUS_LOCKED)
+    .is('replied_at', null)
+    .select('id');
+  if (claimError) return { status: 'error', reason: claimError.message };
+  if (!Array.isArray(claimedRows) || claimedRows.length === 0) {
+    const { data: current } = await supabase.from('leads').select('unlock_status').eq('id', lead.id).maybeSingle();
+    return current?.unlock_status === LEAD_UNLOCK_STATUS_LOCKED
+      ? { status: 'already_replied', lead }
+      : { status: 'not_locked', lead };
+  }
+
+  const release = async () => {
+    await supabase.from('leads').update({ replied_at: null }).eq('id', lead.id);
+  };
+
+  let contact = null;
+  try {
+    const { data: contactRow, error: contactError } = await supabase
+      .from('lead_unlock_contacts')
+      .select('ciphertext')
+      .eq('lead_id', lead.id)
+      .maybeSingle();
+    if (contactError) throw new Error(contactError.message);
+    contact = contactRow?.ciphertext ? decryptLeadContact(contactRow.ciphertext) : null;
+  } catch (err) {
+    await release();
+    console.error('lead-paywall: Kontaktdaten für Kurzantwort nicht lesbar:', err?.message || 'unknown error');
+    return { status: 'error', reason: 'contact_unavailable' };
+  }
+  if (!contact?.email) {
+    await release();
+    return { status: 'error', reason: 'contact_missing' };
+  }
+
+  const course = await loadCourse(supabase, lead.course_id);
+  const courseUrl = course ? `${baseUrl}${buildCanonicalCoursePath(course)}` : `${baseUrl}/search`;
+  let providerName = null;
+  if (lead.provider_id) {
+    const { data: profile } = await supabase.from('profiles').select('full_name').eq('id', lead.provider_id).maybeSingle();
+    providerName = typeof profile?.full_name === 'string' && profile.full_name.trim() ? profile.full_name.trim().slice(0, 160) : null;
+  }
+
+  const mail = buildLeadReplyRequesterEmail({
+    courseTitle: course?.title,
+    providerName,
+    name: contact.name,
+    replyText,
+    courseUrl,
+  });
+  try {
+    const emailConfig = getEmailConfig();
+    await sendEmailOrThrow(resend, 'lead-reply-to-requester', {
+      from: emailConfig.from,
+      to: contact.email,
+      replyTo: emailConfig.supportEmail,
+      subject: mail.subject,
+      html: mail.html,
+    });
+  } catch (err) {
+    await release();
+    console.error('lead-paywall: Kurzantwort an anfragende Person fehlgeschlagen:', err?.message || 'unknown error');
+    return { status: 'error', reason: 'reply_email_failed' };
+  }
+
+  await sendLeadReplyAdminNotice({ resend, lead, course, providerName, replyText, aiStatus: check.ai });
+  return { status: 'replied', lead };
 }

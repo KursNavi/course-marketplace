@@ -10,6 +10,9 @@
  *                                          per POST von der Bestätigungsseite
  *                                          /anfrage-absagen — ein GET (Mail-Scanner,
  *                                          Link-Prefetch) sagt nie etwas ab.
+ *  POST /api/lead-unlock {action: 'reply', token, text}
+ *                                          Kostenlose Kurzantwort ohne Kontaktdaten
+ *                                          (höchstens 1×, zweistufige Prüfung)
  *  GET  /api/lead-unlock?action=list       Dashboard (Bearer-Token des Anbieters)
  *
  * Kontaktdaten werden ausschliesslich für freigeschaltete Leads ausgeliefert.
@@ -22,6 +25,7 @@ import { resolveUserEmail } from './_lib/email-config.js';
 import {
   applyLeadUnlockPayment,
   buildDeclinePageUrl,
+  buildReplyPageUrl,
   buildUnlockPageUrl,
   buildUnlockUrl,
   declineLockedLead,
@@ -32,11 +36,14 @@ import {
   LEAD_UNLOCK_STATUS_DECLINED,
   LEAD_UNLOCK_STATUS_LOCKED,
   LEAD_UNLOCK_STATUS_UNLOCKED,
+  loadLeadExtras,
   loadUnlockedContact,
   maskContactData,
   countIncludedLeads,
+  replyToLockedLead,
   sendUnlockedLeadEmail,
 } from './_lib/lead-paywall.js';
+import { checkLeadReply } from './_lib/lead-reply-check.js';
 import {
   effectiveLeadTier,
   leadQuotaForTier,
@@ -207,6 +214,7 @@ async function confirmUnlock(req, res) {
   }
 
   const summary = publicLeadSummary(current, course);
+  summary.repliedAt = (await loadLeadExtras(supabase, current.id)).repliedAt || null;
   // Kontaktdaten nur mit passender, bezahlter Session — der Link aus der
   // Vorschau-Mail allein reicht dafür nicht.
   const sessionMatches = validSessionId && current.unlock_stripe_session_id === sessionId;
@@ -262,6 +270,47 @@ async function declineLead(req, res) {
   });
 }
 
+// --- POST {action: 'reply', token, text} → kostenlose Kurzantwort -------------
+async function replyToLead(req, res) {
+  const { token, text } = req.body || {};
+  if (!isPlausibleUnlockToken(token)) return res.status(404).json({ error: 'Dieser Antwort-Link ist ungültig.' });
+
+  const supabase = supabaseClient();
+  const { lead, error } = await findLeadByUnlockToken(supabase, token);
+  if (error) {
+    console.error('lead-unlock: Lead-Abfrage (Kurzantwort) fehlgeschlagen:', error.message);
+    return res.status(500).json({ error: 'Die Anfrage konnte nicht geladen werden. Bitte versuche es später erneut.' });
+  }
+  if (!lead) return res.status(404).json({ error: 'Dieser Antwort-Link ist ungültig.' });
+
+  const result = await replyToLockedLead({
+    supabase,
+    resend: new Resend(process.env.RESEND_API_KEY),
+    lead,
+    text,
+    baseUrl: getBaseUrl(req),
+    checkReply: (replyText) => checkLeadReply(replyText),
+  });
+
+  switch (result.status) {
+    case 'replied':
+      return res.status(200).json({ replied: true });
+    case 'blocked':
+      return res.status(422).json({ blocked: true, error: result.message, priceCents: lead.unlock_price_cents });
+    case 'already_replied':
+      return res.status(409).json({ alreadyReplied: true, error: 'Du hast auf diese Anfrage bereits kostenlos geantwortet. Für weiteren Austausch kannst du die Kontaktdaten freischalten.' });
+    case 'not_locked':
+      return res.status(409).json({ error: 'Diese Anfrage ist nicht mehr gesperrt (bereits freigeschaltet oder abgesagt).' });
+    case 'invalid_text':
+      return res.status(400).json({ error: result.reason === 'too_long' ? 'Die Kurzantwort darf höchstens 400 Zeichen lang sein.' : 'Bitte gib eine kurze Antwort ein.' });
+    case 'invalid':
+      return res.status(404).json({ error: 'Dieser Antwort-Link ist ungültig.' });
+    default:
+      console.error('lead-unlock: Kurzantwort fehlgeschlagen:', result.reason);
+      return res.status(500).json({ error: 'Die Antwort konnte gerade nicht versendet werden. Bitte versuche es in einem Moment erneut.' });
+  }
+}
+
 // --- GET ?action=list → Dashboard --------------------------------------------
 async function listForProvider(req, res) {
   const authHeader = req.headers?.authorization || '';
@@ -313,6 +362,12 @@ async function listForProvider(req, res) {
       : Promise.resolve({ data: [] }),
   ]);
   const courseById = new Map((courses || []).map((course) => [String(course.id), course]));
+  // Eigene, fehlertolerante Abfrage (Spalte replied_at kommt mit einer späteren Migration).
+  const repliedAtByLead = new Map();
+  if (leadIds.length) {
+    const { data: replyRows, error: replyError } = await supabase.from('leads').select('id, replied_at').in('id', leadIds);
+    if (!replyError) (replyRows || []).forEach((row) => row.replied_at && repliedAtByLead.set(row.id, row.replied_at));
+  }
   const cipherByLead = new Map((contacts || []).map((row) => [row.lead_id, row.ciphertext]));
   const baseUrl = getBaseUrl(req);
 
@@ -334,6 +389,8 @@ async function listForProvider(req, res) {
       item.preview = contact?.message ? maskContactData(contact.message) : null;
       item.unlockUrl = lead.unlock_token ? buildUnlockUrl(baseUrl, lead.unlock_token) : null;
       item.declineUrl = lead.unlock_token ? buildDeclinePageUrl(baseUrl, lead.unlock_token) : null;
+      item.replyUrl = lead.unlock_token ? buildReplyPageUrl(baseUrl, lead.unlock_token) : null;
+      item.repliedAt = repliedAtByLead.get(lead.id) || null;
     }
     return item;
   });
@@ -346,6 +403,7 @@ export default async function handler(req, res) {
     if (req.method === 'GET' && req.query?.action === 'list') return await listForProvider(req, res);
     if (req.method === 'GET') return await startCheckout(req, res);
     if (req.method === 'POST' && req.body?.action === 'decline') return await declineLead(req, res);
+    if (req.method === 'POST' && req.body?.action === 'reply') return await replyToLead(req, res);
     if (req.method === 'POST') return await confirmUnlock(req, res);
     return res.status(405).json({ error: 'Method not allowed' });
   } catch (err) {

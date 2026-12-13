@@ -46,10 +46,12 @@ export function buildCourseLinkHtml(courseUrl, courseTitle) {
  * @param {string} [p.phone]
  * @param {string} [p.intentLabel]
  * @param {number} [p.groupSize]
+ * @param {string} [p.participantsLabel]  z. B. "3–4 Personen" (leadParticipantsLabel)
+ * @param {string} [p.timeframeLabel]     z. B. "Nächster Monat" (leadTimeframeLabel)
  * @param {string} p.message     Originaltext (wird hier escaped)
  * @param {string} [p.intro]     ersetzt den Einleitungssatz
  */
-export function buildFullLeadEmailBody({ courseLink, name, email, phone, intentLabel, groupSize, message, intro }) {
+export function buildFullLeadEmailBody({ courseLink, name, email, phone, intentLabel, groupSize, participantsLabel, timeframeLabel, message, intro }) {
   const safeName = escapeHtml(name);
   const safeEmail = escapeHtml(email);
   const safePhone = phone ? escapeHtml(phone) : null;
@@ -65,6 +67,8 @@ export function buildFullLeadEmailBody({ courseLink, name, email, phone, intentL
         ${safePhone ? `<tr><td style="padding:8px 0; color:#6B7280;">Telefon:</td><td style="padding:8px 0;"><strong>${safePhone}</strong></td></tr>` : ''}
         ${safeIntent ? `<tr><td style="padding:8px 0; color:#6B7280;">Anliegen:</td><td style="padding:8px 0;"><strong>${safeIntent}</strong></td></tr>` : ''}
         ${safeGroupSize ? `<tr><td style="padding:8px 0; color:#6B7280;">Gruppengrösse:</td><td style="padding:8px 0;"><strong>${safeGroupSize}</strong></td></tr>` : ''}
+        ${participantsLabel ? `<tr><td style="padding:8px 0; color:#6B7280;">Anzahl Personen:</td><td style="padding:8px 0;"><strong>${escapeHtml(participantsLabel)}</strong></td></tr>` : ''}
+        ${timeframeLabel ? `<tr><td style="padding:8px 0; color:#6B7280;">Wunschzeitraum:</td><td style="padding:8px 0;"><strong>${escapeHtml(timeframeLabel)}</strong></td></tr>` : ''}
       </table>
       <div style="background:#F9FAFB; border-left:3px solid ${COLORS.primary}; padding:16px; border-radius:0 8px 8px 0; margin:20px 0;">
         <p style="margin:0; color:#6B7280; font-size:13px; font-weight:600; margin-bottom:6px;">Nachricht:</p>
