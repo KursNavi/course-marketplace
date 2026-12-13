@@ -152,7 +152,76 @@ export function isTeamEventEligible(course) {
   return inHobbyArea && course.privat_kursart === HOBBY_KURSART;
 }
 
+// --- Strukturierte Zusatzangaben (optional, 1-Klick) -----------------------
+//
+// Reduzieren vage Einzeiler: Der Anbieter sieht auf einen Blick, für wie
+// viele Personen und wann. Werte = gespeicherte DB-Werte, Labels = Anzeige in
+// Formular und Mails. Beides wird in api/send-lead.js gegen diese Listen
+// geprüft; alles andere wird verworfen.
+
+export const LEAD_PARTICIPANT_OPTIONS = Object.freeze([
+  Object.freeze({ value: '1', label: '1' }),
+  Object.freeze({ value: '2', label: '2' }),
+  Object.freeze({ value: '3-4', label: '3–4' }),
+  Object.freeze({ value: '5+', label: '5+' }),
+]);
+
+export const LEAD_TIMEFRAME_OPTIONS = Object.freeze([
+  Object.freeze({ value: 'asap', label: 'Möglichst bald' }),
+  Object.freeze({ value: 'next_month', label: 'Nächster Monat' }),
+  Object.freeze({ value: 'in_2_3_months', label: 'In 2–3 Monaten' }),
+  Object.freeze({ value: 'flexible', label: 'Flexibel' }),
+]);
+
+/** Ab dieser Auswahl wird das Teamevent-Häkchen (falls angeboten) vorgeschlagen. */
+export const LEAD_PARTICIPANTS_GROUP_VALUE = '5+';
+
+export const LEAD_MESSAGE_HELP_TEXT = 'Je konkreter deine Anfrage (z. B. Wunschdatum, für wen der Kurs ist oder konkrete Frage), desto schneller und gezielter kann der Anbieter dir antworten.';
+
+function optionFor(options, value) {
+  const raw = String(value ?? '').trim();
+  return options.find((option) => option.value === raw) || null;
+}
+
+export function normalizeLeadParticipants(value) {
+  return optionFor(LEAD_PARTICIPANT_OPTIONS, value)?.value || null;
+}
+
+export function normalizeLeadTimeframe(value) {
+  return optionFor(LEAD_TIMEFRAME_OPTIONS, value)?.value || null;
+}
+
+/** '3-4' → '3–4 Personen', '1' → '1 Person'; unbekannt → null. */
+export function leadParticipantsLabel(value) {
+  const option = optionFor(LEAD_PARTICIPANT_OPTIONS, value);
+  if (!option) return null;
+  return `${option.label} ${option.value === '1' ? 'Person' : 'Personen'}`;
+}
+
+export function leadTimeframeLabel(value) {
+  return optionFor(LEAD_TIMEFRAME_OPTIONS, value)?.label || null;
+}
+
+/**
+ * Soll das Teamevent-Häkchen nach Wahl der Personenzahl vorausgewählt werden?
+ * Nur bei "5+", nur wo das Häkchen überhaupt angeboten wird (keine Kinderkurse,
+ * keine Lehrgänge — siehe isTeamEventEligible) und nur, solange die Person das
+ * Häkchen nicht selbst angefasst hat.
+ */
+export function shouldSuggestTeamEvent({ participants, teamEventOffered, teamEventTouched }) {
+  return Boolean(teamEventOffered) && !teamEventTouched && participants === LEAD_PARTICIPANTS_GROUP_VALUE;
+}
+
 /** Felder für den Request an /api/send-lead. */
+export function buildLeadDetailFields({ participants = '', timeframe = '' } = {}) {
+  const fields = {};
+  const normalizedParticipants = normalizeLeadParticipants(participants);
+  const normalizedTimeframe = normalizeLeadTimeframe(timeframe);
+  if (normalizedParticipants) fields.participants = normalizedParticipants;
+  if (normalizedTimeframe) fields.timeframe = normalizedTimeframe;
+  return fields;
+}
+
 export function buildLeadIntentFields({ teamEvent = false, groupSize = '' } = {}) {
   if (!teamEvent) return { intent: LEAD_INTENT_SINGLE };
   const size = parseGroupSize(groupSize);

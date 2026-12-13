@@ -22,7 +22,7 @@ import {
     trackLeadSubmitted,
     trackPurchase,
 } from '../lib/analytics';
-import { GROUP_SIZE_MAX, LEAD_RESPONSE_TIME_TEXT, buildLeadIntentFields, isTeamEventEligible, leadServerErrorType, validateLeadForm } from '../lib/leadForm';
+import { GROUP_SIZE_MAX, LEAD_MESSAGE_HELP_TEXT, LEAD_PARTICIPANT_OPTIONS, LEAD_RESPONSE_TIME_TEXT, LEAD_TIMEFRAME_OPTIONS, buildLeadDetailFields, buildLeadIntentFields, isTeamEventEligible, leadServerErrorType, shouldSuggestTeamEvent, validateLeadForm } from '../lib/leadForm';
 import { getRobotsPolicy } from '../lib/seoUtils';
 import { getRelatedCourses } from '../lib/courseRecommendations';
 import { buildLeadConfirmationPath } from '../lib/leadConfirmation';
@@ -41,12 +41,47 @@ import {
 // Kurse, deren Detailansicht in diesem Seitenaufruf schon gezählt wurde.
 const trackedDetailViewIds = new Set();
 
+/**
+ * Optionale 1-Klick-Auswahl im Anfrageformular (z. B. Anzahl Personen).
+ * Ein zweiter Klick auf die gewählte Option hebt die Auswahl wieder auf.
+ */
+function LeadChoicePills({ id, label, options, value, onChange }) {
+    return (
+        <fieldset id={id}>
+            <legend className="block text-sm font-semibold text-gray-700 mb-2">{label} <span className="font-normal text-gray-500">(optional)</span></legend>
+            <div className="flex flex-wrap gap-2">
+                {options.map((option) => {
+                    const selected = value === option.value;
+                    return (
+                        <button
+                            key={option.value}
+                            type="button"
+                            aria-pressed={selected}
+                            onClick={() => onChange(option.value)}
+                            className={`min-h-[40px] rounded-full border px-4 py-2 text-sm font-medium transition ${selected ? 'border-primary bg-primary text-white' : 'border-gray-300 bg-white text-gray-700 hover:border-primary'}`}
+                        >
+                            {option.label}
+                        </button>
+                    );
+                })}
+            </div>
+        </fieldset>
+    );
+}
+
 const DetailView = ({ course, courses, setView, t, setSelectedTeacher, user, setUser, savedCourseIds, onToggleSaveCourse, showNotification, refreshBookings }) => {
     const [showLeadModal, setShowLeadModal] = useState(false);
     const [leadStatus, setLeadStatus] = useState('idle'); // idle, submitting, success
     const [leadResult, setLeadResult] = useState(null);
     const [leadEventId, setLeadEventId] = useState(null);
     const [leadTeamEvent, setLeadTeamEvent] = useState(false);
+    // Optionale 1-Klick-Angaben: Anzahl Personen und Wunschzeitraum.
+    const [leadParticipants, setLeadParticipants] = useState('');
+    const [leadTimeframe, setLeadTimeframe] = useState('');
+    // Hat die Person das Teamevent-Häkchen selbst angefasst? Dann wird es nie
+    // mehr automatisch gesetzt. "Suggested" = sanft hervorgehoben.
+    const [leadTeamEventTouched, setLeadTeamEventTouched] = useState(false);
+    const [leadTeamEventSuggested, setLeadTeamEventSuggested] = useState(false);
     const [leadFieldErrors, setLeadFieldErrors] = useState({});
     const [leadSubmitError, setLeadSubmitError] = useState(null);
     // Teamevent-Häkchen nur bei passenden Kursen (siehe isTeamEventEligible).
@@ -75,6 +110,10 @@ const DetailView = ({ course, courses, setView, t, setSelectedTeacher, user, set
         setLeadStatus('idle');
         setLeadResult(null);
         setLeadTeamEvent(false);
+        setLeadParticipants('');
+        setLeadTimeframe('');
+        setLeadTeamEventTouched(false);
+        setLeadTeamEventSuggested(false);
         setLeadFieldErrors({});
         setLeadSubmitError(null);
         setShowLeadModal(true);
@@ -524,6 +563,7 @@ const DetailView = ({ course, courses, setView, t, setSelectedTeacher, user, set
                     email: String(formValues.email || '').trim(),
                     message: String(fd.get('message') || '').trim(),
                     ...buildLeadIntentFields(formValues),
+                    ...buildLeadDetailFields({ participants: leadParticipants, timeframe: leadTimeframe }),
                     eventId,
                     _company: fd.get('_company') || '',
                     ...consentAwareAttribution,
@@ -686,6 +726,19 @@ const DetailView = ({ course, courses, setView, t, setSelectedTeacher, user, set
     const relatedCourses = getRelatedCourses(course, courses, { maxResults: 4 });
 
     const fallbackImage = DEFAULT_COURSE_IMAGE;
+
+    const chooseLeadParticipants = (value) => {
+        const next = leadParticipants === value ? '' : value;
+        setLeadParticipants(next);
+        if (shouldSuggestTeamEvent({ participants: next, teamEventOffered: showTeamEventOption, teamEventTouched: leadTeamEventTouched })) {
+            setLeadTeamEvent(true);
+            setLeadTeamEventSuggested(true);
+        } else if (leadTeamEventSuggested && !leadTeamEventTouched) {
+            // Vorschlag zurücknehmen, wenn die Person doch weniger als 5 wählt.
+            setLeadTeamEvent(false);
+            setLeadTeamEventSuggested(false);
+        }
+    };
 
     const closeLeadModal = () => {
         setShowLeadModal(false);
@@ -1436,11 +1489,29 @@ const DetailView = ({ course, courses, setView, t, setSelectedTeacher, user, set
                                     <input id="lead-email" name="email" type="email" inputMode="email" required autoComplete="email" autoCapitalize="none" spellCheck="false" defaultValue={user?.email || ''} placeholder="deine@email.ch" aria-invalid={leadFieldErrors.email ? 'true' : undefined} aria-describedby={leadFieldErrors.email ? 'lead-email-error' : undefined} onInput={() => leadFieldErrors.email && setLeadFieldErrors(({ email: _removed, ...rest }) => rest)} className={`w-full p-3 text-base bg-gray-50 rounded-lg border focus:bg-white focus:border-primary outline-none transition ${leadFieldErrors.email ? 'border-red-500' : 'border-transparent'}`} />
                                     {leadFieldErrors.email && <p id="lead-email-error" className="mt-1 text-sm text-red-600">{leadFieldErrors.email.message}</p>}
                                 </div>
-                                <div><label className="block text-sm font-semibold text-gray-700 mb-1" htmlFor="lead-message">Nachricht <span className="font-normal text-gray-500">(optional)</span></label><textarea id="lead-message" name="message" rows="3" className="w-full p-3 text-base bg-gray-50 rounded-lg border border-transparent focus:bg-white focus:border-primary outline-none transition"></textarea></div>
+                                <LeadChoicePills
+                                    id="lead-participants"
+                                    label="Anzahl Personen"
+                                    options={LEAD_PARTICIPANT_OPTIONS}
+                                    value={leadParticipants}
+                                    onChange={chooseLeadParticipants}
+                                />
+                                <LeadChoicePills
+                                    id="lead-timeframe"
+                                    label="Wunschzeitraum"
+                                    options={LEAD_TIMEFRAME_OPTIONS}
+                                    value={leadTimeframe}
+                                    onChange={(value) => setLeadTimeframe((current) => (current === value ? '' : value))}
+                                />
+                                <div>
+                                    <label className="block text-sm font-semibold text-gray-700 mb-1" htmlFor="lead-message">Nachricht <span className="font-normal text-gray-500">(optional)</span></label>
+                                    <p id="lead-message-help" className="mb-2 text-xs text-gray-500">{LEAD_MESSAGE_HELP_TEXT}</p>
+                                    <textarea id="lead-message" name="message" rows="3" aria-describedby="lead-message-help" placeholder="z. B. Wunschdatum, für wen der Kurs ist oder deine Frage" className="w-full p-3 text-base bg-gray-50 rounded-lg border border-transparent focus:bg-white focus:border-primary outline-none transition"></textarea>
+                                </div>
                                 {showTeamEventOption && (
                                 <div>
-                                    <label htmlFor="lead-team-event" className="flex items-start gap-3 rounded-lg border border-gray-200 p-3 cursor-pointer hover:bg-gray-50 transition">
-                                        <input id="lead-team-event" name="teamEvent" type="checkbox" checked={leadTeamEvent} onChange={(event) => { setLeadTeamEvent(event.target.checked); if (!event.target.checked) setLeadFieldErrors(({ groupSize: _removed, ...rest }) => rest); }} className="mt-0.5 h-5 w-5 shrink-0 rounded border-gray-300 accent-primary" />
+                                    <label htmlFor="lead-team-event" data-suggested={leadTeamEventSuggested && leadTeamEvent ? 'true' : undefined} className={`flex items-start gap-3 rounded-lg border p-3 cursor-pointer hover:bg-gray-50 transition ${leadTeamEventSuggested && leadTeamEvent ? 'border-primary bg-orange-50' : 'border-gray-200'}`}>
+                                        <input id="lead-team-event" name="teamEvent" type="checkbox" checked={leadTeamEvent} onChange={(event) => { setLeadTeamEvent(event.target.checked); setLeadTeamEventTouched(true); setLeadTeamEventSuggested(false); if (!event.target.checked) setLeadFieldErrors(({ groupSize: _removed, ...rest }) => rest); }} className="mt-0.5 h-5 w-5 shrink-0 rounded border-gray-300 accent-primary" />
                                         <span className="text-sm text-gray-700">Anfrage für Firmen-Teamevent / Privatgruppe (ab 5 Personen)</span>
                                     </label>
                                     {leadTeamEvent && (

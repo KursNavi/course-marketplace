@@ -19,6 +19,7 @@ import {
 import {
   buildLeadPreviewEmail,
   buildDeclinePageUrl,
+  buildReplyPageUrl,
   buildUnlockUrl,
   createUnlockToken,
   encryptLeadContact,
@@ -28,6 +29,12 @@ import {
 } from './_lib/lead-paywall.js';
 import { effectiveLeadTier, leadUnlockPriceCents } from '../src/lib/leadPaywall.js';
 import { handleTeamEventConcierge } from './_lib/team-event-concierge.js';
+import {
+  leadParticipantsLabel,
+  leadTimeframeLabel,
+  normalizeLeadParticipants,
+  normalizeLeadTimeframe,
+} from '../src/lib/leadForm.js';
 import { LEAD_INTENT_TEAM_EVENT_CONCIERGE } from '../src/lib/teamEventLanding.js';
 
 /** Aufbewahrungsfrist des Anfragetextes. Der Lead-Datensatz selbst bleibt. */
@@ -92,6 +99,13 @@ const PENDING_MIGRATION_FALLBACKS = [
       lead_intent: LEGACY_INTENTS.has(row.lead_intent) ? row.lead_intent : null,
     }),
     warning: 'lead_intent team_event/single_inquiry oder group_size_estimate noch nicht freigeschaltet — Lead wird ohne diese Angaben gespeichert. Migration 20261211120000_lead_team_event_intent.sql einspielen.',
+  },
+  {
+    // 20261214120000_lead_details_and_reply.sql
+    matches: (row, message) => ('participants_bucket' in row || 'preferred_timeframe' in row)
+      && /participants_bucket|preferred_timeframe/i.test(message),
+    strip: ({ participants_bucket: _p, preferred_timeframe: _t, ...row }) => row,
+    warning: 'Spalten participants_bucket/preferred_timeframe fehlen — Lead wird ohne diese Angaben gespeichert (die Mail zeigt sie trotzdem). Migration 20261214120000_lead_details_and_reply.sql einspielen.',
   },
 ];
 
@@ -175,6 +189,8 @@ export default async function handler(req, res) {
     phone = '',
     intent,
     groupSize,
+    participants,
+    timeframe,
     eventId,
     analyticsConsent = false,
     attribution,
@@ -265,6 +281,13 @@ export default async function handler(req, res) {
     const normalizedPhone = cleanText(phone, 80);
     const normalizedIntent = normalizeIntent(intent);
     const normalizedGroupSize = normalizeGroupSize(groupSize, normalizedIntent);
+    // Optionale 1-Klick-Angaben; alles ausserhalb der festen Listen wird verworfen.
+    const normalizedParticipants = normalizeLeadParticipants(participants);
+    const normalizedTimeframe = normalizeLeadTimeframe(timeframe);
+    const leadDetailLabels = {
+      participantsLabel: leadParticipantsLabel(normalizedParticipants),
+      timeframeLabel: leadTimeframeLabel(normalizedTimeframe),
+    };
     const normalizedEventId = typeof eventId === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(eventId)
       ? eventId
       : randomUUID();
@@ -369,6 +392,8 @@ export default async function handler(req, res) {
       // hängt daran.
       provider_tier_at_lead: providerTier,
       ...(normalizedGroupSize ? { group_size_estimate: normalizedGroupSize } : {}),
+      ...(normalizedParticipants ? { participants_bucket: normalizedParticipants } : {}),
+      ...(normalizedTimeframe ? { preferred_timeframe: normalizedTimeframe } : {}),
       ...(paywall ? {
         unlock_status: LEAD_UNLOCK_STATUS_LOCKED,
         unlock_price_cents: paywall.priceCents,
@@ -483,6 +508,7 @@ export default async function handler(req, res) {
         courseLink,
         leadIntent: normalizedIntent,
         groupSize: normalizedGroupSize,
+        ...leadDetailLabels,
         region: cleanText(course.canton, 120),
         message: normalizedMessage,
         tier: quotaTier,
@@ -490,6 +516,7 @@ export default async function handler(req, res) {
         unlockUrl: buildUnlockUrl(baseUrl, paywall.token),
         upgradeUrl: `${baseUrl}/teacher-hub`,
         declineUrl: buildDeclinePageUrl(baseUrl, paywall.token),
+        replyUrl: buildReplyPageUrl(baseUrl, paywall.token),
       });
       providerMail = {
         tag: 'lead-preview-to-provider',
@@ -509,6 +536,7 @@ export default async function handler(req, res) {
         phone: normalizedPhone,
         intentLabel,
         groupSize: normalizedGroupSize,
+        ...leadDetailLabels,
         message: providerMessage,
       });
       providerMail = {

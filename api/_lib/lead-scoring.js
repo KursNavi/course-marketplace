@@ -197,8 +197,20 @@ const GEMINI_SCORE_SCHEMA = {
  * spätere Abrufe. Die Antwort wird anschliessend trotzdem nochmals lokal mit
  * parseScoreResult() validiert; das Schema des Anbieters ist nur die erste
  * Schutzschicht.
+ *
+ * `schema` / `maxOutputTokens` erlauben die Wiederverwendung für andere kurze
+ * JSON-Prüfungen (z. B. api/_lib/lead-reply-check.js). Für die Bewertung
+ * gelten die bisherigen Standardwerte.
  */
-export async function geminiScoringAdapter({ system, user, model, apiKey, signal }) {
+export async function geminiScoringAdapter({
+  system,
+  user,
+  model,
+  apiKey,
+  signal,
+  schema = GEMINI_SCORE_SCHEMA,
+  maxOutputTokens = 32,
+}) {
   const response = await fetch(GEMINI_INTERACTIONS_URL, {
     method: 'POST',
     headers: {
@@ -212,11 +224,11 @@ export async function geminiScoringAdapter({ system, user, model, apiKey, signal
       response_format: {
         type: 'text',
         mime_type: 'application/json',
-        schema: GEMINI_SCORE_SCHEMA,
+        schema,
       },
       store: false,
       generation_config: {
-        max_output_tokens: 32,
+        max_output_tokens: maxOutputTokens,
       },
     }),
     signal,

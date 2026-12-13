@@ -353,3 +353,20 @@ describe('API /api/lead-unlock', () => {
     expect(res.statusCode).toBe(401);
   });
 });
+
+describe('Freischaltungs-Mail: Anzahl Personen & Wunschzeitraum', () => {
+  it('zeigt die gespeicherten Angaben', async () => {
+    Object.assign(lead1(), { participants_bucket: '5+', preferred_timeframe: 'in_2_3_months' });
+    const { processLeadUnlockCheckout } = await lib();
+    await processLeadUnlockCheckout({ supabase: db.client, resend: {}, stripe: { refunds: { create: vi.fn() } }, session: paidSession(), baseUrl: 'https://kursnavi.ch' });
+    const [full] = unlockMails();
+    expect(full.html).toContain('5+ Personen');
+    expect(full.html).toContain('In 2–3 Monaten');
+  });
+
+  it('ohne Angaben (oder ohne Migration) keine leeren Zeilen', async () => {
+    const { processLeadUnlockCheckout } = await lib();
+    await processLeadUnlockCheckout({ supabase: db.client, resend: {}, stripe: { refunds: { create: vi.fn() } }, session: paidSession(), baseUrl: 'https://kursnavi.ch' });
+    expect(unlockMails()[0].html).not.toContain('Anzahl Personen');
+  });
+});
