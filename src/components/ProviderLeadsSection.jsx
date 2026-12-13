@@ -1,10 +1,13 @@
 import React, { useEffect, useState } from 'react';
-import { CheckCircle, Inbox, Loader, Lock, Mail, Phone } from 'lucide-react';
+import { CheckCircle, Inbox, Loader, Lock, Mail, Phone, XCircle } from 'lucide-react';
 import { supabase } from '../lib/supabase';
 import {
   describeLeadQuota,
   formatChfAmount,
+  LEAD_DECLINE_PAGE_PATH,
   LEAD_QUOTA_PERIOD_ROLLING_12_MONTHS,
+  LEAD_UNLOCK_FROM_PRICE_TEXT,
+  LEAD_UNLOCK_PRICE_SUMMARY,
 } from '../lib/leadPaywall';
 
 const TIER_LABELS = { basic: 'Basic', pro: 'Pro', premium: 'Premium', enterprise: 'Enterprise' };
@@ -20,6 +23,17 @@ function quotaSentence(quota) {
   const span = quota.period === LEAD_QUOTA_PERIOD_ROLLING_12_MONTHS ? 'in den letzten 12 Monaten' : 'in diesem Monat';
   const used = quota.used === null || quota.used === undefined ? '–' : Math.min(quota.used, quota.limit);
   return `${used} von ${quota.limit} inklusiven Anfragen ${span} genutzt (${describeLeadQuota(quota.tier)}).`;
+}
+
+/** Relativer Pfad der Absage-Bestätigungsseite (Server liefert eine absolute URL). */
+function declineHref(lead) {
+  if (!lead.declineUrl) return null;
+  try {
+    const url = new URL(lead.declineUrl, window.location.origin);
+    return url.pathname === LEAD_DECLINE_PAGE_PATH ? `${url.pathname}${url.search}` : null;
+  } catch {
+    return null;
+  }
 }
 
 /**
@@ -55,6 +69,7 @@ export default function ProviderLeadsSection() {
   const { loading, quota, leads, error } = state;
   const locked = leads.filter((lead) => lead.status === 'locked');
   const unlocked = leads.filter((lead) => lead.status === 'unlocked');
+  const declined = leads.filter((lead) => lead.status === 'declined');
 
   return (
     <div className="bg-white p-8 rounded-xl border border-gray-200 shadow-sm" data-testid="provider-leads-section">
@@ -66,7 +81,13 @@ export default function ProviderLeadsSection() {
       {!loading && error && <p className="text-sm text-red-600">{error}</p>}
       {!loading && !error && (
         <>
-          <p className="text-gray-600 mb-6">{quotaSentence(quota)}</p>
+          <p className="text-gray-600 mb-1">{quotaSentence(quota)}</p>
+          {quota?.limit !== null && quota?.limit !== undefined && (
+            <p className="text-sm text-gray-500 mb-6" title={`Preisstaffel: ${LEAD_UNLOCK_PRICE_SUMMARY}`}>
+              Weitere Anfragen kannst du {LEAD_UNLOCK_FROM_PRICE_TEXT} einzeln freischalten oder kostenlos absagen.
+            </p>
+          )}
+          {(quota?.limit === null || quota?.limit === undefined) && <div className="mb-6" />}
 
           {locked.length > 0 && (
             <div className="mb-8">
@@ -84,14 +105,24 @@ export default function ProviderLeadsSection() {
                         </p>
                         {lead.preview && <p className="mt-2 text-sm text-gray-700 whitespace-pre-line">{lead.preview}</p>}
                       </div>
-                      {lead.unlockUrl && (
-                        <a
-                          href={lead.unlockUrl}
-                          className="shrink-0 rounded-lg bg-primary px-4 py-2 text-center text-sm font-bold text-white hover:bg-orange-600 transition"
-                        >
-                          Freischalten (CHF {formatChfAmount(lead.priceCents)})
-                        </a>
-                      )}
+                      <div className="flex shrink-0 flex-col items-stretch gap-2 md:items-end">
+                        {lead.unlockUrl && (
+                          <a
+                            href={lead.unlockUrl}
+                            className="rounded-lg bg-primary px-4 py-2 text-center text-sm font-bold text-white hover:bg-orange-600 transition"
+                          >
+                            Freischalten (CHF {formatChfAmount(lead.priceCents)})
+                          </a>
+                        )}
+                        {declineHref(lead) && (
+                          <a
+                            href={declineHref(lead)}
+                            className="text-center text-xs text-gray-500 underline hover:text-gray-700"
+                          >
+                            Anfrage kostenlos absagen
+                          </a>
+                        )}
+                      </div>
                     </div>
                   </li>
                 ))}
@@ -127,7 +158,21 @@ export default function ProviderLeadsSection() {
             </div>
           )}
 
-          {locked.length === 0 && unlocked.length === 0 && (
+          {declined.length > 0 && (
+            <div className="mt-8">
+              <h3 className="font-bold text-dark mb-3 flex items-center"><XCircle className="w-4 h-4 mr-2 text-gray-400" /> Abgesagte Anfragen</h3>
+              <ul className="space-y-2">
+                {declined.map((lead) => (
+                  <li key={lead.id} className="rounded-lg border border-gray-200 bg-gray-50 px-4 py-3 text-sm text-gray-600">
+                    <span className="font-semibold text-gray-700">{lead.courseTitle || 'Kursanfrage'}</span>
+                    {' · '}{formatDate(lead.createdAt)} · kostenlos abgesagt
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+
+          {locked.length === 0 && unlocked.length === 0 && declined.length === 0 && (
             <p className="text-sm text-gray-500">Aktuell gibt es keine gesperrten oder freigeschalteten Anfragen. Anfragen innerhalb deines Kontingents erhältst du wie gewohnt direkt per E-Mail.</p>
           )}
         </>

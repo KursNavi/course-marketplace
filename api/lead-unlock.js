@@ -4,6 +4,12 @@
  *  GET  /api/lead-unlock?token=…          Link aus der Vorschau-Mail: startet die
  *                                          Stripe-Checkout-Session (kein Login nötig)
  *  POST /api/lead-unlock {token, sessionId} Bestätigungsseite nach dem Stripe-Redirect
+ *                                          (ohne sessionId: nur Kurzinfo zum Lead)
+ *  POST /api/lead-unlock {action: 'decline', token, reason?}
+ *                                          Anfrage kostenlos absagen. Bewusst nur
+ *                                          per POST von der Bestätigungsseite
+ *                                          /anfrage-absagen — ein GET (Mail-Scanner,
+ *                                          Link-Prefetch) sagt nie etwas ab.
  *  GET  /api/lead-unlock?action=list       Dashboard (Bearer-Token des Anbieters)
  *
  * Kontaktdaten werden ausschliesslich für freigeschaltete Leads ausgeliefert.
@@ -15,12 +21,15 @@ import { getBaseUrl } from './_lib/base-url.js';
 import { resolveUserEmail } from './_lib/email-config.js';
 import {
   applyLeadUnlockPayment,
+  buildDeclinePageUrl,
   buildUnlockPageUrl,
   buildUnlockUrl,
+  declineLockedLead,
   decryptLeadContact,
   findLeadByUnlockToken,
   isPlausibleUnlockToken,
   LEAD_UNLOCK_CHECKOUT_TYPE,
+  LEAD_UNLOCK_STATUS_DECLINED,
   LEAD_UNLOCK_STATUS_LOCKED,
   LEAD_UNLOCK_STATUS_UNLOCKED,
   loadUnlockedContact,
@@ -81,6 +90,9 @@ async function startCheckout(req, res) {
   if (!lead) return redirect(res, buildUnlockPageUrl(baseUrl, { status: 'invalid' }));
   if (lead.unlock_status === LEAD_UNLOCK_STATUS_UNLOCKED) {
     return redirect(res, buildUnlockPageUrl(baseUrl, { token, status: 'already' }));
+  }
+  if (lead.unlock_status === LEAD_UNLOCK_STATUS_DECLINED) {
+    return redirect(res, buildUnlockPageUrl(baseUrl, { status: 'declined' }));
   }
   if (lead.unlock_status !== LEAD_UNLOCK_STATUS_LOCKED || !(lead.unlock_price_cents > 0)) {
     return redirect(res, buildUnlockPageUrl(baseUrl, { status: 'invalid' }));
@@ -174,6 +186,10 @@ async function confirmUnlock(req, res) {
     if (result.status === 'not_paid') {
       return res.status(200).json({ lead: publicLeadSummary(lead, course), paymentPending: true });
     }
+    if (result.status === 'declined_paid') {
+      // Abgesagt, während der Checkout offen war: Der Webhook erstattet die Zahlung.
+      return res.status(200).json({ lead: publicLeadSummary(result.lead, course), declinedRefund: true });
+    }
     if (['unlocked', 'already_unlocked', 'duplicate_payment'].includes(result.status)) {
       current = result.lead;
       if (result.status !== 'duplicate_payment') {
@@ -199,6 +215,51 @@ async function confirmUnlock(req, res) {
     return res.status(200).json({ lead: summary, contact });
   }
   return res.status(200).json({ lead: summary });
+}
+
+// --- POST {action: 'decline', token, reason} → kostenlos absagen -------------
+const DECLINE_ERROR_INVALID = 'Dieser Absage-Link ist ungültig.';
+
+async function declineLead(req, res) {
+  const { token, reason } = req.body || {};
+  if (!isPlausibleUnlockToken(token)) return res.status(404).json({ error: DECLINE_ERROR_INVALID });
+
+  const supabase = supabaseClient();
+  const { lead, error } = await findLeadByUnlockToken(supabase, token);
+  if (error) {
+    console.error('lead-unlock: Lead-Abfrage (Absage) fehlgeschlagen:', error.message);
+    return res.status(500).json({ error: 'Die Anfrage konnte nicht geladen werden. Bitte versuche es später erneut.' });
+  }
+  if (!lead) return res.status(404).json({ error: DECLINE_ERROR_INVALID });
+
+  const result = await declineLockedLead({
+    supabase,
+    resend: new Resend(process.env.RESEND_API_KEY),
+    lead,
+    reason,
+    baseUrl: getBaseUrl(req),
+  });
+  const course = await loadCourseTitle(supabase, lead.course_id);
+  const summary = result.lead ? publicLeadSummary(result.lead, course) : publicLeadSummary(lead, course);
+
+  if (result.status === 'declined' || result.status === 'already_declined') {
+    return res.status(200).json({
+      lead: summary,
+      declined: true,
+      alreadyDeclined: result.status === 'already_declined',
+      requesterNotified: result.requesterNotified !== false,
+    });
+  }
+  if (result.status === 'already_unlocked') {
+    return res.status(409).json({ lead: summary, error: 'Diese Anfrage ist bereits freigeschaltet und kann nicht mehr abgesagt werden.' });
+  }
+  if (result.status === 'invalid') return res.status(404).json({ error: DECLINE_ERROR_INVALID });
+  console.error('lead-unlock: Absage fehlgeschlagen:', result.reason);
+  return res.status(500).json({
+    error: result.reason === 'decline_email_failed'
+      ? 'Die Absage ist gespeichert, aber die Nachricht an die interessierte Person konnte noch nicht versendet werden. Bitte versuche es in einem Moment erneut.'
+      : 'Die Absage konnte nicht gespeichert werden. Bitte versuche es später erneut.',
+  });
 }
 
 // --- GET ?action=list → Dashboard --------------------------------------------
@@ -266,10 +327,13 @@ async function listForProvider(req, res) {
     }
     if (lead.unlock_status === LEAD_UNLOCK_STATUS_UNLOCKED) {
       item.contact = contact;
+    } else if (lead.unlock_status === LEAD_UNLOCK_STATUS_DECLINED) {
+      // Abgesagt: keine Vorschau, keine Links mehr.
     } else {
       // Gesperrt: nur die maskierte Nachricht, nie Name/E-Mail/Telefon.
       item.preview = contact?.message ? maskContactData(contact.message) : null;
       item.unlockUrl = lead.unlock_token ? buildUnlockUrl(baseUrl, lead.unlock_token) : null;
+      item.declineUrl = lead.unlock_token ? buildDeclinePageUrl(baseUrl, lead.unlock_token) : null;
     }
     return item;
   });
@@ -281,6 +345,7 @@ export default async function handler(req, res) {
   try {
     if (req.method === 'GET' && req.query?.action === 'list') return await listForProvider(req, res);
     if (req.method === 'GET') return await startCheckout(req, res);
+    if (req.method === 'POST' && req.body?.action === 'decline') return await declineLead(req, res);
     if (req.method === 'POST') return await confirmUnlock(req, res);
     return res.status(405).json({ error: 'Method not allowed' });
   } catch (err) {

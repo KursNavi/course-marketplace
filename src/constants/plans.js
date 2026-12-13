@@ -1,3 +1,5 @@
+import { LEAD_UNLOCK_FROM_PRICE_TEXT, LEAD_UNLOCK_PRICE_SUMMARY } from '../lib/leadPaywall.js';
+
 export const PLANS = [
   {
     id: "basic",
@@ -25,7 +27,7 @@ export const PLANS = [
     bookingFactorWithoutKursNavi: 1.0,
 
     features: [
-      { text: "3 kostenlose Anfragen pro Jahr inklusive (danach CHF 15–49 pro Freischaltung)", isStrong: true, description: "Gezählt werden zugestellte Kursanfragen. Ist das Kontingent erreicht, sehen Sie eine Vorschau und entscheiden selbst, ob Sie die Kontaktdaten freischalten: CHF 15 bei Kursen unter CHF 500, CHF 35 ab CHF 500 oder bei «Preis auf Anfrage», CHF 49 bei Firmen-Teamevents." },
+      { text: `3 kostenlose Anfragen pro Jahr inklusive (danach ${LEAD_UNLOCK_FROM_PRICE_TEXT})`, isStrong: true, description: "Gezählt werden zugestellte Kursanfragen. Ist das Kontingent erreicht, sehen Sie eine Vorschau und entscheiden selbst, ob Sie die Kontaktdaten freischalten: " + LEAD_UNLOCK_PRICE_SUMMARY },
       { text: "Anbieterprofil in der Anbietersuche (ohne Website-Link)", description: "Ihr Profil mit Name, Standort und Kursen erscheint in der Anbietersuche. Interessierte melden sich über die Kursanfrage bei Ihnen." },
       { text: "Normale Kurslistung" },
       { text: "0 hervorgehobene Kurse" },
@@ -62,7 +64,7 @@ export const PLANS = [
     bookingFactorWithoutKursNavi: 1.0,
 
     features: [
-      { text: "Bis zu 3 Anfragen pro Monat inklusive", isStrong: true, description: "Gezählt werden zugestellte Kursanfragen. Ist das Kontingent erreicht, sehen Sie eine Vorschau und entscheiden selbst, ob Sie die Kontaktdaten freischalten: CHF 15 bei Kursen unter CHF 500, CHF 35 ab CHF 500 oder bei «Preis auf Anfrage», CHF 49 bei Firmen-Teamevents." },
+      { text: "Bis zu 3 Anfragen pro Monat inklusive", isStrong: true, description: "Gezählt werden zugestellte Kursanfragen. Ist das Kontingent erreicht, sehen Sie eine Vorschau und entscheiden selbst, ob Sie die Kontaktdaten freischalten: " + LEAD_UNLOCK_PRICE_SUMMARY },
       { text: "Hervorgehobenes Anbieterprofil in der Anbietersuche + direkter Website-Link", isStrong: true, description: "Ihr Profil wird in der Anbietersuche mit Partner-Badge hervorgehoben und vor Profilen ohne Paket gezeigt. Besucher gelangen mit einem Klick auf Ihre Website." },
       { text: "5 hervorgehobene Kurse", isStrong: true, description: "Hervorgehobene Kurse erhalten zusätzliche Sichtbarkeit in passenden Suchergebnissen und Empfehlungen. Die Relevanz bleibt entscheidend." },
       { text: "Link zur Anbieterhomepage in jedem hervorgehobenen Kurs", isStrong: true, description: "Jeder hervorgehobene Kurs kann direkt auf die Homepage des Anbieters verlinken." },
@@ -99,7 +101,7 @@ export const PLANS = [
     bookingFactorWithoutKursNavi: 1.0,
 
     features: [
-      { text: "Bis zu 10 Anfragen pro Monat inklusive", isStrong: true, description: "Gezählt werden zugestellte Kursanfragen. Ist das Kontingent erreicht, sehen Sie eine Vorschau und entscheiden selbst, ob Sie die Kontaktdaten freischalten: CHF 15 bei Kursen unter CHF 500, CHF 35 ab CHF 500 oder bei «Preis auf Anfrage», CHF 49 bei Firmen-Teamevents." },
+      { text: "Bis zu 10 Anfragen pro Monat inklusive", isStrong: true, description: "Gezählt werden zugestellte Kursanfragen. Ist das Kontingent erreicht, sehen Sie eine Vorschau und entscheiden selbst, ob Sie die Kontaktdaten freischalten: " + LEAD_UNLOCK_PRICE_SUMMARY },
       { text: "Hervorgehobenes Anbieterprofil in der Anbietersuche + direkter Website-Link", isStrong: true, description: "Ihr Profil wird in der Anbietersuche mit Partner-Badge hervorgehoben und vor Profilen ohne Paket gezeigt. Besucher gelangen mit einem Klick auf Ihre Website." },
       { text: "15 hervorgehobene Kurse", isStrong: true, description: "Hervorgehobene Kurse erhalten zusätzliche Sichtbarkeit in passenden Suchergebnissen und Empfehlungen. Die Relevanz bleibt entscheidend." },
       { text: "Link zur Anbieterhomepage in jedem hervorgehobenen Kurs", isStrong: true, description: "Jeder hervorgehobene Kurs kann direkt auf die Homepage des Anbieters verlinken." },

@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { AlertCircle, CheckCircle, Loader, Lock, Mail, Phone, User } from 'lucide-react';
 import { formatChfAmount } from '../lib/leadPaywall';
+import { goTo, useNoIndex } from '../lib/leadPageHelpers';
 
 const MAX_PENDING_RETRIES = 5;
 
@@ -13,36 +14,7 @@ function readParams(search) {
   };
 }
 
-function goTo(path, view, setView) {
-  window.history.pushState({ view }, document.title, path);
-  if (typeof setView === 'function') setView(view);
-  window.scrollTo({ top: 0, behavior: 'smooth' });
-}
-
-function useNoIndex(title) {
-  useEffect(() => {
-    const previousTitle = document.title;
-    const existing = Array.from(document.head.querySelectorAll('meta[name="robots"]'));
-    const previous = existing.map((tag) => ({ tag, content: tag.getAttribute('content') }));
-    existing.forEach((tag) => tag.remove());
-    const robots = document.createElement('meta');
-    robots.setAttribute('name', 'robots');
-    robots.setAttribute('content', 'noindex,nofollow');
-    document.head.appendChild(robots);
-    document.title = `${title} | KursNavi`;
-    return () => {
-      robots.remove();
-      previous.forEach(({ tag, content }) => {
-        if (content === null) tag.removeAttribute('content');
-        else tag.setAttribute('content', content);
-        document.head.appendChild(tag);
-      });
-      document.title = previousTitle;
-    };
-  }, [title]);
-}
-
-function Shell({ icon, iconClass, title, children }) {
+export function Shell({ icon, iconClass, title, children }) {
   return (
     <main className="min-h-[70vh] flex items-center justify-center px-4 py-12">
       <section className="bg-white p-8 rounded-2xl shadow-xl max-w-lg w-full border border-gray-100" aria-labelledby="lead-unlock-title">
@@ -164,6 +136,18 @@ export default function LeadUnlockPage({ setView }) {
           <a href={retryUrl} className="block w-full text-center bg-primary text-white py-3 rounded-lg font-bold hover:bg-orange-600 transition">Erneut versuchen</a>
         )}
         <p className="text-sm text-gray-500 text-center mt-4">Bei Fragen: <a href="mailto:info@kursnavi.ch" className="text-primary font-semibold hover:underline">info@kursnavi.ch</a></p>
+      </Shell>
+    );
+  }
+
+  if (status === 'declined' || state.lead?.status === 'declined') {
+    return (
+      <Shell icon={<AlertCircle className="w-9 h-9" aria-hidden="true" />} iconClass="bg-gray-100 text-gray-500" title="Anfrage abgesagt">
+        <p className="text-gray-600 text-center">
+          Diese Anfrage hast du bereits kostenlos abgesagt. Sie kann nicht mehr freigeschaltet werden.
+          {state.lead && ' Falls dabei trotzdem eine Zahlung ausgelöst wurde, erstatten wir sie automatisch zurück.'}
+        </p>
+        {dashboardButton}
       </Shell>
     );
   }

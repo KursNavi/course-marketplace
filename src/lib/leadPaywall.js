@@ -24,13 +24,39 @@ export const LEAD_QUOTAS = Object.freeze({
 
 /** Preise der Freischaltung in Rappen (CHF × 100). */
 export const LEAD_UNLOCK_PRICES_CENTS = Object.freeze({
+  /** Firmen-Teamevent, Kurspreis ab CHF 100 pro Person oder «Preis auf Anfrage» */
   teamEvent: 4900,
+  /** Firmen-Teamevent, Kurspreis unter CHF 100 pro Person oder ausdrücklich kostenlos */
+  teamEventLow: 2500,
+  /** Kurspreis ab CHF 500 oder «Preis auf Anfrage» */
   highValueCourse: 3500,
-  standard: 1500,
+  /** Kurspreis CHF 250 – 499.99 */
+  upperCourse: 1500,
+  /** Kurspreis CHF 100 – 249.99 */
+  midCourse: 1000,
+  /** Kurspreis unter CHF 100 oder ausdrücklich kostenlos */
+  lowCourse: 500,
 });
 
-/** Ab diesem Kurspreis (CHF) gilt der höhere Einzelanfrage-Preis. */
+/**
+ * Staffel für Einzelanfragen mit transparentem Kurspreis: Der erste Eintrag,
+ * dessen Obergrenze (exklusiv, CHF) über dem Kurspreis liegt, gilt. Darüber
+ * gilt highValueCourse.
+ */
+export const LEAD_UNLOCK_PRICE_TIERS = Object.freeze([
+  Object.freeze({ belowPriceChf: 100, cents: LEAD_UNLOCK_PRICES_CENTS.lowCourse }),
+  Object.freeze({ belowPriceChf: 250, cents: LEAD_UNLOCK_PRICES_CENTS.midCourse }),
+  Object.freeze({ belowPriceChf: 500, cents: LEAD_UNLOCK_PRICES_CENTS.upperCourse }),
+]);
+
+/** Unter diesem Kurspreis pro Person (CHF) gilt der günstigere Teamevent-Preis. */
+export const TEAM_EVENT_LOW_PRICE_BELOW_CHF = 100;
+
+/** Ab diesem Kurspreis (CHF) gilt der höchste Einzelanfrage-Preis. */
 export const HIGH_VALUE_COURSE_MIN_PRICE_CHF = 500;
+
+/** Günstigster Freischaltpreis — für "ab CHF 5"-Hinweise. */
+export const LEAD_UNLOCK_MIN_PRICE_CENTS = Math.min(...Object.values(LEAD_UNLOCK_PRICES_CENTS));
 
 /** Zeitzone für "aktueller Kalendermonat". */
 export const LEAD_QUOTA_TIME_ZONE = 'Europe/Zurich';
@@ -105,10 +131,15 @@ export function isLeadQuotaExhausted(tier, used) {
 
 /**
  * Preis der Freischaltung in Rappen.
- *  - Firmen-Teamevent / Privatgruppe: CHF 49
- *  - Einzelanfrage, transparenter Kurspreis unter CHF 500: CHF 15
+ *  - Firmen-Teamevent / Privatgruppe, Kurspreis unter CHF 100 pro Person
+ *    (inkl. ausdrücklich kostenloser Kurse):              CHF 25
+ *  - Firmen-Teamevent / Privatgruppe, Kurspreis ab CHF 100 pro Person
+ *    oder "Preis auf Anfrage":                            CHF 49
+ *  - Einzelanfrage, Kurspreis unter CHF 100:              CHF 5
  *    (inkl. ausdrücklich kostenloser Kurse: Preis 0 mit `free_reason`)
- *  - Einzelanfrage, Kurspreis ab CHF 500 oder "Preis auf Anfrage": CHF 35
+ *  - Einzelanfrage, Kurspreis CHF 100 – 249.99:           CHF 10
+ *  - Einzelanfrage, Kurspreis CHF 250 – 499.99:           CHF 15
+ *  - Einzelanfrage, Kurspreis ab CHF 500 / "auf Anfrage": CHF 35
  *
  * "Preis auf Anfrage" ist in `courses` als `price` NULL/leer oder als
  * `price = 0` ohne `free_reason` gespeichert (siehe getPriceLabel in
@@ -116,12 +147,18 @@ export function isLeadQuotaExhausted(tier, used) {
  * Schlupfloch um den höheren Preis.
  */
 export function leadUnlockPriceCents({ leadIntent, coursePrice, freeReason } = {}) {
-  if (leadIntent === 'team_event') return LEAD_UNLOCK_PRICES_CENTS.teamEvent;
   const hasPrice = coursePrice !== null && coursePrice !== undefined && String(coursePrice).trim() !== '';
   const price = hasPrice ? Number(coursePrice) : Number.NaN;
   const explicitlyFree = price === 0 && String(freeReason ?? '').trim() !== '';
-  const transparentLowPrice = price > 0 && price < HIGH_VALUE_COURSE_MIN_PRICE_CHF;
-  if (transparentLowPrice || explicitlyFree) return LEAD_UNLOCK_PRICES_CENTS.standard;
+  if (leadIntent === 'team_event') {
+    const lowPriced = explicitlyFree || (price > 0 && price < TEAM_EVENT_LOW_PRICE_BELOW_CHF);
+    return lowPriced ? LEAD_UNLOCK_PRICES_CENTS.teamEventLow : LEAD_UNLOCK_PRICES_CENTS.teamEvent;
+  }
+  if (explicitlyFree) return LEAD_UNLOCK_PRICES_CENTS.lowCourse;
+  if (price > 0) {
+    const tier = LEAD_UNLOCK_PRICE_TIERS.find((entry) => price < entry.belowPriceChf);
+    if (tier) return tier.cents;
+  }
   return LEAD_UNLOCK_PRICES_CENTS.highValueCourse;
 }
 
@@ -130,6 +167,23 @@ export function formatChfAmount(cents) {
   const value = Number(cents) / 100;
   return Number.isInteger(value) ? String(value) : value.toFixed(2);
 }
+
+const chf = (cents) => `CHF ${formatChfAmount(cents)}`;
+
+/** Kurzhinweis für Paketkarten: "ab CHF 5 pro Freischaltung". */
+export const LEAD_UNLOCK_FROM_PRICE_TEXT = `ab ${chf(LEAD_UNLOCK_MIN_PRICE_CENTS)} pro Freischaltung`;
+
+/**
+ * Vollständige Preisstaffel als Satz (FAQ, Tooltips). Wird aus den Zahlen
+ * oben erzeugt, damit Text und Abrechnung nie auseinanderlaufen.
+ */
+export const LEAD_UNLOCK_PRICE_SUMMARY = [
+  `${chf(LEAD_UNLOCK_PRICES_CENTS.lowCourse)} bei Kursen unter CHF ${LEAD_UNLOCK_PRICE_TIERS[0].belowPriceChf} und kostenlosen Kursen`,
+  `${chf(LEAD_UNLOCK_PRICES_CENTS.midCourse)} ab CHF ${LEAD_UNLOCK_PRICE_TIERS[0].belowPriceChf}`,
+  `${chf(LEAD_UNLOCK_PRICES_CENTS.upperCourse)} ab CHF ${LEAD_UNLOCK_PRICE_TIERS[1].belowPriceChf}`,
+  `${chf(LEAD_UNLOCK_PRICES_CENTS.highValueCourse)} ab CHF ${HIGH_VALUE_COURSE_MIN_PRICE_CHF} oder bei «Preis auf Anfrage»`,
+  `${chf(LEAD_UNLOCK_PRICES_CENTS.teamEventLow)} bzw. ${chf(LEAD_UNLOCK_PRICES_CENTS.teamEvent)} bei Firmen-Teamevents (unter/ab CHF ${TEAM_EVENT_LOW_PRICE_BELOW_CHF} pro Person).`,
+].join(', ');
 
 /** Kurzer, kundenfreundlicher Satz zum Kontingent, z. B. für Mails. */
 export function describeLeadQuota(tier) {
@@ -145,3 +199,23 @@ export function describeLeadQuota(tier) {
 
 /** Pfad der Bestätigungs- bzw. Freischaltseite im Frontend. */
 export const LEAD_UNLOCK_PAGE_PATH = '/anfrage-freischalten';
+
+/**
+ * Pfad der Absage-Bestätigungsseite. Der Link in der Vorschau-Mail öffnet nur
+ * diese Seite (GET, ändert nichts) — abgesagt wird erst per POST nach Klick
+ * auf den Bestätigungs-Button. Mail-Scanner und Link-Prefetch lösen also
+ * keine Absage aus.
+ */
+export const LEAD_DECLINE_PAGE_PATH = '/anfrage-absagen';
+
+/** Optionale Absagegründe (Wert → Beschriftung). Nur für Statistik/Admin. */
+export const LEAD_DECLINE_REASONS = Object.freeze({
+  date_mismatch: 'Termin passt nicht',
+  not_a_fit: 'Passt nicht zum Angebot',
+  fully_booked: 'Ausgebucht',
+});
+
+export function normalizeLeadDeclineReason(value) {
+  const reason = String(value ?? '').trim();
+  return Object.prototype.hasOwnProperty.call(LEAD_DECLINE_REASONS, reason) ? reason : null;
+}
