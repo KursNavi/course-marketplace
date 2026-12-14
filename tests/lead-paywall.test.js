@@ -72,15 +72,34 @@ describe('Preisstaffel der Freischaltung', () => {
     expect(leadUnlockPriceCents({ coursePrice: '100' })).toBe(1000);
   });
 
-  it('Kurspreis unter CHF 100 kostet CHF 5', () => {
+  it('Kurspreis über CHF 0 und unter CHF 100 (1 – 99.99) kostet CHF 5', () => {
     expect(leadUnlockPriceCents({ leadIntent: 'single_inquiry', coursePrice: 99.99 })).toBe(500);
     expect(leadUnlockPriceCents({ coursePrice: '80.00' })).toBe(500);
     expect(leadUnlockPriceCents({ coursePrice: 1 })).toBe(500);
+    expect(leadUnlockPriceCents({ coursePrice: '1.00' })).toBe(500);
+    expect(leadUnlockPriceCents({ coursePrice: 0.5 })).toBe(500);
+    // free_reason ändert bei bezahlten Kursen nichts
+    expect(leadUnlockPriceCents({ coursePrice: 45, freeReason: 'Schnupperlektion' })).toBe(500);
   });
 
-  it('ausdrücklich kostenloser Kurs (Preis 0 mit free_reason) kostet CHF 5', () => {
-    expect(leadUnlockPriceCents({ leadIntent: 'single_inquiry', coursePrice: 0, freeReason: 'Schnupperlektion' })).toBe(500);
-    expect(leadUnlockPriceCents({ coursePrice: '0', freeReason: 'Gemeinnütziger Verein' })).toBe(500);
+  it('Einzelanfrage bei ausdrücklich kostenlosem Kurs (Preis 0 mit free_reason) kostet CHF 15', () => {
+    expect(leadUnlockPriceCents({ leadIntent: 'single_inquiry', coursePrice: 0, freeReason: 'Schnupperlektion' })).toBe(1500);
+    expect(leadUnlockPriceCents({ leadIntent: null, coursePrice: 0, freeReason: 'Infoabend' })).toBe(1500);
+    expect(leadUnlockPriceCents({ coursePrice: '0', freeReason: 'Gemeinnütziger Verein' })).toBe(1500);
+    expect(leadUnlockPriceCents({ coursePrice: '0.00', freeReason: 'Probelektion' })).toBe(1500);
+  });
+
+  it('ausdrücklicher Gratiskurs: Einzelanfrage CHF 15, Teamevent CHF 25', () => {
+    const free = { coursePrice: 0, freeReason: 'Schnupperabend' };
+    expect(leadUnlockPriceCents({ ...free, leadIntent: 'single_inquiry' })).toBe(1500);
+    expect(leadUnlockPriceCents({ ...free, leadIntent: 'team_event' })).toBe(2500);
+  });
+
+  it('Preis 0 ohne Begründung bleibt «Preis auf Anfrage»: Einzelanfrage CHF 35, Teamevent CHF 49', () => {
+    expect(leadUnlockPriceCents({ leadIntent: 'single_inquiry', coursePrice: 0 })).toBe(3500);
+    expect(leadUnlockPriceCents({ leadIntent: 'single_inquiry', coursePrice: '0', freeReason: '' })).toBe(3500);
+    expect(leadUnlockPriceCents({ leadIntent: 'team_event', coursePrice: 0 })).toBe(4900);
+    expect(leadUnlockPriceCents({ leadIntent: 'team_event', coursePrice: '0', freeReason: '' })).toBe(4900);
   });
 
   it('Grenzwerte der Staffel: 99.99 / 100 / 249.99 / 250 / 499.99 / 500', () => {
@@ -103,7 +122,7 @@ describe('Preisstaffel der Freischaltung', () => {
   it('Texte der Staffel werden aus den Zahlen erzeugt', () => {
     expect(LEAD_UNLOCK_FROM_PRICE_TEXT).toBe('ab CHF 5 pro Freischaltung');
     expect(LEAD_UNLOCK_PRICE_SUMMARY).toBe(
-      'CHF 5 bei Kursen unter CHF 100 und kostenlosen Kursen, CHF 10 ab CHF 100, CHF 15 ab CHF 250, CHF 35 ab CHF 500 oder bei «Preis auf Anfrage», CHF 25 bzw. CHF 49 bei Firmen-Teamevents (unter/ab CHF 100 pro Person).',
+      'CHF 5 bei Kursen unter CHF 100, CHF 10 bei CHF 100–249, CHF 15 bei CHF 250–499 sowie bei Gratis-/Schnupperkursen, CHF 35 ab CHF 500 oder bei «Preis auf Anfrage», CHF 25 bzw. CHF 49 bei Firmen-Teamevents (unter/ab CHF 100 pro Person).',
     );
   });
 
