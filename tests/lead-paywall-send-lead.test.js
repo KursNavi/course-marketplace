@@ -239,11 +239,11 @@ describe('Kontingent erschöpft', () => {
     expect(mail('lead-preview-to-provider').html).toContain('Kontaktdaten jetzt freischalten (CHF 35)');
   });
 
-  it('Preis CHF 5 bei ausdrücklich kostenlosem Kurs (Preis 0 mit free_reason)', async () => {
+  it('Preis CHF 15 bei ausdrücklich kostenlosem Kurs (Preis 0 mit free_reason)', async () => {
     seed({ tier: 'basic', includedLeads: 3, coursePrice: 0, freeReason: 'Schnupperabend' });
     await sendLead();
-    expect(newLead().unlock_price_cents).toBe(500);
-    expect(mail('lead-preview-to-provider').html).toContain('Kontaktdaten jetzt freischalten (CHF 5)');
+    expect(newLead().unlock_price_cents).toBe(1500);
+    expect(mail('lead-preview-to-provider').html).toContain('Kontaktdaten jetzt freischalten (CHF 15)');
   });
 
   it.each([
