@@ -3,7 +3,8 @@ import { Search, ChevronRight, ChevronDown, Filter, User, X, Shield, MapPin, Che
 import { LocationDropdown, LanguageDropdown, DeliveryTypeFilter, SaeulenFilter, KursartFilter } from './Filters';
 import { PRIVAT_KURSART_ICONS, KINDER_KURSART_ICONS } from '../lib/kursartIcons';
 import { Globe } from 'lucide-react';
-import { CATEGORY_TYPES, AGE_GROUPS, COURSE_LEVELS, DELIVERY_TYPES, SEGMENT_CONFIG, TYPE_DISPLAY_LABELS, BERUF_SAEULEN, PRIVAT_KURSARTEN, KINDER_KURSARTEN, NEW_TAXONOMY } from '../lib/constants';
+import { CATEGORY_TYPES, AGE_GROUPS, COURSE_LEVELS, DELIVERY_TYPES, SEGMENT_CONFIG, TYPE_DISPLAY_LABELS, NEW_TAXONOMY } from '../lib/constants';
+import { PRIVAT_KURSART_GROUPS, KINDER_KURSART_GROUPS, getKursartFilterLabel } from '../lib/kursartGroups';
 import { formatPriceCHF, getPriceLabel } from '../lib/formatPrice';
 import { useTaxonomy } from '../hooks/useTaxonomy';
 import { BASE_URL, buildCoursePath } from '../lib/siteConfig';
@@ -910,7 +911,7 @@ const SearchPageView = ({
                                     )}
                                     {selectedSaule && (
                                         <span onClick={() => setSelectedSaule('')} className="text-xs bg-blue-100 text-blue-800 px-2 py-1 rounded-md font-bold cursor-pointer hover:bg-blue-200 flex items-center">
-                                            {BERUF_SAEULEN[selectedSaule]?.shortDe || selectedSaule} <X className="w-3 h-3 ml-1 opacity-50" />
+                                            {getKursartFilterLabel(selectedSaule, 'professionell')} <X className="w-3 h-3 ml-1 opacity-50" />
                                         </span>
                                     )}
                                     {searchArea && (
@@ -1213,7 +1214,8 @@ const SearchPageView = ({
                             {/* Kursart — Privat & Hobby */}
                             {(searchType === 'privat' || searchType === 'privat_hobby') && (
                                 <KursartFilter
-                                    kursarten={PRIVAT_KURSARTEN}
+                                    groups={PRIVAT_KURSART_GROUPS}
+                                    segment="privat"
                                     icons={PRIVAT_KURSART_ICONS}
                                     selectedKursart={selectedKursart}
                                     setSelectedKursart={setSelectedKursart}
@@ -1223,7 +1225,8 @@ const SearchPageView = ({
                             {/* Kursart — Kinder & Jugend */}
                             {(searchType === 'kinder' || searchType === 'kinder_jugend') && (
                                 <KursartFilter
-                                    kursarten={KINDER_KURSARTEN}
+                                    groups={KINDER_KURSART_GROUPS}
+                                    segment="kinder"
                                     icons={KINDER_KURSART_ICONS}
                                     selectedKursart={selectedKursart}
                                     setSelectedKursart={setSelectedKursart}

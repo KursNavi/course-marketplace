@@ -11,15 +11,19 @@ test.describe('Mobile Navigation (app-e2e)', () => {
     const hamburger = nav.getByRole('button', { name: 'Menü öffnen' });
     await hamburger.click();
 
-    // Mobile menu should open — nav items become visible
-    await expect(page.getByRole('button', { name: "So funktioniert's" })).toBeVisible({ timeout: 3_000 });
+    // Mobile menu should open — the simplified nav items become visible
+    // («So funktioniert's» und «Neuigkeiten» stehen seit 17.12.2026 nur noch im Footer).
+    const kursAnbieten = nav.getByRole('link', { name: 'Kurs anbieten' });
+    await expect(kursAnbieten).toBeVisible({ timeout: 3_000 });
+    await expect(nav.getByRole('link', { name: 'Anbieter', exact: true })).toBeVisible();
+    await expect(nav.getByRole('link', { name: 'Teamevents' })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Anmelden' })).toBeVisible();
 
-    // Navigate to "So funktioniert's"
-    await page.getByRole('button', { name: "So funktioniert's" }).click();
+    // Navigate to «Kurs anbieten»
+    await kursAnbieten.click();
 
-    // Should navigate to /how-it-works
-    await expect(page).toHaveURL(/how-it-works/, { timeout: 5_000 });
+    // Should navigate to /teacher-hub
+    await expect(page).toHaveURL(/teacher-hub/, { timeout: 5_000 });
     await expect(page.locator('h1').first()).toBeVisible({ timeout: 10_000 });
   });
 
@@ -30,14 +34,15 @@ test.describe('Mobile Navigation (app-e2e)', () => {
 
     const hamburger = nav.getByRole('button', { name: 'Menü öffnen' });
     await hamburger.click();
-    await expect(page.getByRole('button', { name: 'Neuigkeiten' })).toBeVisible({ timeout: 3_000 });
+    const anbieter = nav.getByRole('link', { name: 'Anbieter', exact: true });
+    await expect(anbieter).toBeVisible({ timeout: 3_000 });
 
-    // Navigate to blog
-    await page.getByRole('button', { name: 'Neuigkeiten' }).click();
-    await expect(page).toHaveURL(/blog/, { timeout: 5_000 });
+    // Navigate to the provider search
+    await anbieter.click();
+    await expect(page).toHaveURL(/\/search\?.*tab=anbieter/, { timeout: 5_000 });
 
     // After navigation, the hamburger menu should be closed
     await page.waitForTimeout(500);
-    await expect(page.getByRole('button', { name: "So funktioniert's" })).not.toBeVisible();
+    await expect(nav.getByRole('link', { name: 'Kurs anbieten' })).not.toBeVisible();
   });
 });

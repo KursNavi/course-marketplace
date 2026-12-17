@@ -1,9 +1,8 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { Menu, X, Globe, LogOut, LayoutDashboard, ChevronDown, Mail, ArrowRight, Check, Loader2, Shield, Sparkles } from 'lucide-react';
-import { isAiSearchEntryVisible } from '../lib/aiSearch/previewGuard';
+import { Menu, X, Globe, LogOut, LayoutDashboard, ChevronDown, Mail, ArrowRight, Check, Loader2, Shield, Users } from 'lucide-react';
 import { SEGMENT_CONFIG } from '../lib/constants';
 import { CareerIcon, PrivateHobbyIcon, ChildrenYouthIcon } from '../lib/segmentIcons';
-import { MegaMenu, MobileMenuCategory } from './MegaMenu';
+import { shouldHandleClientNavigation } from '../lib/navigation';
 import { trackNewsletterSignup } from '../lib/analytics';
 import { trackContentsquareNewsletterSuccess } from '../lib/contentsquare';
 import { subscribeToNewsletter, suppressNewsletterPopupForever } from '../lib/newsletter';
@@ -23,14 +22,12 @@ export const KursNaviLogo = ({ className }) => (
 
 export const Navbar = ({ t, user, lang = 'de', setLang, setView, handleLogout, setShowResults, setSelectedCatPath }) => {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
-  // KI-Suche: auf Vorschauadressen; auf kursnavi.ch nur nach Produktionsfreischaltung.
-  const showAiSearch = isAiSearchEntryVisible();
   const [langMenuOpen, setLangMenuOpen] = useState(false);
   const [activeSegment, setActiveSegment] = useState(null);
   const [activePath, setActivePath] = useState(window.location.pathname);
-  const [anbieterMenuOpen, setAnbieterMenuOpen] = useState(false);
-  const [mobileAnbieterOpen, setMobileAnbieterOpen] = useState(false);
-  const anbieterTimeoutRef = useRef(null);
+  const [activeTab, setActiveTab] = useState(() => new URLSearchParams(window.location.search).get('tab'));
+  const [discoverMenuOpen, setDiscoverMenuOpen] = useState(false);
+  const discoverTimeoutRef = useRef(null);
 
   // Detect active segment from URL
   useEffect(() => {
@@ -40,6 +37,7 @@ export const Navbar = ({ t, user, lang = 'de', setLang, setView, handleLogout, s
       const path = window.location.pathname;
 
       setActivePath(path);
+      setActiveTab(params.get('tab'));
 
       // Only show active segment on search page
       if (path === '/search' && type) {
@@ -65,12 +63,18 @@ export const Navbar = ({ t, user, lang = 'de', setLang, setView, handleLogout, s
     };
   }, []);
 
-  // Segment navigation buttons config
-  const segmentButtons = [
-    { key: 'beruflich', label: t.nav_professional, Icon: CareerIcon, config: SEGMENT_CONFIG.beruflich },
-    { key: 'privat_hobby', label: t.nav_private, Icon: PrivateHobbyIcon, config: SEGMENT_CONFIG.privat_hobby },
-    { key: 'kinder_jugend', label: t.nav_kids, Icon: ChildrenYouthIcon, config: SEGMENT_CONFIG.kinder_jugend },
+  // «Kurse entdecken»: drei Segmente plus Teamevents. Das Segment führt direkt
+  // in die Kurssuche, «Übersicht» auf die bestehende Segment-Landingpage.
+  // (Sprint 4: «Live-Praxiskurse» kommt als 5. Hauptpunkt per Feature-Flag dazu.)
+  const discoverItems = [
+    { key: 'beruflich', label: t.nav_professional, Icon: CareerIcon, config: SEGMENT_CONFIG.beruflich, href: '/search?type=beruflich', overviewHref: '/professional' },
+    { key: 'privat_hobby', label: t.nav_private, Icon: PrivateHobbyIcon, config: SEGMENT_CONFIG.privat_hobby, href: '/search?type=privat_hobby', overviewHref: '/private' },
+    { key: 'kinder_jugend', label: t.nav_kids, Icon: ChildrenYouthIcon, config: SEGMENT_CONFIG.kinder_jugend, href: '/search?type=kinder_jugend', overviewHref: '/children' },
+    { key: 'teamevents', label: 'Teamevents', Icon: Users, config: SEGMENT_CONFIG.privat_hobby, href: '/teamevents-kreativ', overviewHref: null },
   ];
+  const isAnbieterActive = activePath === '/search' && activeTab === 'anbieter';
+  const isDiscoverActive = (activePath === '/search' && Boolean(activeSegment) && !isAnbieterActive) || activePath === '/teamevents-kreativ';
+  const isOfferActive = activePath === '/teacher-hub' || activePath === '/kurs-anbieten';
 
   // Using text codes instead of flags for Windows compatibility
   const languages = [
@@ -119,17 +123,16 @@ export const Navbar = ({ t, user, lang = 'de', setLang, setView, handleLogout, s
     window.history.pushState({ view: viewName }, '', url);
   };
 
-  // Navigate to Anbieter tab in integrated search with a pre-selected segment.
-  // Preserve existing URL params (e.g. q) so the search query is not lost.
-  const navToAnbieter = (segmentKey) => {
-    setAnbieterMenuOpen(false);
+  // Echte Links (crawlbar, Mittelklick öffnet neuen Tab); normaler Klick
+  // navigiert ohne Neuladen.
+  const navToHref = (event, href, state = {}) => {
+    if (event && !shouldHandleClientNavigation(event)) return;
+    event?.preventDefault();
+    setDiscoverMenuOpen(false);
     setMobileMenuOpen(false);
-    setMobileAnbieterOpen(false);
     window.scrollTo(0, 0);
-    const params = new URLSearchParams(window.location.search);
-    params.set('tab', 'anbieter');
-    params.set('type', segmentKey);
-    window.history.pushState({ view: 'search' }, '', `/search?${params.toString()}`);
+    window.history.pushState(state, '', href);
+    window.dispatchEvent(new Event('locationchange'));
   };
 
   return (
@@ -148,68 +151,74 @@ export const Navbar = ({ t, user, lang = 'de', setLang, setView, handleLogout, s
               </span>
             </button>
 
-            <div className="hidden lg:ml-10 lg:flex lg:items-center">
-              {/* Kategorie-Gruppe */}
-              <div className="flex items-center gap-6">
-                {segmentButtons.map(({ key, label, Icon, config }) => {
-                  const isActive = activeSegment === key;
-                  return (
-                    <MegaMenu
-                      key={key}
-                      categoryKey={key}
-                      label={label}
-                      Icon={Icon}
-                      config={config}
-                      isActive={isActive}
-                      lang={lang}
-                    />
-                  );
-                })}
-              </div>
-
-              {/* Trenner 1 */}
-              <div className="h-6 border-l border-borderSubtle mx-4"></div>
-
-              {/* Anbietersuche Dropdown — eigenstaendig, wie im Entwurf */}
+            <div className="hidden lg:ml-10 lg:flex lg:items-center lg:gap-7">
+              {/* 1) Kurse entdecken */}
               <div
                 className="relative"
-                onMouseEnter={() => { if (anbieterTimeoutRef.current) clearTimeout(anbieterTimeoutRef.current); setAnbieterMenuOpen(true); }}
-                onMouseLeave={() => { anbieterTimeoutRef.current = setTimeout(() => setAnbieterMenuOpen(false), 150); }}
+                onMouseEnter={() => { if (discoverTimeoutRef.current) clearTimeout(discoverTimeoutRef.current); setDiscoverMenuOpen(true); }}
+                onMouseLeave={() => { discoverTimeoutRef.current = setTimeout(() => setDiscoverMenuOpen(false), 150); }}
               >
-                <span className="flex items-center py-2 text-sm font-medium text-gray-500 hover:text-primary transition-colors font-sans cursor-default select-none">
-                  {t.nav_providers || 'Anbieter finden'}
-                  <ChevronDown className={`w-3 h-3 ml-1 transition-transform duration-200 ${anbieterMenuOpen ? 'rotate-180' : ''}`} />
-                </span>
-                {anbieterMenuOpen && (
-                  <div data-testid="anbieter-dropdown" className="absolute left-0 top-full mt-1 w-56 bg-white rounded-xl shadow-2xl border border-gray-100 py-2 z-50 animate-in fade-in slide-in-from-top-2 duration-200">
-                    {segmentButtons.map(({ key, label, Icon, config }) => (
-                      <button
-                        key={key}
-                        onClick={() => navToAnbieter(key)}
-                        className={`w-full text-left px-4 py-3 flex items-center gap-3 ${config.hoverBg} transition-colors`}
-                      >
-                        <div className={`p-1.5 rounded-lg ${config.bgLight}`}>
-                          <Icon className={`w-4 h-4 ${config.text}`} />
-                        </div>
-                        <span className="text-gray-700 text-sm font-medium">{label}</span>
-                      </button>
+                <button
+                  type="button"
+                  data-testid="nav-discover"
+                  aria-haspopup="true"
+                  aria-expanded={discoverMenuOpen}
+                  onClick={() => setDiscoverMenuOpen((open) => !open)}
+                  onKeyDown={(e) => { if (e.key === 'Escape') setDiscoverMenuOpen(false); }}
+                  className={`flex items-center py-2 text-sm font-semibold transition-colors font-sans whitespace-nowrap ${isDiscoverActive ? 'text-primary' : 'text-gray-700 hover:text-primary'}`}
+                >
+                  Kurse entdecken
+                  <ChevronDown className={`w-3.5 h-3.5 ml-1 transition-transform duration-200 ${discoverMenuOpen ? 'rotate-180' : ''}`} />
+                </button>
+                {discoverMenuOpen && (
+                  <div data-testid="discover-dropdown" className="absolute left-0 top-full mt-1 w-72 bg-white rounded-xl shadow-2xl border border-gray-100 py-2 z-50 animate-in fade-in slide-in-from-top-2 duration-200">
+                    {discoverItems.map(({ key, label, Icon, config, href, overviewHref }) => (
+                      <div key={key} className={`flex items-center ${config.hoverBg} transition-colors`}>
+                        <a
+                          href={href}
+                          data-testid={`nav-discover-${key}`}
+                          onClick={(e) => navToHref(e, href, { view: key === 'teamevents' ? 'team-events' : 'search' })}
+                          className="flex-1 px-4 py-3 flex items-center gap-3"
+                        >
+                          <span className={`p-1.5 rounded-lg ${config.bgLight}`}>
+                            <Icon className={`w-4 h-4 ${config.text}`} />
+                          </span>
+                          <span className="text-gray-800 text-sm font-medium">{label}</span>
+                        </a>
+                        {overviewHref && (
+                          <a
+                            href={overviewHref}
+                            onClick={(e) => navToHref(e, overviewHref)}
+                            className="mr-3 text-xs text-gray-400 hover:text-gray-700 underline-offset-2 hover:underline"
+                          >
+                            Übersicht
+                          </a>
+                        )}
+                      </div>
                     ))}
                   </div>
                 )}
               </div>
 
-              {/* Trenner 2 */}
-              <div className="h-6 border-l border-borderSubtle mx-4"></div>
+              {/* 2) Anbieter */}
+              <a
+                href="/search?tab=anbieter"
+                data-testid="nav-anbieter"
+                onClick={(e) => navToHref(e, '/search?tab=anbieter', { view: 'search' })}
+                className={`text-sm transition-colors font-sans whitespace-nowrap ${isAnbieterActive ? 'text-primary font-semibold' : 'text-gray-700 font-semibold hover:text-primary'}`}
+              >
+                Anbieter
+              </a>
 
-              {/* Sekundaer-Gruppe */}
-              <div className="flex items-center gap-6">
-                {showAiSearch && (
-                  <button onClick={() => navTo('ai-search')} data-testid="nav-ai-search" className="flex items-center gap-1 text-primary hover:text-petrol text-sm font-semibold transition-colors font-sans whitespace-nowrap"><Sparkles className="w-4 h-4" />KI-Suche</button>
-                )}
-                <button onClick={() => navTo('how-it-works')} className="text-gray-500 hover:text-primary text-sm font-medium transition-colors font-sans whitespace-nowrap">{t.nav_howitworks}</button>
-                <button onClick={() => navTo('teacher-hub')} className={`${activePath === "/teacher-hub" ? "text-orange-600 font-bold" : "text-gray-500 font-medium hover:text-primary"} text-sm transition-colors font-sans whitespace-nowrap`}>{t.nav_for_providers}</button>
-                <button onClick={() => navTo('blog')} className="text-gray-500 hover:text-primary text-sm font-medium transition-colors font-sans whitespace-nowrap">{t.nav_news}</button>
-              </div>
+              {/* 3) Kurs anbieten (ab Sprint 1: /kurs-anbieten) */}
+              <a
+                href="/teacher-hub"
+                data-testid="nav-kurs-anbieten"
+                onClick={(e) => navToHref(e, '/teacher-hub', { view: 'teacher-hub' })}
+                className={`text-sm transition-colors font-sans whitespace-nowrap ${isOfferActive ? 'text-orange-600 font-bold' : 'text-gray-700 font-semibold hover:text-primary'}`}
+              >
+                Kurs anbieten
+              </a>
             </div>
           </div>
 
@@ -275,52 +284,36 @@ export const Navbar = ({ t, user, lang = 'de', setLang, setView, handleLogout, s
       {mobileMenuOpen && (
         <div className="lg:hidden bg-white border-t border-gray-100 absolute w-full left-0 shadow-xl h-screen overflow-y-auto pb-20">
           <div className="pt-2 pb-3">
-            {segmentButtons.map(({ key, label, Icon, config }) => {
-              const isActive = activeSegment === key;
-              return (
-                <MobileMenuCategory
+            <p className="px-5 pt-2 pb-1 text-xs font-bold text-gray-400 uppercase tracking-wide font-heading">Kurse entdecken</p>
+            <div className="px-2 space-y-1">
+              {discoverItems.map(({ key, label, Icon, config, href }) => (
+                <a
                   key={key}
-                  categoryKey={key}
-                  label={label}
-                  Icon={Icon}
-                  config={config}
-                  isActive={isActive}
-                  lang={lang}
-                  onClose={() => setMobileMenuOpen(false)}
-                />
-              );
-            })}
-            <div className="px-2 space-y-1 mt-2">
-            {showAiSearch && (
-              <button onClick={() => navTo('ai-search')} className="flex items-center gap-2 w-full text-left px-3 py-2 rounded-md text-base font-semibold text-primary hover:bg-primaryLight font-sans"><Sparkles className="w-4 h-4" />KI-Suche</button>
-            )}
-            <button onClick={() => navTo('how-it-works')} className="block w-full text-left px-3 py-2 rounded-md text-base font-medium text-gray-700 hover:bg-primaryLight hover:text-primary font-sans">{t.nav_howitworks}</button>
-            <button onClick={() => navTo('blog')} className="block w-full text-left px-3 py-2 rounded-md text-base font-medium text-gray-700 hover:bg-primaryLight hover:text-primary font-sans">{t.nav_news}</button>
-            {/* Anbietersuche expandable */}
-            <div>
-              <button
-                onClick={() => setMobileAnbieterOpen(!mobileAnbieterOpen)}
-                className="flex items-center justify-between w-full text-left px-3 py-2 rounded-md text-base font-medium text-gray-700 hover:bg-primaryLight hover:text-primary font-sans"
-              >
-                {t.nav_providers || 'Anbieter finden'}
-                <ChevronDown className={`w-4 h-4 text-gray-400 transition-transform ${mobileAnbieterOpen ? 'rotate-180' : ''}`} />
-              </button>
-              {mobileAnbieterOpen && (
-                <div className="pl-4 py-1 space-y-1">
-                  {segmentButtons.map(({ key, label, Icon, config }) => (
-                    <button
-                      key={key}
-                      onClick={() => navToAnbieter(key)}
-                      className={`flex items-center gap-2 w-full text-left px-3 py-2 rounded-md text-sm ${config.text} font-medium ${config.hoverBg}`}
-                    >
-                      <Icon className="w-4 h-4" />
-                      {label}
-                    </button>
-                  ))}
-                </div>
-              )}
+                  href={href}
+                  data-testid={`mobile-nav-discover-${key}`}
+                  onClick={(e) => navToHref(e, href, { view: key === 'teamevents' ? 'team-events' : 'search' })}
+                  className={`flex items-center gap-3 w-full text-left px-3 py-2.5 rounded-md text-base font-medium text-gray-700 font-sans ${config.hoverBg}`}
+                >
+                  <Icon className={`w-5 h-5 ${config.text}`} />
+                  {label}
+                </a>
+              ))}
             </div>
-            <button onClick={() => navTo('teacher-hub')} className={`block w-full text-left px-3 py-2 rounded-md text-base font-sans ${activePath === "/teacher-hub" ? "font-bold text-orange-600" : "font-medium text-gray-700 hover:bg-primaryLight hover:text-primary"}`}>{t.nav_for_providers}</button>
+            <div className="px-2 space-y-1 mt-2 border-t border-gray-100 pt-2">
+              <a
+                href="/search?tab=anbieter"
+                onClick={(e) => navToHref(e, '/search?tab=anbieter', { view: 'search' })}
+                className="block w-full text-left px-3 py-2.5 rounded-md text-base font-medium text-gray-700 hover:bg-primaryLight hover:text-primary font-sans"
+              >
+                Anbieter
+              </a>
+              <a
+                href="/teacher-hub"
+                onClick={(e) => navToHref(e, '/teacher-hub', { view: 'teacher-hub' })}
+                className={`block w-full text-left px-3 py-2.5 rounded-md text-base font-sans ${isOfferActive ? 'font-bold text-orange-600' : 'font-medium text-gray-700 hover:bg-primaryLight hover:text-primary'}`}
+              >
+                Kurs anbieten
+              </a>
             </div>
 
             {/* Language switcher temporarily hidden for launch (German only)
@@ -514,7 +507,7 @@ export const Footer = ({ t, setView, showNewsletter = true }) => {
             <li><a href="/blog" onClick={(e) => { e.preventDefault(); navTo('blog'); }} className="hover:text-primary transition-colors">{t.nav_news}</a></li>
             <li><a href="/teamevents-kreativ" onClick={(e) => { e.preventDefault(); window.scrollTo(0, 0); window.history.pushState({}, '', '/teamevents-kreativ'); window.dispatchEvent(new Event('locationchange')); }} className="hover:text-primary transition-colors">Kreative Teamevents</a></li>
             <li><a href="/search?tab=anbieter" onClick={(e) => { e.preventDefault(); window.scrollTo(0, 0); window.history.pushState({ view: 'search' }, '', '/search?tab=anbieter'); window.dispatchEvent(new Event('locationchange')); }} className="hover:text-primary transition-colors">{t.nav_providers || 'Anbieter finden'}</a></li>
-            <li><a href="/teacher-hub" onClick={(e) => { e.preventDefault(); navTo('teacher-hub'); }} className="hover:text-primary transition-colors">{t.nav_for_providers}</a></li>
+            <li><a href="/teacher-hub" onClick={(e) => { e.preventDefault(); navTo('teacher-hub'); }} className="hover:text-primary transition-colors">Kurs anbieten</a></li>
           </ul>
         </div>
         <div>

@@ -1,7 +1,9 @@
-import React, { useState, useEffect, useLayoutEffect, useRef } from 'react';
-import { ArrowLeft, Loader, Calendar, Plus, Trash2, Globe, MapPin, Lightbulb, X, Send, ChevronDown, ChevronUp, Images, Check, Clock, BookOpen, Award, GraduationCap, Upload } from 'lucide-react';
+import React, { useState, useEffect, useLayoutEffect, useRef, useMemo } from 'react';
+import { ArrowLeft, Loader, Calendar, Plus, Trash2, MapPin, Lightbulb, X, Send, ChevronDown, ChevronUp, Images, Check, Upload, Sparkles, Search } from 'lucide-react';
 import { KursNaviLogo } from './Layout';
-import { SWISS_CANTONS, NEW_TAXONOMY, CATEGORY_TYPES, COURSE_LEVELS, DELIVERY_TYPES, COURSE_LANGUAGES, TYPE_DISPLAY_LABELS, BERUF_SAEULEN, PRIVAT_KURSARTEN, KINDER_KURSARTEN } from '../lib/constants';
+import { SWISS_CANTONS, NEW_TAXONOMY, CATEGORY_TYPES, COURSE_LEVELS, COURSE_LANGUAGES, TYPE_DISPLAY_LABELS } from '../lib/constants';
+import { PRIVAT_KURSART_GROUPS, KINDER_KURSART_GROUPS, BERUF_KURSART_GROUPS, isKursartGroupActive, selectKursartGroup, toggleSaeulenGroup } from '../lib/kursartGroups';
+import { searchCategoryEntries, generateFallbackKeywords, normalizeSearchText, objectivesToText, trimKeywordList } from '../lib/courseFormAssist';
 import { supabase } from '../lib/supabase';
 import { useTaxonomy } from '../hooks/useTaxonomy';
 import { computeImageHash, getExistingImageByHash, uploadImageWithHash, getUserCourseImages, deleteImageFromLibrary, isUnsplashUrl, importUnsplashImage, DEFAULT_COURSE_IMAGE } from '../lib/imageUtils';
@@ -139,6 +141,38 @@ const COURSE_FIELD_LIMITS = {
     scheduleDescription: 80,
 };
 
+// Format-Auswahl (delivery_types). Eine Auswahl für den ganzen Kurs — der Ort
+// wird darunter nur noch einmal erfasst, nicht mehr pro Standort-Karte.
+const FORMAT_OPTIONS = [
+    { key: 'presence', label: 'Vor Ort (Präsenz)' },
+    { key: 'online_live', label: 'Online Live (Zoom, etc.)' },
+    { key: 'self_study', label: 'Selbststudium' },
+];
+
+// Bezahlte Pakete: Nur dort wird die Kurs-Webseite öffentlich verlinkt.
+const PAID_TIERS = ['pro', 'premium', 'enterprise'];
+
+const parsePackageTier = (value) => {
+    const v = (value || '').toString().toLowerCase().trim();
+    if (!v) return 'basic';
+    if (v.includes('enterprise')) return 'enterprise';
+    if (v.includes('premium')) return 'premium';
+    if (v === 'pro' || v.startsWith('pro')) return 'pro';
+    return 'basic';
+};
+
+const isBlankPresenceLocation = (loc) => loc?.type === 'presence' && !loc.street?.trim() && !loc.city?.trim() && !loc.canton;
+
+// Kompakte Auswahl-Buttons (Kursart, Format) im Stil der Kurssprache: echte
+// (visuell versteckte) Radio-/Checkbox-Felder, damit Tastatur, Screenreader und
+// sofortiges Speichern nach dem Klick zuverlässig funktionieren.
+const ChoiceChip = ({ active, onChange, children, testId, type = 'radio', name }) => (
+    <label className={`inline-flex items-center px-4 py-2 rounded-full border cursor-pointer text-sm transition focus-within:ring-2 focus-within:ring-primary/40 ${active ? 'bg-gray-700 text-white border-gray-700' : 'bg-white text-gray-700 border-gray-300 hover:border-gray-400'}`}>
+        <input type={type} name={name} checked={active} onChange={onChange} data-testid={testId} className="sr-only" />
+        {children}
+    </label>
+);
+
 // Kleiner Zeichenzähler, der unter Felder angezeigt wird
 const CharCount = ({ value, max }) => {
     const len = (value || '').length;
@@ -221,6 +255,16 @@ const TeacherForm = ({ t, setView, user, initialData, fetchCourses, refreshImper
     const [sessionCount, setSessionCount] = useState(draft?.sessionCount || '');
     const [sessionLength, setSessionLength] = useState(draft?.sessionLength || '');
     const [providerUrl, setProviderUrl] = useState(draft?.providerUrl || '');
+    // «Preis auf Anfrage» (nur Anfrage-Kurse). In der DB: price NULL — bzw.
+    // bei bestehenden Kursen unverändert price 0 ohne free_reason.
+    const [priceOnRequest, setPriceOnRequest] = useState(draft?.priceOnRequest || false);
+    const [packageTier, setPackageTier] = useState(null);
+
+    // KI-Hilfe (optional). Neue Kurse zeigen die Box offen, bestehende zugeklappt.
+    const [aiQuickOpen, setAiQuickOpen] = useState(!initialData?.id);
+    const [aiQuickText, setAiQuickText] = useState('');
+    const [aiBusy, setAiBusy] = useState(null); // 'prefill' | 'describe' | null
+    const [categoryQuery, setCategoryQuery] = useState('');
 
     // Taxonomy State (Mehrfach-Kategorien)
     const CATEGORY_ROW_LIMITS = { basic: 1, pro: 3, premium: 3, enterprise: 5, free: 1 };
@@ -360,7 +404,8 @@ const TeacherForm = ({ t, setView, user, initialData, fetchCourses, refreshImper
             berufSaeulen,
             privatKursart,
             kinderKursart,
-            locationMode
+            locationMode,
+            priceOnRequest
         };
 
         // Always update the ref synchronously so cleanup can use it
@@ -375,7 +420,7 @@ const TeacherForm = ({ t, setView, user, initialData, fetchCourses, refreshImper
                 console.warn('Failed to save draft:', e);
             }
         }
-    }, [isDirty, draftKey, bookingType, ticketLimit30d, title, description, objectives, keywords, prerequisites, price, freeReason, sessionCount, sessionLength, providerUrl, categories, selectedLevel, courseLanguages, deliveryTypes, courseStatus, events, fallbackCantons, locations, berufSaeulen, privatKursart, kinderKursart, locationMode, initialData?.id]);
+    }, [isDirty, draftKey, bookingType, ticketLimit30d, title, description, objectives, keywords, prerequisites, price, freeReason, sessionCount, sessionLength, providerUrl, categories, selectedLevel, courseLanguages, deliveryTypes, courseStatus, events, fallbackCantons, locations, berufSaeulen, privatKursart, kinderKursart, locationMode, priceOnRequest, initialData?.id]);
 
     // Save draft on unmount (safety net for fast tab switches)
     useEffect(() => {
@@ -428,6 +473,15 @@ const TeacherForm = ({ t, setView, user, initialData, fetchCourses, refreshImper
             if (initialData.prerequisites) setPrerequisites(initialData.prerequisites);
             if (initialData.price !== undefined && initialData.price !== null) setPrice(String(initialData.price));
             if (initialData.free_reason) setFreeReason(initialData.free_reason);
+            // Anfrage-Kurs ohne Preis bzw. mit 0 ohne Begründung = «Preis auf
+            // Anfrage» (gleiche Regel wie getPriceLabel / leadUnlockPriceCents).
+            {
+                const loadedType = initialData.booking_type || 'lead';
+                const rawPrice = initialData.price;
+                const noPrice = rawPrice === null || rawPrice === undefined || rawPrice === '';
+                const zeroWithoutReason = !noPrice && Number(rawPrice) === 0 && !String(initialData.free_reason || '').trim();
+                setPriceOnRequest(loadedType === 'lead' && (noPrice || zeroWithoutReason));
+            }
             // Merge session_count + session_length into one display field (sessionLength)
             if (initialData.session_count || initialData.session_length) {
                 const parts = [initialData.session_count, initialData.session_length].filter(Boolean);
@@ -508,6 +562,25 @@ const TeacherForm = ({ t, setView, user, initialData, fetchCourses, refreshImper
             
             // Reconstruct Events & Address Split
             if (initialData.course_events && initialData.course_events.length > 0) {
+                // Hauptort des Kurses (erster Präsenz-Standort). Termine am
+                // selben Ort übernehmen ihn im Formular automatisch und zeigen
+                // keine eigenen Adressfelder; abweichende Orte bleiben offen.
+                const loadedDeliveryTypes = Array.isArray(initialData.delivery_types) && initialData.delivery_types.length > 0
+                    ? initialData.delivery_types
+                    : (initialData.delivery_type ? [initialData.delivery_type] : ['presence']);
+                const loadedHasPresence = loadedDeliveryTypes.includes('presence');
+                const sortedLocations = Array.isArray(initialData.course_locations)
+                    ? [...initialData.course_locations].sort((a, b) => (a.sort_order || 0) - (b.sort_order || 0))
+                    : [];
+                const mainLocation = sortedLocations.find(loc => (loc.location_type || 'presence') === 'presence') || null;
+                const sameAsMain = (type, street, city, canton) => {
+                    if (initialData.booking_type === 'platform') return false;
+                    if (type === 'online') return !loadedHasPresence;
+                    if (type !== 'presence' || !loadedHasPresence || !mainLocation) return false;
+                    return (street || '') === (mainLocation.street || '')
+                        && (city || '') === (mainLocation.city || '')
+                        && (canton || '') === (mainLocation.canton || '');
+                };
                 setEvents(initialData.course_events.map(e => {
                     // Detect location type from legacy data
                     let type = 'presence';
@@ -539,7 +612,7 @@ const TeacherForm = ({ t, setView, user, initialData, fetchCourses, refreshImper
                         canton,
                         schedule_description: e.schedule_description || '',
                         location_abroad,
-                        showLoc: !!(canton || city)
+                        showLoc: !sameAsMain(type, street, city, canton) && (type !== 'presence' || !!(canton || city || street))
                     };
                 }));
             }
@@ -553,17 +626,9 @@ const TeacherForm = ({ t, setView, user, initialData, fetchCourses, refreshImper
                 setLocationMode(hasEvents ? 'events' : 'locations');
             }
 
-            // Open optional section automatically if any optional field has a value
-            const hasOptionalValues = (
-                (Array.isArray(initialData.objectives) && initialData.objectives.length > 0) ||
-                !!initialData.prerequisites ||
-                !!initialData.provider_url ||
-                (initialData.min_age != null) ||
-                (initialData.level && initialData.level !== 'all_levels') ||
-                (Array.isArray(initialData.languages) && initialData.languages.join(',') !== 'Deutsch') ||
-                !!initialData.session_count || !!initialData.session_length
-            );
-            if (hasOptionalValues) setShowOptionalDetails(true);
+            // «Weitere Details (optional)» bleibt beim Öffnen bewusst zugeklappt —
+            // auch bei bestehenden Kursen. Die Werte bleiben im State erhalten
+            // und werden unverändert mitgespeichert.
 
         } else if (user && user.id) {
              supabase.from('profiles').select('preferred_language, street, city, canton').eq('id', user.id).single()
@@ -586,7 +651,7 @@ const TeacherForm = ({ t, setView, user, initialData, fetchCourses, refreshImper
                  if (!draft && data?.canton) {
                     const profileLoc = { type: 'presence', street: data.street || '', city: data.city || '', canton: data.canton || '', location_abroad: '' };
                     setLocations([profileLoc]);
-                    setEvents([{ id: null, bookingCount: 0, ...profileLoc, start_date: '', max_participants: 0, schedule_description: '', showLoc: true }]);
+                    setEvents([{ id: null, bookingCount: 0, ...profileLoc, start_date: '', max_participants: 0, schedule_description: '', showLoc: false }]);
                  }
              });
              // Set default Kursart for new courses based on default segment (privat → Wochenkurs)
@@ -627,16 +692,8 @@ const TeacherForm = ({ t, setView, user, initialData, fetchCourses, refreshImper
                     return;
                 }
 
-                const parseTier = (s) => {
-                    const v = (s || '').toString().toLowerCase().trim();
-                    if (!v) return 'basic';
-                    if (v.includes('enterprise')) return 'enterprise';
-                    if (v.includes('premium')) return 'premium';
-                    if (v === 'pro' || v.startsWith('pro')) return 'pro';
-                    return 'basic';
-                };
-
-                const resolvedTier = parseTier(data?.package_tier);
+                const resolvedTier = parsePackageTier(data?.package_tier);
+                setPackageTier(resolvedTier);
                 const limit = CATEGORY_ROW_LIMITS[resolvedTier] ?? 1;
                 setMaxCategories(limit);
 
@@ -857,6 +914,25 @@ const TeacherForm = ({ t, setView, user, initialData, fetchCourses, refreshImper
         // newly added date row does not look filled in but get filtered out of
         // validEvents just before saving.
         setEvents(previousEvents => {
+            // Anfrage-Kurse: Der Termin übernimmt beim Speichern den oben
+            // gewählten Ort (Format & Ort). Eigener Ort nur über «Anderer Ort
+            // für diesen Termin».
+            if (bookingType !== 'platform') {
+                return [...previousEvents, {
+                    id: null,
+                    bookingCount: 0,
+                    type: 'presence',
+                    start_date: '',
+                    end_date: '',
+                    street: '',
+                    city: '',
+                    max_participants: 0,
+                    canton: '',
+                    schedule_description: '',
+                    location_abroad: '',
+                    showLoc: false
+                }];
+            }
             const existingPresence = previousEvents.find(event => (
                 event.type === 'presence' && event.street && event.city && event.canton
             ));
@@ -927,6 +1003,214 @@ const TeacherForm = ({ t, setView, user, initialData, fetchCourses, refreshImper
         updated[index] = { ...updated[index], [field]: value };
         setLocations(updated);
         markDirty();
+    };
+
+    // --- Format & Ort: EIN Hauptort für den ganzen Kurs ---------------------
+    // Der Hauptort ist der erste Präsenz-Standort. Weitere (bestehende)
+    // Standorte bleiben erhalten und erscheinen kompakt darunter.
+    const mainLocationIndex = locations.findIndex(loc => loc.type === 'presence');
+    const mainLocation = mainLocationIndex >= 0 ? locations[mainLocationIndex] : { type: 'presence', street: '', city: '', canton: '', location_abroad: '' };
+    const hasPresenceFormat = deliveryTypes.includes('presence');
+
+    const updateMainLocation = (field, value) => {
+        locationFieldsDirtyRef.current = true;
+        setLocations(prev => {
+            const idx = prev.findIndex(loc => loc.type === 'presence');
+            if (idx === -1) {
+                return [{ type: 'presence', street: '', city: '', canton: '', location_abroad: '', [field]: value }, ...prev];
+            }
+            const next = [...prev];
+            next[idx] = { ...next[idx], [field]: value };
+            return next;
+        });
+        markDirty();
+    };
+
+    const toggleDeliveryType = (key) => {
+        locationFieldsDirtyRef.current = true;
+        setDeliveryTypes(prev => prev.includes(key) ? prev.filter(d => d !== key) : [...prev, key]);
+        markDirty();
+    };
+
+    // «Konkrete Daten angeben?» (Aus = Laufend oder auf Anfrage)
+    const setConcreteDates = (enabled) => {
+        const mode = enabled ? 'events' : 'locations';
+        locationFieldsDirtyRef.current = true;
+        locationModeRef.current = mode;
+        setLocationMode(mode);
+        if (enabled) {
+            setEvents(prev => (prev.length > 0 ? prev : [{ id: null, bookingCount: 0, type: 'presence', start_date: '', end_date: '', street: '', city: '', max_participants: 0, canton: '', schedule_description: '', location_abroad: '', showLoc: false }]));
+        }
+        markDirty();
+    };
+
+    // «Anderer Ort für diesen Termin»: beim Öffnen mit dem Hauptort vorbelegen.
+    const toggleEventOwnLocation = (index) => {
+        setEvents(prev => {
+            const target = prev[index];
+            if (!target || (target.bookingCount || 0) > 0) return prev;
+            const next = [...prev];
+            if (target.showLoc) {
+                next[index] = { ...target, showLoc: false };
+            } else {
+                const isEmpty = !target.street && !target.city && !target.canton;
+                next[index] = {
+                    ...target,
+                    showLoc: true,
+                    ...(isEmpty && hasPresenceFormat ? { type: 'presence', street: mainLocation.street || '', city: mainLocation.city || '', canton: mainLocation.canton || '' } : {}),
+                };
+            }
+            return next;
+        });
+        markDirty();
+    };
+
+    // --- Kursart (vereinfachte Gruppen, bestehende DB-Werte bleiben) --------
+    const choosePrivatGroup = (group) => { setPrivatKursart(curr => selectKursartGroup(group, curr)); markDirty(); };
+    const chooseKinderGroup = (group) => { setKinderKursart(curr => selectKursartGroup(group, curr)); markDirty(); };
+    const toggleBerufGroup = (group) => { setBerufSaeulen(curr => toggleSaeulenGroup(group, curr)); markDirty(); };
+
+    // Setzt die Hauptkategorie in einem Schritt (Schnellsuche, KI-Vorschlag).
+    const applyPrimaryCategory = ({ type, area = '', specialty = '', focus = '' }) => {
+        const previousType = categories[0]?.type;
+        const nextType = normalizeCategoryType(type) || type;
+        if (previousType !== type) {
+            if (nextType !== 'professionell') setBerufSaeulen([]);
+            if (nextType !== 'privat') setPrivatKursart('');
+            if (nextType !== 'kinder') setKinderKursart('');
+        }
+        setCategories(prev => [{ type, area, specialty, focus }, ...prev.slice(1)]);
+        markDirty();
+    };
+
+    // --- Kategorie-Schnellsuche ----------------------------------------------
+    const categoryTypeOptions = (types.length > 0 ? types : Object.keys(CATEGORY_TYPES).map(id => ({ id, slug: id, label_de: CATEGORY_TYPES[id].de })));
+    const getAreaLabelLocal = (type, area) => taxonomy?.[type]?.[area]?.label?.de || NEW_TAXONOMY[type]?.[area]?.label?.de || area;
+    const categoryIndex = useMemo(() => {
+        const entries = [];
+        const seen = new Set();
+        categoryTypeOptions.forEach(typeOption => {
+            const type = typeOption.slug || typeOption.id;
+            const typeLabel = TYPE_DISPLAY_LABELS[typeOption.slug] || typeOption.label_de || String(type);
+            getAreasLocal(type).forEach(area => {
+                const areaLabel = getAreaLabelLocal(type, area);
+                getSpecialtiesLocal(type, area).forEach(specialty => {
+                    const key = `${normalizeCategoryType(type)}|${areaLabel}|${specialty}`;
+                    if (seen.has(key)) return;
+                    seen.add(key);
+                    entries.push({ type, typeLabel, area, areaLabel, specialty, focus: '' });
+                    (getFocusOptions(type, area, specialty) || []).forEach(focus => {
+                        entries.push({ type, typeLabel, area, areaLabel, specialty, focus });
+                    });
+                });
+            });
+        });
+        return entries;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [taxonomy, types]);
+    const categoryMatches = useMemo(() => searchCategoryEntries(categoryIndex, categoryQuery), [categoryIndex, categoryQuery]);
+
+    const pickCategoryMatch = (match) => {
+        applyPrimaryCategory({ type: match.type, area: match.area, specialty: match.specialty, focus: match.focus || '' });
+        setCategoryQuery('');
+    };
+
+    // --- KI-Hilfe ---------------------------------------------------------------
+    const callCourseAssist = async (payload) => {
+        const { data: { session } } = await supabase.auth.getSession();
+        if (!session?.access_token) throw new Error('Bitte melde dich erneut an.');
+        const response = await fetch('/api/provider', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${session.access_token}` },
+            body: JSON.stringify({ action: 'course-assist', ...payload })
+        });
+        const data = await response.json().catch(() => ({}));
+        if (!response.ok || !data?.suggestion) {
+            throw new Error(data?.error || 'Die KI hat gerade nicht geantwortet. Bitte versuche es erneut.');
+        }
+        return data.suggestion;
+    };
+
+    const findCategoryForSuggestion = (suggestion) => {
+        const segment = suggestion.segment;
+        const candidates = segment
+            ? categoryIndex.filter(entry => normalizeCategoryType(entry.type) === segment)
+            : categoryIndex;
+        for (const term of suggestion.categoryTerms || []) {
+            const [best] = searchCategoryEntries(candidates, term, 1);
+            if (best) return best;
+        }
+        return null;
+    };
+
+    const applyKursartSuggestion = (segment, kursart) => {
+        if (!kursart) return;
+        if (segment === 'privat') {
+            const group = PRIVAT_KURSART_GROUPS.find(g => g.key === kursart);
+            if (group) setPrivatKursart(curr => selectKursartGroup(group, curr));
+        } else if (segment === 'kinder') {
+            const group = KINDER_KURSART_GROUPS.find(g => g.key === kursart);
+            if (group) setKinderKursart(curr => selectKursartGroup(group, curr));
+        } else if (segment === 'professionell') {
+            const group = BERUF_KURSART_GROUPS.find(g => g.key === kursart);
+            if (group) setBerufSaeulen(curr => (curr.some(v => group.values.includes(v)) ? curr : [group.key]));
+        }
+    };
+
+    const handleAiPrefill = async () => {
+        const text = aiQuickText.trim();
+        if (text.length < 10) {
+            showNotification('Bitte beschreibe deinen Kurs in mindestens einem kurzen Satz.', 'error');
+            return;
+        }
+        setAiBusy('prefill');
+        try {
+            const suggestion = await callCourseAssist({ mode: 'prefill', text });
+            if (suggestion.title) setTitle(suggestion.title.slice(0, COURSE_FIELD_LIMITS.title));
+            if (suggestion.description) setDescription(suggestion.description.slice(0, COURSE_FIELD_LIMITS.description));
+            if (suggestion.keywords?.length) setKeywords(trimKeywordList(suggestion.keywords, COURSE_FIELD_LIMITS.keywords));
+            if (suggestion.objectives?.length && !objectives.trim()) {
+                setObjectives(objectivesToText(suggestion.objectives).slice(0, COURSE_FIELD_LIMITS.objectives));
+            }
+            const match = findCategoryForSuggestion(suggestion);
+            if (match) {
+                applyPrimaryCategory({ type: match.type, area: match.area, specialty: match.specialty, focus: match.focus || '' });
+            } else if (suggestion.segment) {
+                const typeOption = categoryTypeOptions.find(option => normalizeCategoryType(option.slug || option.id) === suggestion.segment);
+                if (typeOption) applyPrimaryCategory({ type: typeOption.slug || typeOption.id });
+            }
+            applyKursartSuggestion(suggestion.segment, suggestion.kursart);
+            markDirty();
+            setAiQuickOpen(false);
+            showNotification(match
+                ? 'Vorschläge übernommen. Bitte prüfe Titel, Beschreibung und Kategorie.'
+                : 'Vorschläge übernommen. Bitte prüfe die Angaben und wähle die Kategorie aus.');
+        } catch (err) {
+            showNotification(err.message || 'Die KI hat gerade nicht geantwortet.', 'error');
+        } finally {
+            setAiBusy(null);
+        }
+    };
+
+    const handleAiDescribe = async () => {
+        if (title.trim().length < 3) {
+            showNotification('Bitte gib zuerst einen Kurstitel ein.', 'error');
+            return;
+        }
+        setAiBusy('describe');
+        try {
+            const suggestion = await callCourseAssist({ mode: 'describe', title: title.trim(), description: description.trim() });
+            if (suggestion.description) setDescription(suggestion.description.slice(0, COURSE_FIELD_LIMITS.description));
+            if (suggestion.keywords?.length && !keywords.trim()) {
+                setKeywords(trimKeywordList(suggestion.keywords, COURSE_FIELD_LIMITS.keywords));
+            }
+            markDirty();
+            showNotification('Beschreibung vorgeschlagen. Bitte prüfe und passe sie bei Bedarf an.');
+        } catch (err) {
+            showNotification(err.message || 'Die KI hat gerade nicht geantwortet.', 'error');
+        } finally {
+            setAiBusy(null);
+        }
     };
 
     const toggleFallbackCanton = (c) => {
@@ -1133,8 +1417,7 @@ const TeacherForm = ({ t, setView, user, initialData, fetchCourses, refreshImper
         const descriptionVal = description;
         const objectivesList = objectives.split('\n').filter(line => line.trim() !== '');
         const prerequisitesVal = prerequisites;
-        const keywordsVal = keywords;
-        
+
         // Taxonomy (Mehrfach-Kategorien)
         const partialExtraCategory = categories.slice(1).some(c =>
             (c.type || c.area || c.specialty) && !(c.type && c.area && c.specialty)
@@ -1161,6 +1444,15 @@ const TeacherForm = ({ t, setView, user, initialData, fetchCourses, refreshImper
         const catSpec = primaryCategory.specialty;
         const catFocus = primaryCategory.focus;
 
+        // Suchbegriffe sind kein Pflichtfeld mehr. Fehlen sie, entstehen 5–8
+        // Begriffe aus Kategorie, Titel und Beschreibung — die Suche (Titel +
+        // Suchbegriffe) bleibt so treffsicher wie bisher.
+        const keywordsVal = keywords.trim() || generateFallbackKeywords({
+            title: titleVal,
+            description: descriptionVal,
+            categoryLabels: [catSpec, catFocus, catType && catArea ? getAreaLabelLocal(catType, catArea) : ''],
+        });
+
         const level = selectedLevel; // use state directly (select may be in collapsible section)
 
         if (isSubmitting) {
@@ -1170,7 +1462,6 @@ const TeacherForm = ({ t, setView, user, initialData, fetchCourses, refreshImper
 
         // 1. Core Validation
         if (!titleVal || !descriptionVal) { window.alert("Titel und Beschreibung sind erforderlich."); clearPendingCategorySuggestion(); return; }
-        if (!keywordsVal.trim()) { window.alert("Bitte gib Suchbegriffe ein. Diese helfen, dass dein Kurs gefunden wird."); clearPendingCategorySuggestion(); return; }
         if (finalStatus === 'published' && (!catType || !catArea || !catSpec)) {
             window.alert("Bitte wählen Sie eine vollständige Kategorie aus.");
             clearPendingCategorySuggestion();
@@ -1197,7 +1488,21 @@ const TeacherForm = ({ t, setView, user, initialData, fetchCourses, refreshImper
         }
 
         // 2. Booking Specific Validation
-        let potentialEvents = events.map(ev => ({
+        // Anfrage-Kurse: Termine ohne eigenen Ort übernehmen den Hauptort aus
+        // «Format & Ort» (bzw. «Online», wenn der Kurs nicht vor Ort stattfindet).
+        // Gebuchte Termine und alte Direktbuchungs-Kurse bleiben unverändert.
+        const presenceMain = locations.find(loc => loc.type === 'presence' && (loc.canton || loc.city?.trim() || loc.street?.trim()));
+        const resolvedEvents = events.map(ev => {
+            const ownLocationIsBlank = (ev.type || 'presence') === 'presence' && !ev.street?.trim() && !ev.city?.trim() && !ev.canton;
+            if (bookingType === 'platform' || (ev.showLoc && !ownLocationIsBlank) || (ev.bookingCount || 0) > 0) return ev;
+            if (deliveryTypes.includes('presence')) {
+                if (!presenceMain) return ev;
+                return { ...ev, type: 'presence', street: presenceMain.street || '', city: presenceMain.city || '', canton: presenceMain.canton || '', location_abroad: '' };
+            }
+            return { ...ev, type: 'online', street: '', city: '', canton: '', location_abroad: '' };
+        });
+
+        let potentialEvents = resolvedEvents.map(ev => ({
             ...ev,
             location: ev.type === 'online' ? 'Online'
                     : ev.type === 'ausland' ? (ev.location_abroad?.trim() || 'Ausland')
@@ -1228,14 +1533,37 @@ const TeacherForm = ({ t, setView, user, initialData, fetchCourses, refreshImper
             if (validEvents.length === 0) { window.alert("Für Direktbuchungen benötigen wir mindestens einen Termin mit Datum. Präsenz-Termine benötigen zusätzlich Strasse, Ort und Kanton."); clearPendingCategorySuggestion(); return; }
         }
 
+        // Standorte, die gespeichert werden. Ein bestehender Kurs, bei dem
+        // «Format & Ort» nicht angefasst wurde, behält seine Standorte exakt.
+        // Sonst gilt: Vor Ort → Hauptort (+ weitere erfasste Standorte, leere
+        // Zusatzzeilen fallen weg); nur Online/Selbststudium → kein Ort.
+        const locationSectionTouched = !initialData?.id || locationFieldsDirtyRef.current;
+        let effectiveLocations = locations;
+        if (locationSectionTouched && bookingType !== 'platform') {
+            if (deliveryTypes.includes('presence')) {
+                const firstPresence = locations.findIndex(loc => loc.type === 'presence');
+                const keepOnline = deliveryTypes.includes('online_live');
+                effectiveLocations = locations.filter((loc, i) => (
+                    (loc.type !== 'online' || keepOnline) && (i === firstPresence || !isBlankPresenceLocation(loc))
+                ));
+            } else {
+                effectiveLocations = [{ type: 'online', street: '', city: '', canton: '', location_abroad: '' }];
+            }
+        }
+
         if ((bookingType === 'platform_flex' || bookingType === 'lead') && activeLocationMode === 'locations') {
-            if (locations.length === 0) {
+            if (effectiveLocations.length === 0) {
                 window.alert("Bitte gib mindestens einen Standort an.");
                 clearPendingCategorySuggestion();
                 return;
             }
-            if (!initialData?.id || locationFieldsDirtyRef.current) {
-                for (const loc of locations) {
+            if (locationSectionTouched) {
+                if (deliveryTypes.includes('presence') && !effectiveLocations.some(loc => loc.type === 'presence')) {
+                    window.alert("Bitte gib für deinen Kursort mindestens den Kanton an.");
+                    clearPendingCategorySuggestion();
+                    return;
+                }
+                for (const loc of effectiveLocations) {
                     if (loc.type === 'presence' && !loc.canton) {
                         window.alert("Bitte wähle für jeden Präsenz-Standort einen Kanton aus.");
                         clearPendingCategorySuggestion();
@@ -1245,9 +1573,22 @@ const TeacherForm = ({ t, setView, user, initialData, fetchCourses, refreshImper
             }
         }
 
+        if (deliveryTypes.length === 0 && locationSectionTouched) {
+            window.alert("Bitte wähle aus, ob der Kurs vor Ort, online live oder im Selbststudium stattfindet.");
+            clearPendingCategorySuggestion();
+            return;
+        }
+
         if ((bookingType === 'platform_flex' || bookingType === 'lead') && activeLocationMode === 'events') {
             if (validEvents.length === 0) {
                 window.alert("Bitte gib mindestens einen Termin mit Datum an.");
+                clearPendingCategorySuggestion();
+                return;
+            }
+            // Vor-Ort-Kurs mit Terminen: ohne Kanton fehlt er in der Regionssuche.
+            if (locationSectionTouched && deliveryTypes.includes('presence')
+                && !validEvents.some(ev => (ev.type || 'presence') !== 'presence' || ev.canton)) {
+                window.alert("Bitte gib für deinen Kursort mindestens den Kanton an.");
                 clearPendingCategorySuggestion();
                 return;
             }
@@ -1273,6 +1614,13 @@ const TeacherForm = ({ t, setView, user, initialData, fetchCourses, refreshImper
             window.alert("Bitte gib an, warum dieser Kurs kostenlos ist.");
             clearPendingCategorySuggestion();
             setIsSubmitting(false);
+            return;
+        }
+
+        // Anfrage-Kurs mit Preis 0 (nicht «auf Anfrage»): kurze Begründung.
+        if (bookingType === 'lead' && !priceOnRequest && price !== '' && Number(price) === 0 && !freeReason.trim()) {
+            window.alert("Bitte gib kurz an, warum der Kurs kostenlos ist – oder wähle «Preis auf Anfrage».");
+            clearPendingCategorySuggestion();
             return;
         }
 
@@ -1350,8 +1698,8 @@ if (bookingType === 'platform' || activeLocationMode === 'events') {
     }
 } else {
     // lead/flex in locations mode: derive public label from first presence location
-    const firstPresence = locations.find(l => l.type === 'presence');
-    const firstLoc = firstPresence || locations[0];
+    const firstPresence = effectiveLocations.find(l => l.type === 'presence');
+    const firstLoc = firstPresence || effectiveLocations[0];
     if (firstLoc?.type === 'presence') {
         mainCanton = firstLoc.canton || '';
         publicLocationLabel = firstLoc.city || firstLoc.canton || '';
@@ -1385,10 +1733,21 @@ if (bookingType === 'platform' || activeLocationMode === 'events') {
 
         const normalizedCategoryType = normalizeCategoryType(catType);
 
+        // «Preis auf Anfrage»: neu gewählt → price NULL. Ein bestehender Kurs,
+        // der mit price 0 (ohne Begründung) geladen wurde und dessen Preisfeld
+        // unberührt blieb, behält seinen gespeicherten Wert 0.
+        const isPriceOnRequest = bookingType === 'lead' && priceOnRequest;
+        const priceValue = isPriceOnRequest
+            ? (price !== '' && Number(price) === 0 ? 0 : null)
+            : (price !== '' ? Number(price) : null);
+        const freeReasonValue = !isPriceOnRequest && priceValue === 0 && freeReason.trim()
+            ? freeReason.trim()
+            : null;
+
         const newCourse = {
             title: titleVal,
             instructor_name: user?.name || initialData?.instructor_name || '',
-            price: price !== '' ? Number(price) : null,
+            price: priceValue,
             languages: courseLanguages, // Array of languages
             rating: initialData?.rating || 0,
             category: catType && catArea ? `${catType} | ${catArea}` : null,
@@ -1438,7 +1797,11 @@ if (bookingType === 'platform' || activeLocationMode === 'events') {
             kinder_kursart: normalizedCategoryType === 'kinder' ? (kinderKursart || null) : null,
             min_age: minAge ? Number(minAge) : null,
             requires_guardian_booking: requiresGuardianBooking,
-            free_reason: (Number(price) === 0 || !price) && (bookingType === 'platform' || bookingType === 'platform_flex') ? freeReason.trim() : null
+            // Direktbuchung/Flex wie bisher; neu auch für Anfrage-Kurse mit
+            // ausdrücklichem Preis 0 (Grundlage der Lead-Freischaltungsstaffel).
+            free_reason: (bookingType === 'platform' || bookingType === 'platform_flex')
+                ? ((Number(price) === 0 || !price) ? freeReason.trim() : null)
+                : freeReasonValue
         };
 
         const consolidatedCategories = cleanedCategories
@@ -1463,7 +1826,7 @@ if (bookingType === 'platform' || activeLocationMode === 'events') {
                     courseId: activeCourseId,
                     validEvents: eventsForPersistence,
                     categories: consolidatedCategories,
-                    locations,
+                    locations: effectiveLocations,
                     bookingType,
                     locationMode: activeLocationMode
                 });
@@ -1643,7 +2006,7 @@ if (bookingType === 'platform' || activeLocationMode === 'events') {
 
             if (activeLocationMode === 'locations' && bookingType !== 'platform') {
                 // Feste Standorte (lead/flex only): save full address from locations state
-                locationPayloads = locations.map((loc, i) => ({
+                locationPayloads = effectiveLocations.map((loc, i) => ({
                     course_id: activeCourseId,
                     location_type: loc.type,
                     street: loc.type === 'presence' ? (loc.street?.trim() || null)
@@ -1835,7 +2198,6 @@ if (bookingType === 'platform' || activeLocationMode === 'events') {
     const missingRequiredFields = [];
     if (!title.trim()) missingRequiredFields.push('Kurstitel');
     if (!description.trim()) missingRequiredFields.push('Beschreibung');
-    if (!keywords.trim()) missingRequiredFields.push('Suchbegriffe');
     if (!categories[0]?.area) missingRequiredFields.push('Bereich (Kategorie)');
     else if (!categories[0]?.specialty) missingRequiredFields.push('Spezialgebiet (Kategorie)');
     if (!imagePreview && !selectedExistingImage && !initialData?.image_url) missingRequiredFields.push('Kursbild');
@@ -1845,10 +2207,136 @@ if (bookingType === 'platform' || activeLocationMode === 'events') {
             missingRequiredFields.push('Mindestens ein Termin mit Datum');
         }
     } else if (locationMode === 'locations' && bookingType !== 'platform') {
-        const hasValidLoc = locations.some(l => l.type !== 'presence' || l.canton);
-        if (!hasValidLoc) missingRequiredFields.push('Standort');
+        if (deliveryTypes.length === 0) {
+            missingRequiredFields.push('Format (Vor Ort, Online Live oder Selbststudium)');
+        } else if (hasPresenceFormat) {
+            const hasValidLoc = locations.some(l => (l.type === 'presence' && l.canton) || l.type === 'ausland');
+            if (!hasValidLoc) missingRequiredFields.push('Kanton des Kursorts');
+        }
     }
     if (isKinder && !minAge) missingRequiredFields.push('Mindestalter (Kinderkurs)');
+
+    // Buchungsart-Auswahl nur noch für bestehende Direktbuchungs-/Flex-Kurse.
+    const showLegacyBookingTypes = Boolean(initialData?.booking_type && initialData.booking_type !== 'lead');
+    const priceOnRequestActive = bookingType === 'lead' && priceOnRequest;
+    const showFreeReason = !priceOnRequestActive && price !== '' && Number(price) === 0;
+    const isPaidTier = PAID_TIERS.includes(packageTier);
+
+    const renderCategoryRow = (row, idx) => (
+        <div key={idx} className="bg-white/60 p-4 rounded-lg border border-orange-200/60">
+            {idx > 0 && (
+                <div className="flex items-center justify-between mb-3">
+                    <span className="text-sm font-bold text-orange-900">Kategorie {idx + 1} (Optional)</span>
+                    <button
+                        type="button"
+                        onClick={() => removeCategoryRow(idx)}
+                        className="text-red-600 text-xs hover:underline flex items-center"
+                    >
+                        <Trash2 className="w-3 h-3 mr-1" /> Entfernen
+                    </button>
+                </div>
+            )}
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
+                <div>
+                    <span className="text-xs text-gray-500 block mb-1">Typ {idx === 0 ? '*' : ''}</span>
+                    <select
+                        name={`category_type_${idx}`}
+                        aria-label={`Typ (Kategorie ${idx + 1})`}
+                        value={row.type}
+                        onChange={(e) => updateCategoryRow(idx, 'type', e.target.value)}
+                        className="w-full px-3 py-2 border rounded-lg focus:ring-primary bg-white text-sm"
+                    >
+                        {idx > 0 && <option value="">Bitte wählen...</option>}
+                        {categoryTypeOptions.map(type => (
+                            <option key={type.slug || type.id} value={type.slug || type.id}>{TYPE_DISPLAY_LABELS[type.slug] || type.label_de}</option>
+                        ))}
+                    </select>
+                </div>
+                <div>
+                    <span className="text-xs text-gray-500 block mb-1">Bereich {idx === 0 ? '*' : ''}</span>
+                    <select
+                        name={`category_area_${idx}`}
+                        aria-label={`Bereich (Kategorie ${idx + 1})`}
+                        value={row.area}
+                        onChange={(e) => updateCategoryRow(idx, 'area', e.target.value)}
+                        className="w-full px-3 py-2 border rounded-lg focus:ring-primary bg-white text-sm"
+                        disabled={!row.type}
+                    >
+                        <option value="">Bitte wählen...</option>
+                        {row.type && getAreasLocal(row.type).map(key => (
+                            <option key={key} value={key}>{getAreaLabelLocal(row.type, key)}</option>
+                        ))}
+                    </select>
+                </div>
+                <div>
+                    <span className="text-xs text-gray-500 block mb-1">Spezialgebiet {idx === 0 ? '*' : ''}</span>
+                    <select
+                        name={`category_specialty_${idx}`}
+                        aria-label={`Spezialgebiet (Kategorie ${idx + 1})`}
+                        value={row.specialty}
+                        onChange={(e) => updateCategoryRow(idx, 'specialty', e.target.value)}
+                        className="w-full px-3 py-2 border rounded-lg focus:ring-primary bg-white text-sm"
+                        disabled={!row.area}
+                    >
+                        <option value="">Bitte wählen...</option>
+                        {row.type && row.area && getSpecialtiesLocal(row.type, row.area).map(spec => (
+                            <option key={spec} value={spec}>{spec}</option>
+                        ))}
+                    </select>
+                </div>
+                <div>
+                    <span className="text-xs text-gray-500 block mb-1">Fokus <span className="text-gray-400">(optional)</span></span>
+                    <select
+                        name={`category_focus_${idx}`}
+                        aria-label={`Fokus (Kategorie ${idx + 1})`}
+                        value={row.focus}
+                        onChange={(e) => updateCategoryRow(idx, 'focus', e.target.value)}
+                        className="w-full px-3 py-2 border rounded-lg focus:ring-primary bg-white text-sm"
+                        disabled={!row.specialty || getFocusOptions(row.type, row.area, row.specialty).length === 0}
+                    >
+                        <option value="">Optional...</option>
+                        {row.type && row.area && row.specialty && getFocusOptions(row.type, row.area, row.specialty).map(f => (
+                            <option key={f} value={f}>{f}</option>
+                        ))}
+                    </select>
+                </div>
+            </div>
+        </div>
+    );
+
+    // Weitere (bestehende oder zusätzlich erfasste) Standorte — kompakt, ohne
+    // eigene Präsenz/Online/Ausland-Umschaltung.
+    const renderExtraLocation = (loc, i) => (
+        <div key={`extra-location-${i}`} className="bg-gray-50 p-3 rounded-lg border border-gray-200">
+            {loc.type === 'ausland' ? (
+                <div>
+                    <label className="text-xs font-bold text-gray-500 uppercase">Weiterer Standort im Ausland</label>
+                    <input type="text" value={loc.location_abroad || ''} onChange={e => updateLocation(i, 'location_abroad', e.target.value)} placeholder="z.B. München, Deutschland" className="w-full px-3 py-2 border rounded bg-white focus:ring-2 focus:ring-primary outline-none" />
+                </div>
+            ) : (
+                <div className="grid grid-cols-1 md:grid-cols-12 gap-3">
+                    <div className="md:col-span-4">
+                        <label className="text-xs font-bold text-gray-500 uppercase">Weiterer Ort: PLZ / Ort</label>
+                        <input type="text" value={loc.city || ''} onChange={e => updateLocation(i, 'city', e.target.value)} placeholder="3000 Bern" className="w-full px-3 py-2 border rounded bg-white focus:ring-2 focus:ring-primary outline-none" />
+                    </div>
+                    <div className="md:col-span-3">
+                        <label className="text-xs font-bold text-gray-500 uppercase">Kanton *</label>
+                        <select value={loc.canton || ''} data-testid={`location-canton-${i + 1}`} onChange={e => updateLocation(i, 'canton', e.target.value)} className="w-full px-3 py-2 border rounded bg-white focus:ring-2 focus:ring-primary outline-none">
+                            <option value="">Bitte wählen…</option>
+                            {SWISS_CANTONS.filter(c => c !== "Ausland" && c !== "Online").map(c => <option key={c} value={c}>{c}</option>)}
+                        </select>
+                    </div>
+                    <div className="md:col-span-5">
+                        <label className="text-xs font-bold text-gray-500 uppercase">Strasse / Nr. <span className="normal-case font-normal">(optional)</span></label>
+                        <input type="text" value={loc.street || ''} onChange={e => updateLocation(i, 'street', e.target.value)} placeholder="Musterstrasse 12" className="w-full px-3 py-2 border rounded bg-white focus:ring-2 focus:ring-primary outline-none" />
+                    </div>
+                </div>
+            )}
+            <button type="button" onClick={() => removeLocation(i)} className="text-red-500 text-xs hover:underline flex items-center mt-2">
+                <Trash2 className="w-3 h-3 mr-1" /> Entfernen
+            </button>
+        </div>
+    );
 
     return (
     <div className="max-w-4xl mx-auto px-4 py-8 animate-in fade-in slide-in-from-bottom-4 duration-500 font-sans">
@@ -1859,494 +2347,442 @@ if (bookingType === 'platform' || activeLocationMode === 'events') {
             <form ref={formRef} noValidate onSubmit={handlePublishCourse} className="space-y-8">
                 {initialData && <input type="hidden" name="course_id" value={initialData.id} />}
                 
-                {/* === ABSCHNITT 1: GRUNDANGABEN === */}
+                {/* === KI-SCHNELLSTART (optional, einklappbar) === */}
+                <div className="rounded-xl border border-purple-200 bg-purple-50/60" data-testid="ai-quickstart">
+                    <button
+                        type="button"
+                        onClick={() => setAiQuickOpen(v => !v)}
+                        aria-expanded={aiQuickOpen}
+                        className="w-full flex items-center justify-between gap-3 px-4 py-3 text-left"
+                    >
+                        <span className="flex items-center gap-2 text-sm font-bold text-purple-900">
+                            <Sparkles className="w-4 h-4 text-purple-600" aria-hidden="true" />
+                            Schnellstart mit KI <span className="font-normal text-purple-700">(optional)</span>
+                        </span>
+                        {aiQuickOpen ? <ChevronUp className="w-4 h-4 text-purple-500 shrink-0" /> : <ChevronDown className="w-4 h-4 text-purple-500 shrink-0" />}
+                    </button>
+                    {aiQuickOpen && (
+                        <div className="px-4 pb-4 space-y-3">
+                            <label htmlFor="ai-quickstart-text" className="block text-sm text-purple-900">
+                                Beschreibe deinen Kurs in 1–2 Sätzen (oder füge Text von deiner Website ein).
+                            </label>
+                            <textarea
+                                id="ai-quickstart-text"
+                                value={aiQuickText}
+                                onChange={(e) => setAiQuickText(e.target.value)}
+                                maxLength={4000}
+                                rows={3}
+                                placeholder="z. B. Töpferkurs für Einsteiger an vier Abenden in Winterthur – du drehst deine ersten Schalen an der Töpferscheibe."
+                                className="w-full px-4 py-2 border rounded-lg bg-white focus:ring-2 focus:ring-purple-400 outline-none resize-y"
+                            />
+                            <div className="flex flex-col sm:flex-row sm:items-center gap-3">
+                                <button
+                                    type="button"
+                                    onClick={handleAiPrefill}
+                                    disabled={aiBusy !== null}
+                                    className="inline-flex items-center justify-center gap-2 px-4 py-2 rounded-full bg-purple-600 text-white text-sm font-semibold hover:bg-purple-700 transition disabled:opacity-50 disabled:cursor-not-allowed shrink-0"
+                                >
+                                    {aiBusy === 'prefill' ? <Loader className="w-4 h-4 animate-spin" /> : <Sparkles className="w-4 h-4" aria-hidden="true" />}
+                                    Mit KI vorausfüllen
+                                </button>
+                                <span className="text-xs text-purple-800/80">Füllt Titel, Beschreibung, Kategorie, Kursart und Suchbegriffe vor. Du kannst alles anpassen – gespeichert wird erst mit deinem Klick.</span>
+                            </div>
+                        </div>
+                    )}
+                </div>
+
+                {/* === 1. KURSTITEL & BESCHREIBUNG === */}
                 <div className="border-t border-gray-100 pt-2">
-                    <h2 className="text-lg font-bold text-dark">1. Grundangaben <span className="text-red-500">*</span></h2>
-                    <p className="text-sm text-gray-500 mt-0.5">Titel und Beschreibung deines Kurses.</p>
+                    <h2 className="text-lg font-bold text-dark">1. Kurstitel &amp; Beschreibung <span className="text-red-500">*</span></h2>
                 </div>
                 <div className="space-y-6">
                     <div>
                         <div className="flex justify-between items-baseline mb-1">
-                            <label className="text-sm font-bold text-gray-700">{t.lbl_title} <span className="text-red-500">*</span></label>
+                            <label htmlFor="course-title" className="text-sm font-bold text-gray-700">{t.lbl_title} <span className="text-red-500">*</span></label>
                             <CharCount value={title} max={COURSE_FIELD_LIMITS.title} />
                         </div>
-                        <input required type="text" name="title" value={title} maxLength={COURSE_FIELD_LIMITS.title} onChange={(e) => { setTitle(e.target.value); markDirty(); }} className="w-full px-4 py-3 text-lg border rounded-lg focus:ring-2 focus:ring-primary outline-none" />
+                        <input id="course-title" required type="text" name="title" value={title} maxLength={COURSE_FIELD_LIMITS.title} onChange={(e) => { setTitle(e.target.value); markDirty(); }} className="w-full px-4 py-3 text-lg border rounded-lg focus:ring-2 focus:ring-primary outline-none" />
                         <p className="text-xs text-gray-400 mt-1">Tipp: Bis zu 70 Zeichen werden in der Suche vollständig angezeigt (max. {COURSE_FIELD_LIMITS.title} Zeichen erlaubt).</p>
                     </div>
                     <div>
-                        <div className="flex justify-between items-baseline mb-1">
-                            <label className="text-sm font-bold text-gray-700">{t.lbl_description} <span className="text-red-500">*</span></label>
-                            <CharCount value={description} max={COURSE_FIELD_LIMITS.description} />
-                        </div>
-                        <textarea required name="description" value={description} maxLength={COURSE_FIELD_LIMITS.description} onChange={(e) => { setDescription(e.target.value); markDirty(); }} rows="6" placeholder="Beschreibe deinen Kurs..." className="w-full px-4 py-3 border rounded-lg focus:ring-2 focus:ring-primary outline-none resize-y block"></textarea>
-                    </div>
-                    <div>
-                        <div className="flex justify-between items-baseline mb-1">
-                            <label htmlFor="course-keywords" className="text-sm font-bold text-gray-700">Suchbegriffe für die Suche <span className="text-red-500">*</span></label>
-                            <CharCount value={keywords} max={COURSE_FIELD_LIMITS.keywords} />
-                        </div>
-                        <input id="course-keywords" type="text" name="keywords" value={keywords} maxLength={COURSE_FIELD_LIMITS.keywords} onChange={(e) => { setKeywords(e.target.value); markDirty(); }} aria-describedby="course-keywords-hint" className="w-full px-4 py-2 border rounded-lg focus:ring-2 focus:ring-primary outline-none" placeholder="z.B. Klavier, Musik, Anfänger, Kinder, Zürich" />
-                        <div id="course-keywords-hint" className="mt-2 rounded-lg border border-blue-100 bg-blue-50 px-3 py-2 text-xs text-gray-600 space-y-1">
-                            <p><strong className="text-gray-700">Für relevante Suchergebnisse:</strong> Damit keine irrelevanten Kurse erscheinen, durchsucht KursNavi neben dem Kurstitel nur diese Suchbegriffe – nicht die Kursbeschreibung.</p>
-                            <p><strong className="text-gray-700">Beispiel:</strong> Ein Fotokurs mit «Kaffee und Gipfeli» in der Beschreibung würde sonst bei «Kaffee» erscheinen. Trenne mehrere Begriffe mit Komma.</p>
-                        </div>
-                    </div>
-                    {/* Kursbild */}
-                    <div>
-                        <label className="block text-sm font-bold text-gray-700 mb-1">Kursbild <span className="text-red-500">*</span></label>
-                        <div className="flex flex-col sm:flex-row items-start sm:items-center gap-4 p-4 rounded-xl border border-dashed border-gray-300">
-                            {(imagePreview || selectedExistingImage || initialData?.image_url) && (
-                                <div className="relative shrink-0">
-                                    <img
-                                        src={imagePreview || selectedExistingImage || initialData.image_url}
-                                        className="w-20 h-20 rounded-lg object-cover shadow-sm"
-                                        alt="Kursbildvorschau"
-                                    />
-                                    {imagePreview && (
-                                        <span className="absolute -top-1 -right-1 bg-green-500 text-white text-[10px] px-1.5 py-0.5 rounded-full font-bold">Neu</span>
-                                    )}
-                                    {selectedExistingImage && !imagePreview && (
-                                        <span className="absolute -top-1 -right-1 bg-blue-500 text-white text-[10px] px-1.5 py-0.5 rounded-full font-bold">Bibliothek</span>
-                                    )}
-                                </div>
-                            )}
-                            <div className="flex flex-wrap gap-3">
-                                {/* onClick leert den Wert: Ohne das loest die Auswahl
-                                    DESSELBEN Bildes kein change-Ereignis aus, weil der
-                                    Wert des Feldes unveraendert bleibt. Wer ein Bild
-                                    waehlt, es wieder entfernt und dasselbe erneut
-                                    waehlt, sah bisher gar keine Reaktion. */}
-                                <input type="file" id="courseImageInput" name="courseImage" accept="image/*" aria-label="Kursbild-Datei auswählen" onClick={(e) => { e.currentTarget.value = ''; }} onChange={handleImageChange} className="hidden" />
-                                <label htmlFor="courseImageInput" className="inline-flex items-center gap-2 px-4 py-2 bg-white border border-gray-300 rounded-full text-sm font-medium text-gray-700 hover:bg-gray-100 hover:border-gray-400 cursor-pointer transition">
-                                    <Upload className="w-4 h-4" />
-                                    Bild hochladen
-                                </label>
+                        <div className="flex flex-wrap justify-between items-baseline gap-2 mb-1">
+                            <label htmlFor="course-description" className="text-sm font-bold text-gray-700">{t.lbl_description} <span className="text-red-500">*</span></label>
+                            <div className="flex items-center gap-3">
                                 <button
                                     type="button"
-                                    onClick={openImageLibrary}
-                                    className="inline-flex items-center gap-2 px-4 py-2 bg-white border border-gray-300 rounded-full text-sm font-medium text-gray-700 hover:bg-gray-100 hover:border-gray-400 transition"
+                                    onClick={handleAiDescribe}
+                                    disabled={aiBusy !== null}
+                                    className="inline-flex items-center gap-1 text-xs font-semibold text-purple-700 hover:text-purple-900 transition disabled:opacity-50 disabled:cursor-not-allowed"
                                 >
-                                    <Images className="w-4 h-4" />
-                                    Aus Bibliothek wählen
+                                    {aiBusy === 'describe' ? <Loader className="w-3.5 h-3.5 animate-spin" /> : <Sparkles className="w-3.5 h-3.5" aria-hidden="true" />}
+                                    Mit KI ausformulieren
                                 </button>
+                                <CharCount value={description} max={COURSE_FIELD_LIMITS.description} />
                             </div>
                         </div>
-                        <p className="text-xs text-gray-500 mt-1">Erforderlich für Veröffentlichung. Lade ein neues Bild hoch oder wähle eines aus deiner Bibliothek.</p>
+                        <textarea id="course-description" required name="description" value={description} maxLength={COURSE_FIELD_LIMITS.description} onChange={(e) => { setDescription(e.target.value); markDirty(); }} rows="6" placeholder="Beschreibe deinen Kurs – oder gib ein paar Stichworte ein und klicke auf «Mit KI ausformulieren»." className="w-full px-4 py-3 border rounded-lg focus:ring-2 focus:ring-primary outline-none resize-y block"></textarea>
                     </div>
                 </div>
 
-                {/* === ABSCHNITT 2: KATEGORIE & KURSART === */}
+                {/* === 2. KURSBILD === */}
                 <div className="border-t border-gray-100 pt-2">
-                    <h2 className="text-lg font-bold text-dark">2. Kategorie &amp; Kursart <span className="text-red-500">*</span></h2>
+                    <h2 className="text-lg font-bold text-dark">2. Kursbild <span className="text-red-500">*</span></h2>
+                </div>
+                <div>
+                    <div className="flex flex-col sm:flex-row items-start sm:items-center gap-4 p-4 rounded-xl border border-dashed border-gray-300">
+                        {(imagePreview || selectedExistingImage || initialData?.image_url) && (
+                            <div className="relative shrink-0">
+                                <img
+                                    src={imagePreview || selectedExistingImage || initialData.image_url}
+                                    className="w-20 h-20 rounded-lg object-cover shadow-sm"
+                                    alt="Kursbildvorschau"
+                                />
+                                {imagePreview && (
+                                    <span className="absolute -top-1 -right-1 bg-green-500 text-white text-[10px] px-1.5 py-0.5 rounded-full font-bold">Neu</span>
+                                )}
+                                {selectedExistingImage && !imagePreview && (
+                                    <span className="absolute -top-1 -right-1 bg-blue-500 text-white text-[10px] px-1.5 py-0.5 rounded-full font-bold">Bibliothek</span>
+                                )}
+                            </div>
+                        )}
+                        <div className="flex flex-wrap gap-3">
+                            {/* onClick leert den Wert: Ohne das loest die Auswahl
+                                DESSELBEN Bildes kein change-Ereignis aus, weil der
+                                Wert des Feldes unveraendert bleibt. Wer ein Bild
+                                waehlt, es wieder entfernt und dasselbe erneut
+                                waehlt, sah bisher gar keine Reaktion. */}
+                            <input type="file" id="courseImageInput" name="courseImage" accept="image/*" aria-label="Kursbild-Datei auswählen" onClick={(e) => { e.currentTarget.value = ''; }} onChange={handleImageChange} className="hidden" />
+                            <label htmlFor="courseImageInput" className="inline-flex items-center gap-2 px-4 py-2 bg-white border border-gray-300 rounded-full text-sm font-medium text-gray-700 hover:bg-gray-100 hover:border-gray-400 cursor-pointer transition">
+                                <Upload className="w-4 h-4" />
+                                Bild hochladen
+                            </label>
+                            <button
+                                type="button"
+                                onClick={openImageLibrary}
+                                className="inline-flex items-center gap-2 px-4 py-2 bg-white border border-gray-300 rounded-full text-sm font-medium text-gray-700 hover:bg-gray-100 hover:border-gray-400 transition"
+                            >
+                                <Images className="w-4 h-4" />
+                                Aus Bibliothek wählen
+                            </button>
+                        </div>
+                    </div>
+                    <p className="text-xs text-gray-500 mt-1">Erforderlich für Veröffentlichung. Lade ein neues Bild hoch oder wähle eines aus deiner Bibliothek.</p>
+                </div>
+
+                {/* === 3. KATEGORIE & KURSART === */}
+                <div className="border-t border-gray-100 pt-2">
+                    <h2 className="text-lg font-bold text-dark">3. Kategorie &amp; Kursart <span className="text-red-500">*</span></h2>
                     <p className="text-sm text-gray-500 mt-0.5">Hilf Interessierten, deinen Kurs zu finden.</p>
                 </div>
                 <div className="bg-beige p-6 rounded-xl border border-orange-100 space-y-4">
-                    {!hasCompletePrimaryCategory && (
-                        <div className="bg-blue-50 border border-blue-200 rounded-xl p-4 flex gap-3 items-start">
-                            <Lightbulb className="w-5 h-5 text-blue-600 shrink-0 mt-0.5" />
-                            <div className="flex-1">
-                                <p className="text-sm font-bold text-blue-900">Noch keine passende Kategorie gefunden?</p>
-                                <p className="text-sm text-blue-800 mt-1">
-                                    Du kannst den Kurs trotzdem als Entwurf speichern. Er bleibt unsichtbar, bis eine vollständige Kategorie gewählt wurde.
-                                </p>
-                                {!isAdminImpersonating && (
-                                    <button
-                                        type="button"
-                                        onClick={() => setShowCategorySuggestionModal(true)}
-                                        className="mt-3 inline-flex items-center gap-1.5 text-sm font-bold text-blue-900 underline underline-offset-2 hover:text-blue-700"
-                                    >
-                                        Kategorie vorschlagen und Entwurf speichern
-                                    </button>
-                                )}
-                            </div>
-                        </div>
-                    )}
-                    <div className="space-y-4">
-                        {categories.map((row, idx) => (
-                            <div key={idx} className="bg-white/60 p-4 rounded-lg border border-orange-200/60">
-                                <div className="flex items-center justify-between mb-3">
-                                    <span className="text-sm font-bold text-orange-900">
-                                        Kategorie {idx + 1} {idx === 0 ? '(Pflicht)' : '(Optional)'}
-                                    </span>
-                                    {idx > 0 && (
-                                        <button
-                                            type="button"
-                                            onClick={() => removeCategoryRow(idx)}
-                                            className="text-red-600 text-xs hover:underline flex items-center"
-                                        >
-                                            <Trash2 className="w-3 h-3 mr-1" /> Entfernen
-                                        </button>
-                                    )}
-                                </div>
-                                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
-                                    <div>
-                                        <span className="text-xs text-gray-500 block mb-1">Typ {idx === 0 ? '*' : ''}</span>
-                                        <select
-                                            name={`category_type_${idx}`}
-                                            value={row.type}
-                                            onChange={(e) => updateCategoryRow(idx, 'type', e.target.value)}
-                                            className="w-full px-3 py-2 border rounded-lg focus:ring-primary bg-white text-sm"
-                                            required={false}
-                                        >
-                                            {idx > 0 && <option value="">Bitte wählen...</option>}
-                                            {(types.length > 0 ? types : Object.keys(CATEGORY_TYPES).map(id => ({ id, slug: id, label_de: CATEGORY_TYPES[id].de }))).map(type => (
-                                                <option key={type.slug || type.id} value={type.slug || type.id}>{TYPE_DISPLAY_LABELS[type.slug] || type.label_de}</option>
-                                            ))}
-                                        </select>
-                                    </div>
-                                    <div>
-                                        <span className="text-xs text-gray-500 block mb-1">Bereich {idx === 0 ? '*' : ''}</span>
-                                        <select
-                                            name={`category_area_${idx}`}
-                                            value={row.area}
-                                            onChange={(e) => updateCategoryRow(idx, 'area', e.target.value)}
-                                            className="w-full px-3 py-2 border rounded-lg focus:ring-primary bg-white text-sm"
-                                            disabled={!row.type}
-                                             required={false}
-                                        >
-                                            <option value="">Bitte wählen...</option>
-                                            {row.type && getAreasLocal(row.type).map(key => {
-                                                const label = taxonomy?.[row.type]?.[key]?.label?.de
-                                                    || NEW_TAXONOMY[row.type]?.[key]?.label?.de
-                                                    || key;
-                                                return <option key={key} value={key}>{label}</option>;
-                                            })}
-                                        </select>
-                                    </div>
-                                    <div>
-                                        <span className="text-xs text-gray-500 block mb-1">Spezialgebiet {idx === 0 ? '*' : ''}</span>
-                                        <select
-                                            name={`category_specialty_${idx}`}
-                                            value={row.specialty}
-                                            onChange={(e) => updateCategoryRow(idx, 'specialty', e.target.value)}
-                                            className="w-full px-3 py-2 border rounded-lg focus:ring-primary bg-white text-sm"
-                                            disabled={!row.area}
-                                             required={false}
-                                        >
-                                            <option value="">Bitte wählen...</option>
-                                            {row.type && row.area && getSpecialtiesLocal(row.type, row.area).map(spec => (
-                                                <option key={spec} value={spec}>{spec}</option>
-                                            ))}
-                                        </select>
-                                    </div>
-                                    <div>
-                                        <span className="text-xs text-gray-500 block mb-1">Fokus</span>
-                                        <select
-                                            name={`category_focus_${idx}`}
-                                            value={row.focus}
-                                            onChange={(e) => updateCategoryRow(idx, 'focus', e.target.value)}
-                                            className="w-full px-3 py-2 border rounded-lg focus:ring-primary bg-white text-sm"
-                                            disabled={!row.specialty || getFocusOptions(row.type, row.area, row.specialty).length === 0}
-                                        >
-                                            <option value="">Optional...</option>
-                                            {row.type && row.area && row.specialty && getFocusOptions(row.type, row.area, row.specialty).map(f => (
-                                                <option key={f} value={f}>{f}</option>
-                                            ))}
-                                        </select>
-                                    </div>
-                                </div>
-                            </div>
-                        ))}
-                        <div className="flex items-center justify-between pt-1">
-                            <p className="text-xs text-gray-500">
-                                Dein Paket erlaubt bis zu <span className="font-bold">{maxCategories}</span> Kategorien.
-                            </p>
-                            <button
-                                type="button"
-                                onClick={addCategoryRow}
-                                disabled={categories.length >= maxCategories}
-                                className="bg-white text-orange-700 border border-orange-200 px-3 py-1 rounded-full text-sm font-bold hover:bg-orange-50 flex items-center disabled:opacity-50 disabled:cursor-not-allowed"
-                            >
-                                <Plus className="w-4 h-4 mr-1" /> Kategorie hinzufügen
-                            </button>
-                        </div>
-                    </div>
-
-                    {/* Kursart: berufliche Kurse */}
-                    {(categories[0]?.type === 'professionell' || categories[0]?.type === 'beruflich') && (
-                        <div className="bg-white/60 p-4 rounded-lg border border-blue-200/60 mt-4">
-                            <span className="text-sm font-bold text-blue-900 block mb-1">Kursart / Art der Weiterbildung</span>
-                            <span className="text-xs text-gray-500 block mb-3">Welchem Format entspricht dieser Kurs? Mehrfachauswahl möglich.</span>
-                            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-3">
-                                {Object.entries(BERUF_SAEULEN).map(([key, config]) => {
-                                    const Icon = { workshop: Clock, fachkurs: BookOpen, zertifikatslehrgang: Award, ausbildung: GraduationCap }[key];
-                                    const isSelected = berufSaeulen.includes(key);
-                                    return (
-                                        <label key={key} className={`flex flex-col p-3 rounded-lg border cursor-pointer transition ${isSelected ? 'bg-blue-50 border-blue-400 ring-2 ring-blue-200' : 'bg-white border-gray-200 hover:border-blue-200'}`}>
-                                            <div className="flex items-center gap-2">
-                                                <input type="checkbox" value={key} checked={isSelected}
-                                                    onChange={() => { setBerufSaeulen(prev => prev.includes(key) ? prev.filter(s => s !== key) : [...prev, key]); markDirty(); }}
-                                                    className="rounded text-blue-600 focus:ring-blue-500"
-                                                />
-                                                <Icon className="w-4 h-4 text-blue-600" />
-                                                <span className="text-sm font-medium text-gray-800">{config.shortDe}</span>
-                                            </div>
-                                            <span className="text-[10px] text-gray-400 ml-6">{config.subtitle}</span>
-                                            <span className="text-xs text-gray-500 mt-1 ml-6">{config.description}</span>
-                                        </label>
-                                    );
-                                })}
-                            </div>
-                        </div>
-                    )}
-
-                    {/* Kursart: Privat & Hobby */}
-                    {categories[0]?.type === 'privat' && (
-                        <div className="bg-white/60 p-4 rounded-lg border border-orange-200/60 mt-4">
-                            <span className="text-sm font-bold text-orange-900 block mb-1">Kursart</span>
-                            <span className="text-xs text-gray-500 block mb-3">Welchem Format entspricht dieser Kurs? (Einfachauswahl)</span>
-                            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-3">
-                                {Object.entries(PRIVAT_KURSARTEN).map(([key, config]) => {
-                                    const isSelected = privatKursart === key;
-                                    return (
-                                        <label key={key} className={`flex flex-col p-3 rounded-lg border cursor-pointer transition ${isSelected ? 'bg-orange-50 border-orange-400 ring-2 ring-orange-200' : 'bg-white border-gray-200 hover:border-orange-200'}`}>
-                                            <div className="flex items-center gap-2">
-                                                <input type="radio" name="privat_kursart" value={key} checked={isSelected}
-                                                    onChange={() => { setPrivatKursart(key); markDirty(); }}
-                                                    className="text-orange-500 focus:ring-orange-400"
-                                                />
-                                                <span className="text-sm font-medium text-gray-800 whitespace-nowrap">{config.shortDe}</span>
-                                            </div>
-                                            <span className="text-[10px] text-gray-400 ml-5">{config.subtitle}</span>
-                                            <span className="text-xs text-gray-500 mt-1 ml-5">{config.description}</span>
-                                        </label>
-                                    );
-                                })}
-                            </div>
-                        </div>
-                    )}
-
-                    {/* Kursart: Kinder & Jugend */}
-                    {categories[0]?.type === 'kinder' && (
-                        <div className="bg-white/60 p-4 rounded-lg border border-green-200/60 mt-4">
-                            <span className="text-sm font-bold text-green-900 block mb-1">Kursart</span>
-                            <span className="text-xs text-gray-500 block mb-3">Welchem Format entspricht dieser Kurs? (Einfachauswahl)</span>
-                            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-5 gap-3">
-                                {Object.entries(KINDER_KURSARTEN).map(([key, config]) => {
-                                    const isSelected = kinderKursart === key;
-                                    return (
-                                        <label key={key} className={`flex flex-col p-3 rounded-lg border cursor-pointer transition ${isSelected ? 'bg-green-50 border-green-400 ring-2 ring-green-200' : 'bg-white border-gray-200 hover:border-green-200'}`}>
-                                            <div className="flex items-center gap-2">
-                                                <input type="radio" name="kinder_kursart" value={key} checked={isSelected}
-                                                    onChange={() => { setKinderKursart(key); markDirty(); }}
-                                                    className="text-green-600 focus:ring-green-500"
-                                                />
-                                                <span className="text-sm font-medium text-gray-800 whitespace-nowrap">{config.shortDe}</span>
-                                            </div>
-                                            <span className="text-[10px] text-gray-400 ml-5">{config.subtitle}</span>
-                                            <span className="text-xs text-gray-500 mt-1 ml-5">{config.description}</span>
-                                        </label>
-                                    );
-                                })}
-                            </div>
-                        </div>
-                    )}
-                </div>
-
-                {/* === ABSCHNITT 3: BUCHUNG & PREIS === */}
-                <div className="border-t border-gray-100 pt-2">
-                    <h2 className="text-lg font-bold text-dark">3. Buchung &amp; Preis</h2>
-                    <p className="text-sm text-gray-500 mt-0.5">Wie können Interessierte buchen und was kostet der Kurs?</p>
-                </div>
-                <div className="space-y-6">
-                    <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-                        <label className={`border p-4 rounded-xl transition relative overflow-hidden ${!payoutReady ? 'opacity-50 cursor-not-allowed' : 'cursor-pointer'} ${bookingType === 'platform' ? 'border-primary bg-orange-50 ring-1 ring-primary' : !payoutReady ? '' : 'hover:bg-gray-50'}`}>
-                            <div className="flex items-center mb-2"><input type="radio" name="bookingType" value="platform" checked={bookingType === 'platform'} disabled={!payoutReady} onChange={() => { setBookingType('platform'); markDirty(); }} className="mr-2 accent-primary"/> <span className="font-bold">Direktbuchung</span></div>
-                            <p className="text-xs text-gray-500">Mit festem Termin. Zahlung via KursNavi.</p>
-                        </label>
-                        <label className={`border p-4 rounded-xl transition relative overflow-hidden ${!payoutReady ? 'opacity-50 cursor-not-allowed' : 'cursor-pointer'} ${bookingType === 'platform_flex' ? 'border-primary bg-orange-50 ring-1 ring-primary' : !payoutReady ? '' : 'hover:bg-gray-50'}`}>
-                            <div className="flex items-center mb-2"><input type="radio" name="bookingType" value="platform_flex" checked={bookingType === 'platform_flex'} disabled={!payoutReady} onChange={() => { setBookingType('platform_flex'); markDirty(); }} className="mr-2 accent-primary"/> <span className="font-bold">Flexibel</span></div>
-                            <p className="text-xs text-gray-500">Termin wird nach Buchung vereinbart. Zahlung via KursNavi.</p>
-                        </label>
-                        <label className={`cursor-pointer border p-4 rounded-xl transition ${bookingType === 'lead' ? 'border-primary bg-orange-50 ring-1 ring-primary' : 'hover:bg-gray-50'}`}>
-                            <div className="flex items-center mb-2"><input type="radio" name="bookingType" value="lead" checked={bookingType === 'lead'} onChange={() => { setBookingType('lead'); markDirty(); }} className="mr-2 accent-primary"/> <span className="font-bold">Anfrage</span></div>
-                            <p className="text-xs text-gray-500">Interessierte senden dir eine Nachricht. Keine Zahlung über KursNavi.</p>
-                        </label>
-                    </div>
-                    {!payoutReady && (
-                        <div className="p-3 bg-amber-50 border border-amber-200 rounded-lg">
-                            <p className="text-sm text-amber-800">
-                                Für Direktbuchungen und flexible Buchungen musst du zuerst deine <button type="button" onClick={() => { sessionStorage.setItem('dashOpenTab', 'profile'); sessionStorage.setItem('dashScrollTo', 'auszahlungen'); setView('dashboard'); }} className="underline font-semibold hover:text-amber-900">Auszahlung einrichten</button>. Für Anfrage-Kurse ist keine Einrichtung nötig.
-                            </p>
-                        </div>
-                    )}
-                    <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-                        <div>
-                            <label className="block text-sm font-bold text-gray-700 mb-1">
-                                Preis (CHF) {(bookingType === 'platform' || bookingType === 'platform_flex') ? <span className="text-red-500">*</span> : <span className="text-gray-400 font-normal">(optional)</span>}
-                            </label>
-                            <input type="number" min="0" name="price" value={price} onChange={(e) => { setPrice(e.target.value); markDirty(); }} placeholder="z.B. 150" className="w-full px-4 py-2 border rounded-lg focus:ring-2 focus:ring-primary outline-none" />
-                            {(bookingType === 'platform' || bookingType === 'platform_flex') && price !== '' && Number(price) === 0 && (
-                                <p className="text-xs text-amber-600 mt-1">Kostenloser Kurs – bitte Grund angeben</p>
-                            )}
-                            <p className="text-xs text-gray-500 mt-1">Wird für die Preisfilter in der Kurssuche verwendet und auf der Kursseite angezeigt, solange keine Preis-Beschreibung (rechts) ausgefüllt ist.</p>
-                        </div>
-                        <div>
-                            <div className="flex justify-between items-baseline mb-1">
-                                <label className="text-sm font-bold text-gray-700">Preis-Beschreibung <span className="text-gray-400 font-normal">(optional)</span></label>
-                                <CharCount value={priceInfo} max={COURSE_FIELD_LIMITS.priceInfo} />
-                            </div>
-                            <input type="text" value={priceInfo} maxLength={COURSE_FIELD_LIMITS.priceInfo} onChange={(e) => { setPriceInfo(e.target.value); markDirty(); }} placeholder="z.B. CHF 150 pro Person, ab CHF 80, auf Anfrage" className="w-full px-4 py-2 border rounded-lg focus:ring-2 focus:ring-primary outline-none" />
-                            <p className="text-xs text-gray-500 mt-1">Ersetzt den numerischen Preis (links) komplett auf der Kursseite – trage hier den vollständigen Preistext ein, z.B. „CHF 50 pro Stunde", nicht nur „pro Stunde".</p>
-                            <p className="text-xs text-gray-500 mt-1">Weitere Beispiele: „ab CHF 80, je nach Gruppengrösse", „CHF 450 für 5-Wochen-Kurs", „auf Anfrage". Der Preis (links) wird trotzdem für die Filter in der Kurssuche benötigt.</p>
-                        </div>
-                        {(bookingType === 'platform' || bookingType === 'platform_flex') && (
-                            <div>
-                                <label className="block text-sm font-bold text-gray-700 mb-1">Max. Buchungen pro 30 Tage</label>
-                                <input type="number" min="1" name="ticketLimit30d" value={ticketLimit30d} onChange={(e) => { setTicketLimit30d(e.target.value); markDirty(); }} placeholder="Leer = unbegrenzt" className="w-full px-4 py-2 border rounded-lg focus:ring-2 focus:ring-primary outline-none" />
-                                <p className="text-xs text-gray-500 mt-1">Begrenzt die Anzahl Buchungen in 30 Tagen.</p>
-                            </div>
-                        )}
-                        {(bookingType === 'platform' || bookingType === 'platform_flex') && price !== '' && Number(price) === 0 && (
-                            <div className="md:col-span-2">
-                                <div className="flex justify-between items-baseline mb-1">
-                                    <label className="text-sm font-bold text-gray-700">Warum ist dieser Kurs kostenlos? *</label>
-                                    <CharCount value={freeReason} max={COURSE_FIELD_LIMITS.freeReason} />
-                                </div>
-                                <textarea name="freeReason" value={freeReason} maxLength={COURSE_FIELD_LIMITS.freeReason} onChange={(e) => { setFreeReason(e.target.value); markDirty(); }} placeholder="z.B. Schnupperkurs, Probetraining, ehrenamtliches Angebot…" rows={2} className="w-full px-4 py-2 border rounded-lg focus:ring-2 focus:ring-primary outline-none resize-none" />
-                            </div>
-                        )}
-                    </div>
-                </div>
-
-                {/* === ABSCHNITT 4: ORT & TERMINE === */}
-                <div className="border-t border-gray-100 pt-2">
-                    <h2 className="text-lg font-bold text-dark">4. Ort &amp; Termine <span className="text-red-500">*</span></h2>
-                    <p className="text-sm text-gray-500 mt-0.5">Wo und wie findet dein Kurs statt?</p>
-                </div>
-                <div className="space-y-4">
-                    {/* Durchführung (Delivery Types) */}
+                    {/* Kategorie-Schnellsuche: wählt Typ, Bereich und Spezialgebiet mit einem Klick */}
                     <div>
-                        <label className="block text-sm font-bold text-gray-700 mb-1">Durchführung</label>
-                        <p className="text-xs text-gray-500 mb-3">Wie wird der Kurs durchgeführt? Mehrfachauswahl möglich.</p>
-                        <div className="flex flex-wrap gap-3">
-                            {Object.entries(DELIVERY_TYPES).map(([key, val]) => (
-                                <label key={key} className={`flex items-center gap-2 px-4 py-2 rounded-full border cursor-pointer text-sm transition ${deliveryTypes.includes(key) ? 'bg-gray-700 text-white border-gray-700' : 'bg-white text-gray-700 border-gray-300 hover:border-gray-400'}`}>
-                                    <input
-                                        type="checkbox"
-                                        value={key}
-                                        checked={deliveryTypes.includes(key)}
-                                        onChange={() => { setDeliveryTypes(prev => prev.includes(key) ? prev.filter(d => d !== key) : [...prev, key]); markDirty(); }}
-                                        className="hidden"
-                                    />
-                                    {val.de}
-                                </label>
-                            ))}
+                        <label htmlFor="category-quick-search" className="text-xs font-bold text-gray-600 block mb-1">Kategorie schnell finden</label>
+                        <div className="relative">
+                            <Search className="w-4 h-4 text-gray-400 absolute left-3 top-1/2 -translate-y-1/2" aria-hidden="true" />
+                            <input
+                                id="category-quick-search"
+                                type="text"
+                                value={categoryQuery}
+                                onChange={(e) => setCategoryQuery(e.target.value)}
+                                onKeyDown={(e) => {
+                                    if (e.key === 'Enter') {
+                                        e.preventDefault();
+                                        if (categoryMatches[0]) pickCategoryMatch(categoryMatches[0]);
+                                    }
+                                }}
+                                autoComplete="off"
+                                placeholder="z. B. Töpfern, Klavier, Excel eintippen…"
+                                className="w-full pl-9 pr-3 py-2 border rounded-lg bg-white text-sm focus:ring-2 focus:ring-primary outline-none"
+                            />
                         </div>
-                    </div>
-
-                    {/* Ort & Termine Modus-Auswahl */}
-                    {(bookingType === 'lead' || bookingType === 'platform_flex') ? (
-                        <div>
-                            <p className="text-sm font-bold text-gray-700 mb-2">Wie möchtest du Ort und Termine erfassen?</p>
-                            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                                <button
-                                    type="button"
-                                        onClick={() => { locationFieldsDirtyRef.current = true; locationModeRef.current = 'locations'; setLocationMode('locations'); markDirty(); }}
-                                    className={`text-left p-4 rounded-xl border-2 transition ${locationMode === 'locations' ? 'border-gray-700 bg-gray-50' : 'border-gray-200 hover:border-gray-300 hover:bg-gray-50'}`}
-                                >
-                                    <div className="flex items-center gap-2 mb-1.5">
-                                        <MapPin className={`w-4 h-4 shrink-0 ${locationMode === 'locations' ? 'text-gray-800' : 'text-gray-400'}`} />
-                                        <span className={`font-bold text-sm ${locationMode === 'locations' ? 'text-gray-900' : 'text-gray-600'}`}>Feste Standorte</span>
-                                    </div>
-                                    <p className="text-xs text-gray-500 leading-relaxed">Für laufende Kurse, regelmässige Angebote oder Anfragen ohne fixes Datum.</p>
-                                </button>
-                                <button
-                                    type="button"
-                                        onClick={() => { locationFieldsDirtyRef.current = true; locationModeRef.current = 'events'; setLocationMode('events'); markDirty(); }}
-                                    className={`text-left p-4 rounded-xl border-2 transition ${locationMode === 'events' ? 'border-gray-700 bg-gray-50' : 'border-gray-200 hover:border-gray-300 hover:bg-gray-50'}`}
-                                >
-                                    <div className="flex items-center gap-2 mb-1.5">
-                                        <Calendar className={`w-4 h-4 shrink-0 ${locationMode === 'events' ? 'text-gray-800' : 'text-gray-400'}`} />
-                                        <span className={`font-bold text-sm ${locationMode === 'events' ? 'text-gray-900' : 'text-gray-600'}`}>Konkrete Termine</span>
-                                    </div>
-                                    <p className="text-xs text-gray-500 leading-relaxed">Für Kurse mit festen Daten, z.B. Workshops, Camps oder Events.</p>
-                                </button>
-                            </div>
-                        </div>
-                    ) : bookingType === 'platform' ? (
-                        <p className="text-xs text-gray-500 bg-gray-50 border border-gray-200 rounded-lg px-3 py-2">
-                            <Calendar className="w-3.5 h-3.5 inline mr-1.5 text-gray-400" />
-                            Bei Direktbuchung braucht dein Kurs mindestens einen konkreten Termin. Interessierte buchen direkt einen Platz für diesen Termin.
-                        </p>
-                    ) : null}
-
-                    {/* Lead + Flex in locations mode: Standorte */}
-                    {(bookingType === 'lead' || bookingType === 'platform_flex') && locationMode === 'locations' && (
-                        <div className="border border-gray-200 rounded-xl p-4">
-                            <h3 className="text-base font-bold text-gray-800 flex items-center mb-1">
-                                <MapPin className="w-4 h-4 mr-2 text-gray-500" /> Hauptstandort *
-                            </h3>
-                            <p className="text-xs text-gray-500 mb-4">
-                                {bookingType === 'platform_flex'
-                                    ? 'Der genaue Termin wird nach der Buchung vereinbart. Gib hier an, wo du tätig bist.'
-                                    : 'Wo bietest du diesen Kurs an? Der Kanton ist für die regionale Suche wichtig.'}
-                            </p>
-                            <div className="space-y-3">
-                                {locations.map((loc, i) => (
-                                    <div key={i} className="bg-gray-50 p-4 rounded-lg border border-gray-200">
-                                        <div className="flex gap-2 mb-3">
-                                            {[
-                                                { value: 'presence', label: 'Präsenz' },
-                                                { value: 'online',   label: 'Online'  },
-                                                { value: 'ausland',  label: 'Ausland' }
-                                            ].map(({ value, label }) => (
-                                                <button key={value} type="button"
-                                                    onClick={() => updateLocation(i, 'type', value)}
-                                                    className={`px-3 py-1 rounded-full text-xs font-medium border transition-all ${loc.type === value ? 'bg-gray-700 text-white border-gray-700' : 'bg-white text-gray-600 border-gray-200 hover:bg-gray-100'}`}>
-                                                    {label}
-                                                </button>
-                                            ))}
-                                        </div>
-                                        {loc.type === 'presence' && (
-                                            <div className="grid grid-cols-1 md:grid-cols-12 gap-3">
-                                                <div className="md:col-span-5">
-                                                    <label className="text-xs font-bold text-gray-500 uppercase">Strasse / Nr.</label>
-                                                    <input type="text" value={loc.street} onChange={e => updateLocation(i, 'street', e.target.value)} placeholder="Musterstrasse 12" className="w-full px-3 py-2 border rounded bg-white focus:ring-2 focus:ring-primary outline-none" />
-                                                </div>
-                                                <div className="md:col-span-4">
-                                                    <label className="text-xs font-bold text-gray-500 uppercase">PLZ / Ort</label>
-                                                    <input type="text" value={loc.city} onChange={e => updateLocation(i, 'city', e.target.value)} placeholder="8000 Zürich" className="w-full px-3 py-2 border rounded bg-white focus:ring-2 focus:ring-primary outline-none" />
-                                                </div>
-                                                <div className="md:col-span-3">
-                                                    <label className="text-xs font-bold text-gray-500 uppercase">Kanton *</label>
-                                                    <select value={loc.canton} data-testid={`location-canton-${i}`} onChange={e => updateLocation(i, 'canton', e.target.value)} className="w-full px-3 py-2 border rounded bg-white focus:ring-2 focus:ring-primary outline-none">
-                                                        <option value="">Bitte wählen…</option>
-                                                        {SWISS_CANTONS.filter(c => c !== "Ausland" && c !== "Online").map(c => <option key={c} value={c}>{c}</option>)}
-                                                    </select>
-                                                    <p className="text-xs text-gray-400 mt-1">Bestimmt die Region in der Suche.</p>
-                                                </div>
-                                            </div>
-                                        )}
-                                        {loc.type === 'online' && (
-                                            <p className="text-sm text-gray-500">Kurs findet online statt — keine Adresse erforderlich.</p>
-                                        )}
-                                        {loc.type === 'ausland' && (
-                                            <div>
-                                                <label className="text-xs font-bold text-gray-500 uppercase">Adresse im Ausland (Optional)</label>
-                                                <input type="text" value={loc.location_abroad || ''} onChange={e => updateLocation(i, 'location_abroad', e.target.value)} placeholder="z.B. München, Deutschland" className="w-full px-3 py-2 border rounded bg-white focus:ring-2 focus:ring-primary outline-none" />
-                                            </div>
-                                        )}
-                                        {locations.length > 1 && (
-                                            <button type="button" onClick={() => removeLocation(i)} className="text-red-500 text-xs hover:underline flex items-center mt-2">
-                                                <Trash2 className="w-3 h-3 mr-1" /> Entfernen
-                                            </button>
-                                        )}
-                                    </div>
+                        {normalizeSearchText(categoryQuery).length >= 2 && (
+                            <div className="mt-2 bg-white border border-orange-200 rounded-lg divide-y divide-orange-100 overflow-hidden" data-testid="category-quick-results">
+                                {categoryMatches.length === 0 ? (
+                                    <p className="px-3 py-2 text-sm text-gray-500">Keine passende Kategorie gefunden. Wähle sie unten aus oder schlage eine vor.</p>
+                                ) : categoryMatches.map(match => (
+                                    <button
+                                        key={`${match.type}|${match.area}|${match.specialty}|${match.focus}`}
+                                        type="button"
+                                        onClick={() => pickCategoryMatch(match)}
+                                        className="w-full text-left px-3 py-2 text-sm hover:bg-orange-50 transition"
+                                    >
+                                        <span className="font-semibold text-gray-800">{match.focus ? `${match.specialty} › ${match.focus}` : match.specialty}</span>
+                                        <span className="block text-xs text-gray-500">{match.typeLabel} › {match.areaLabel}</span>
+                                    </button>
                                 ))}
                             </div>
-                            <button type="button" onClick={addLocation} className="mt-3 flex items-center text-sm text-gray-600 hover:text-gray-900 border border-gray-300 px-3 py-1.5 rounded-full hover:bg-gray-50 transition">
-                                <Plus className="w-4 h-4 mr-1"/> Weiteren Standort hinzufügen
+                        )}
+                    </div>
+
+                    {renderCategoryRow(categories[0], 0)}
+
+                    {!hasCompletePrimaryCategory && !isAdminImpersonating && (
+                        <p className="text-xs text-gray-600">
+                            Noch keine passende Kategorie gefunden?{' '}
+                            <button
+                                type="button"
+                                onClick={() => setShowCategorySuggestionModal(true)}
+                                className="font-semibold text-gray-800 underline underline-offset-2 hover:text-primary"
+                            >
+                                Kategorie vorschlagen und Entwurf speichern
                             </button>
+                        </p>
+                    )}
+
+                    {/* Kursart: kompakte Auswahl. Bestehende Detailwerte (z. B.
+                        «retreat_intensiv») bleiben erhalten, solange die Gruppe
+                        nicht aktiv umgestellt wird. */}
+                    {(categories[0]?.type === 'professionell' || categories[0]?.type === 'beruflich') && (
+                        <div>
+                            <span id="kursart-label" className="text-sm font-bold text-gray-700 block mb-2">Kursart <span className="font-normal text-gray-500">(Mehrfachauswahl möglich)</span></span>
+                            <div className="flex flex-wrap gap-2" role="group" aria-labelledby="kursart-label">
+                                {BERUF_KURSART_GROUPS.map(group => (
+                                    <ChoiceChip
+                                        key={group.key}
+                                        type="checkbox"
+                                        testId={`kursart-${group.key}`}
+                                        active={berufSaeulen.some(value => group.values.includes(value))}
+                                        onChange={() => toggleBerufGroup(group)}
+                                    >
+                                        {group.label}
+                                    </ChoiceChip>
+                                ))}
+                            </div>
+                        </div>
+                    )}
+                    {categories[0]?.type === 'privat' && (
+                        <div>
+                            <span id="kursart-label" className="text-sm font-bold text-gray-700 block mb-2">Kursart</span>
+                            <div className="flex flex-wrap gap-2" role="radiogroup" aria-labelledby="kursart-label">
+                                {PRIVAT_KURSART_GROUPS.map(group => (
+                                    <ChoiceChip
+                                        key={group.key}
+                                        name="privat_kursart_group"
+                                        testId={`kursart-${group.key}`}
+                                        active={isKursartGroupActive(group, privatKursart)}
+                                        onChange={() => choosePrivatGroup(group)}
+                                    >
+                                        {group.label}
+                                    </ChoiceChip>
+                                ))}
+                            </div>
+                        </div>
+                    )}
+                    {categories[0]?.type === 'kinder' && (
+                        <div>
+                            <span id="kursart-label" className="text-sm font-bold text-gray-700 block mb-2">Kursart</span>
+                            <div className="flex flex-wrap gap-2" role="radiogroup" aria-labelledby="kursart-label">
+                                {KINDER_KURSART_GROUPS.map(group => (
+                                    <ChoiceChip
+                                        key={group.key}
+                                        name="kinder_kursart_group"
+                                        testId={`kursart-${group.key}`}
+                                        active={isKursartGroupActive(group, kinderKursart)}
+                                        onChange={() => chooseKinderGroup(group)}
+                                    >
+                                        {group.label}
+                                    </ChoiceChip>
+                                ))}
+                            </div>
                         </div>
                     )}
 
-                    {/* Lead/Flex in events mode OR platform: Termine */}
-                    {((bookingType === 'lead' || bookingType === 'platform_flex') && locationMode === 'events') && (
-                        <div className="border border-gray-200 rounded-xl p-4">
-                            <h3 className="text-base font-bold text-gray-800 flex items-center mb-1"><Calendar className="w-4 h-4 mr-2 text-gray-500" /> Termine</h3>
-                            <p className="text-xs text-gray-500 mt-1 mb-4">Leere Termine werden nicht gespeichert. Wähle das Datum über das Kalenderfeld.</p>
-                            <div className="space-y-4">
+                    {/* Kinder & Jugend: Mindestalter direkt hier (Pflicht) */}
+                    {isKinder && (
+                        <div>
+                            <label htmlFor="course-min-age" className="block text-sm font-bold text-gray-700 mb-1">Mindestalter <span className="text-red-500">*</span></label>
+                            <input
+                                id="course-min-age"
+                                type="number" min="0" max="18"
+                                value={minAge}
+                                onChange={(e) => { setMinAge(e.target.value); markDirty(); }}
+                                placeholder="z. B. 6"
+                                className="w-full md:w-1/3 px-4 py-2 border rounded-lg bg-white focus:ring-2 focus:ring-primary outline-none"
+                            />
+                            <p className="text-xs text-gray-500 mt-1">Ab welchem Alter ist der Kurs geeignet?</p>
+                        </div>
+                    )}
+                </div>
+
+                {/* === 4. PREIS === */}
+                <div className="border-t border-gray-100 pt-2">
+                    <h2 className="text-lg font-bold text-dark">4. Preis (CHF)</h2>
+                </div>
+                <div className="space-y-4">
+                    {/* Alte Buchungsarten nur für bestehende Direktbuchungs-/Flex-Kurse.
+                        Neue Verzeichnis-Kurse sind immer «Anfrage». */}
+                    {showLegacyBookingTypes && (
+                        <div className="space-y-3">
+                            <p className="text-sm text-gray-600">Dieser Kurs nutzt noch eine ältere Buchungsart. Sie bleibt erhalten; du kannst ihn jederzeit auf «Anfrage» umstellen.</p>
+                            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                                <label className={`border p-4 rounded-xl transition relative overflow-hidden ${!payoutReady ? 'opacity-50 cursor-not-allowed' : 'cursor-pointer'} ${bookingType === 'platform' ? 'border-primary bg-orange-50 ring-1 ring-primary' : !payoutReady ? '' : 'hover:bg-gray-50'}`}>
+                                    <div className="flex items-center mb-2"><input type="radio" name="bookingType" value="platform" checked={bookingType === 'platform'} disabled={!payoutReady} onChange={() => { setBookingType('platform'); markDirty(); }} className="mr-2 accent-primary"/> <span className="font-bold">Direktbuchung</span></div>
+                                    <p className="text-xs text-gray-500">Mit festem Termin. Zahlung via KursNavi.</p>
+                                </label>
+                                <label className={`border p-4 rounded-xl transition relative overflow-hidden ${!payoutReady ? 'opacity-50 cursor-not-allowed' : 'cursor-pointer'} ${bookingType === 'platform_flex' ? 'border-primary bg-orange-50 ring-1 ring-primary' : !payoutReady ? '' : 'hover:bg-gray-50'}`}>
+                                    <div className="flex items-center mb-2"><input type="radio" name="bookingType" value="platform_flex" checked={bookingType === 'platform_flex'} disabled={!payoutReady} onChange={() => { setBookingType('platform_flex'); markDirty(); }} className="mr-2 accent-primary"/> <span className="font-bold">Flexibel</span></div>
+                                    <p className="text-xs text-gray-500">Termin wird nach Buchung vereinbart. Zahlung via KursNavi.</p>
+                                </label>
+                                <label className={`cursor-pointer border p-4 rounded-xl transition ${bookingType === 'lead' ? 'border-primary bg-orange-50 ring-1 ring-primary' : 'hover:bg-gray-50'}`}>
+                                    <div className="flex items-center mb-2"><input type="radio" name="bookingType" value="lead" checked={bookingType === 'lead'} onChange={() => { setBookingType('lead'); markDirty(); }} className="mr-2 accent-primary"/> <span className="font-bold">Anfrage</span></div>
+                                    <p className="text-xs text-gray-500">Interessierte senden dir eine Nachricht. Keine Zahlung über KursNavi.</p>
+                                </label>
+                            </div>
+                            {!payoutReady && (
+                                <div className="p-3 bg-amber-50 border border-amber-200 rounded-lg">
+                                    <p className="text-sm text-amber-800">
+                                        Für Direktbuchungen und flexible Buchungen musst du zuerst deine <button type="button" onClick={() => { sessionStorage.setItem('dashOpenTab', 'profile'); sessionStorage.setItem('dashScrollTo', 'auszahlungen'); setView('dashboard'); }} className="underline font-semibold hover:text-amber-900">Auszahlung einrichten</button>. Für Anfrage-Kurse ist keine Einrichtung nötig.
+                                    </p>
+                                </div>
+                            )}
+                            {(bookingType === 'platform' || bookingType === 'platform_flex') && (
+                                <div className="md:w-1/2">
+                                    <label className="block text-sm font-bold text-gray-700 mb-1">Max. Buchungen pro 30 Tage</label>
+                                    <input type="number" min="1" name="ticketLimit30d" value={ticketLimit30d} onChange={(e) => { setTicketLimit30d(e.target.value); markDirty(); }} placeholder="Leer = unbegrenzt" className="w-full px-4 py-2 border rounded-lg focus:ring-2 focus:ring-primary outline-none" />
+                                    <p className="text-xs text-gray-500 mt-1">Begrenzt die Anzahl Buchungen in 30 Tagen.</p>
+                                </div>
+                            )}
+                        </div>
+                    )}
+                    <div className="flex flex-col sm:flex-row sm:items-end gap-3 sm:gap-6">
+                        <div className="w-full sm:w-56">
+                            <label htmlFor="course-price" className="block text-sm font-bold text-gray-700 mb-1">
+                                Preis (CHF) {(bookingType === 'platform' || bookingType === 'platform_flex') && <span className="text-red-500">*</span>}
+                            </label>
+                            <input
+                                id="course-price"
+                                type="number"
+                                min="0"
+                                name="price"
+                                value={priceOnRequestActive ? '' : price}
+                                disabled={priceOnRequestActive}
+                                onChange={(e) => { setPrice(e.target.value); markDirty(); }}
+                                placeholder={priceOnRequestActive ? 'auf Anfrage' : 'z. B. 150'}
+                                className="w-full px-4 py-2 border rounded-lg focus:ring-2 focus:ring-primary outline-none disabled:bg-gray-100 disabled:text-gray-400"
+                            />
+                        </div>
+                        {bookingType === 'lead' && (
+                            <label className="flex items-center gap-2 text-sm text-gray-700 sm:pb-2.5 cursor-pointer">
+                                <input
+                                    type="checkbox"
+                                    checked={priceOnRequest}
+                                    onChange={(e) => {
+                                        const checked = e.target.checked;
+                                        setPriceOnRequest(checked);
+                                        if (checked) { setPrice(''); setFreeReason(''); }
+                                        markDirty();
+                                    }}
+                                    className="rounded text-primary focus:ring-primary"
+                                />
+                                Preis auf Anfrage
+                            </label>
+                        )}
+                    </div>
+                    {showFreeReason && (
+                        <div className="md:w-2/3">
+                            <div className="flex justify-between items-baseline mb-1">
+                                <label htmlFor="course-free-reason" className="text-sm font-bold text-gray-700">Warum kostenlos? <span className="text-red-500">*</span></label>
+                                <CharCount value={freeReason} max={COURSE_FIELD_LIMITS.freeReason} />
+                            </div>
+                            <input
+                                id="course-free-reason"
+                                type="text"
+                                name="freeReason"
+                                value={freeReason}
+                                maxLength={COURSE_FIELD_LIMITS.freeReason}
+                                onChange={(e) => { setFreeReason(e.target.value); markDirty(); }}
+                                placeholder="z. B. Schnupperlektion, Probetraining, ehrenamtliches Angebot"
+                                className="w-full px-4 py-2 border rounded-lg focus:ring-2 focus:ring-primary outline-none"
+                            />
+                        </div>
+                    )}
+                </div>
+
+                {/* === 5. FORMAT & ORT === */}
+                <div className="border-t border-gray-100 pt-2">
+                    <h2 className="text-lg font-bold text-dark">5. Format &amp; Ort <span className="text-red-500">*</span></h2>
+                    <p className="text-sm text-gray-500 mt-0.5">Wie findet dein Kurs statt? Mehrfachauswahl möglich.</p>
+                </div>
+                <div className="space-y-4">
+                    <div className="flex flex-wrap gap-2" role="group" aria-label="Format">
+                        {FORMAT_OPTIONS.map(option => (
+                            <ChoiceChip
+                                key={option.key}
+                                type="checkbox"
+                                testId={`format-${option.key}`}
+                                active={deliveryTypes.includes(option.key)}
+                                onChange={() => toggleDeliveryType(option.key)}
+                            >
+                                {option.label}
+                            </ChoiceChip>
+                        ))}
+                    </div>
+
+                    {hasPresenceFormat && bookingType !== 'platform' && (
+                        <div className="border border-gray-200 rounded-xl p-4 space-y-3" data-testid="main-location">
+                            <h3 className="text-sm font-bold text-gray-800 flex items-center">
+                                <MapPin className="w-4 h-4 mr-2 text-gray-500" aria-hidden="true" /> Kursort
+                            </h3>
+                            <div className="grid grid-cols-1 md:grid-cols-12 gap-3">
+                                <div className="md:col-span-4">
+                                    <label htmlFor="main-location-city" className="text-xs font-bold text-gray-500 uppercase">PLZ / Ort</label>
+                                    <input id="main-location-city" type="text" value={mainLocation.city || ''} onChange={(e) => updateMainLocation('city', e.target.value)} placeholder="8000 Zürich" className="w-full px-3 py-2 border rounded bg-white focus:ring-2 focus:ring-primary outline-none" />
+                                </div>
+                                <div className="md:col-span-3">
+                                    <label htmlFor="main-location-canton" className="text-xs font-bold text-gray-500 uppercase">Kanton *</label>
+                                    <select id="main-location-canton" data-testid="location-canton-0" value={mainLocation.canton || ''} onChange={(e) => updateMainLocation('canton', e.target.value)} className="w-full px-3 py-2 border rounded bg-white focus:ring-2 focus:ring-primary outline-none">
+                                        <option value="">Bitte wählen…</option>
+                                        {SWISS_CANTONS.filter(c => c !== "Ausland" && c !== "Online").map(c => <option key={c} value={c}>{c}</option>)}
+                                    </select>
+                                </div>
+                                <div className="md:col-span-5">
+                                    <label htmlFor="main-location-street" className="text-xs font-bold text-gray-500 uppercase">Strasse / Nr. <span className="normal-case font-normal">(optional)</span></label>
+                                    <input id="main-location-street" type="text" value={mainLocation.street || ''} onChange={(e) => updateMainLocation('street', e.target.value)} placeholder="Musterstrasse 12" className="w-full px-3 py-2 border rounded bg-white focus:ring-2 focus:ring-primary outline-none" />
+                                </div>
+                            </div>
+                            {locations.map((loc, i) => (i === mainLocationIndex || loc.type === 'online') ? null : renderExtraLocation(loc, i))}
+                            <button type="button" onClick={addLocation} className="text-xs text-gray-500 hover:text-gray-800 underline underline-offset-2 transition">
+                                + Weiteren Standort hinzufügen
+                            </button>
+                        </div>
+                    )}
+                    {!hasPresenceFormat && deliveryTypes.length > 0 && bookingType !== 'platform' && (
+                        <p className="text-sm text-gray-500 bg-gray-50 border border-gray-200 rounded-lg px-3 py-2">
+                            Kein Ort nötig – dein Kurs findet {deliveryTypes.includes('online_live') ? 'online' : 'im Selbststudium'} statt.
+                        </p>
+                    )}
+                </div>
+
+                {/* === 6. TERMINE (optional) === */}
+                <div className="border-t border-gray-100 pt-2">
+                    <h2 className="text-lg font-bold text-dark">
+                        6. Termine {bookingType !== 'platform' && <span className="text-gray-400 text-sm font-normal ml-1">(optional)</span>}
+                    </h2>
+                </div>
+                {bookingType !== 'platform' ? (
+                    <div className="space-y-4">
+                        <label className="flex items-center justify-between gap-4 p-4 rounded-xl border border-gray-200 cursor-pointer">
+                            <span>
+                                <span className="block text-sm font-bold text-gray-800">Konkrete Daten angeben?</span>
+                                <span className="block text-xs text-gray-500 mt-0.5">
+                                    {locationMode === 'events' ? 'Dein Kurs findet an bestimmten Daten statt.' : 'Aus: Laufend oder auf Anfrage – kein festes Datum nötig.'}
+                                </span>
+                            </span>
+                            <input
+                                type="checkbox"
+                                role="switch"
+                                data-testid="toggle-concrete-dates"
+                                checked={locationMode === 'events'}
+                                onChange={(e) => setConcreteDates(e.target.checked)}
+                                className="sr-only peer"
+                            />
+                            <span aria-hidden="true" className="relative shrink-0 w-11 h-6 rounded-full bg-gray-300 peer-checked:bg-primary transition-colors after:content-[''] after:absolute after:top-0.5 after:left-0.5 after:w-5 after:h-5 after:rounded-full after:bg-white after:shadow after:transition-transform peer-checked:after:translate-x-5" />
+                        </label>
+
+                        {locationMode === 'events' && (
+                            <div className="space-y-3">
+                                <p className="text-xs text-gray-500">Leere Termine werden nicht gespeichert. Jeder Termin übernimmt automatisch den Kursort von oben.</p>
                                 {events.map((ev, i) => {
                                     const evType = ev.type || 'presence';
                                     return (
@@ -2368,29 +2804,8 @@ if (bookingType === 'platform' || activeLocationMode === 'events') {
                                                     <input type="text" value={ev.schedule_description} maxLength={COURSE_FIELD_LIMITS.scheduleDescription} onChange={e => updateEvent(i, 'schedule_description', e.target.value)} placeholder="z.B. Sa & So, 09:00 – 17:00" className="w-full px-3 py-2 border rounded bg-white focus:ring-2 focus:ring-primary outline-none" />
                                                 </div>
                                             </div>
-                                            {/* Toggle für abweichenden Ort */}
-                                            <button
-                                                type="button"
-                                                onClick={() => updateEvent(i, 'showLoc', !ev.showLoc)}
-                                                className="self-start text-xs text-gray-500 hover:text-gray-800 underline underline-offset-2 transition"
-                                            >
-                                                {ev.showLoc ? 'Ort ausblenden' : 'Abweichenden Ort angeben'}
-                                            </button>
                                             {ev.showLoc && (
                                                 <div>
-                                                    <div className="flex gap-2 mb-2">
-                                                        {[
-                                                            { value: 'presence', label: 'Präsenz' },
-                                                            { value: 'online',   label: 'Online'  },
-                                                            { value: 'ausland',  label: 'Ausland' }
-                                                        ].map(({ value, label }) => (
-                                                            <button key={value} type="button"
-                                                                onClick={() => updateEvent(i, 'type', value)}
-                                                                className={`px-3 py-1 rounded-full text-xs font-medium border transition-all ${evType === value ? 'bg-gray-700 text-white border-gray-700' : 'bg-white text-gray-600 border-gray-200 hover:bg-gray-100'}`}>
-                                                                {label}
-                                                            </button>
-                                                        ))}
-                                                    </div>
                                                     {evType === 'presence' && (
                                                         <div className="grid grid-cols-1 md:grid-cols-12 gap-3">
                                                             <div className="md:col-span-5">
@@ -2401,8 +2816,8 @@ if (bookingType === 'platform' || activeLocationMode === 'events') {
                                                                 <label className="text-xs font-bold text-gray-500 uppercase">PLZ / Ort</label>
                                                                 <input type="text" value={ev.city} onChange={e => updateEvent(i, 'city', e.target.value)} placeholder="8000 Zürich" className="w-full px-3 py-2 border rounded bg-white focus:ring-2 focus:ring-primary outline-none" />
                                                             </div>
-                                                            <div className="md:col-span-5">
-                                                                <label className="text-xs font-bold text-gray-500 uppercase">Kanton (für Filter)</label>
+                                                            <div className="md:col-span-3">
+                                                                <label className="text-xs font-bold text-gray-500 uppercase">Kanton</label>
                                                                 <select value={ev.canton} onChange={e => updateEvent(i, 'canton', e.target.value)} className="w-full px-3 py-2 border rounded bg-white focus:ring-2 focus:ring-primary outline-none">
                                                                     <option value="">Bitte wählen…</option>
                                                                     {SWISS_CANTONS.filter(c => c !== "Ausland" && c !== "Online").map(c => <option key={c} value={c}>{c}</option>)}
@@ -2416,17 +2831,30 @@ if (bookingType === 'platform' || activeLocationMode === 'events') {
                                                             <input type="text" value={ev.location_abroad || ''} onChange={e => updateEvent(i, 'location_abroad', e.target.value)} placeholder="z.B. München, Deutschland" className="w-full px-3 py-2 border rounded bg-white focus:ring-2 focus:ring-primary outline-none" />
                                                         </div>
                                                     )}
+                                                    {evType === 'online' && (
+                                                        <p className="text-sm text-gray-500">Online-Termin – keine Adresse erforderlich.</p>
+                                                    )}
                                                 </div>
                                             )}
-                                            <button type="button" onClick={() => removeEvent(i)} className="text-red-500 text-xs hover:underline flex items-center self-end"><Trash2 className="w-3 h-3 mr-1" /> Entfernen</button>
+                                            <div className="flex flex-wrap items-center justify-between gap-2">
+                                                <button
+                                                    type="button"
+                                                    onClick={() => toggleEventOwnLocation(i)}
+                                                    className="text-xs text-gray-500 hover:text-gray-800 underline underline-offset-2 transition"
+                                                >
+                                                    {ev.showLoc ? 'Kursort von oben übernehmen' : 'Anderer Ort für diesen Termin'}
+                                                </button>
+                                                <button type="button" onClick={() => removeEvent(i)} className="text-red-500 text-xs hover:underline flex items-center"><Trash2 className="w-3 h-3 mr-1" /> Entfernen</button>
+                                            </div>
                                         </div>
                                     );
                                 })}
+                                <button type="button" onClick={addEvent} className="flex items-center text-sm text-gray-600 hover:text-gray-900 border border-gray-300 px-3 py-1.5 rounded-full hover:bg-gray-50 transition"><Plus className="w-4 h-4 mr-1"/> Termin hinzufügen</button>
                             </div>
-                            <button type="button" onClick={addEvent} className="mt-3 flex items-center text-sm text-gray-600 hover:text-gray-900 border border-gray-300 px-3 py-1.5 rounded-full hover:bg-gray-50 transition"><Plus className="w-4 h-4 mr-1"/> Termin hinzufügen</button>
-                        </div>
-                    )}
-
+                        )}
+                    </div>
+                ) : (
+                    <div className="space-y-4">
                     {/* Platform: Termine mit Buchungsschutz */}
                     {bookingType === 'platform' && (
                         <div className="border border-gray-200 rounded-xl p-4">
@@ -2546,35 +2974,77 @@ if (bookingType === 'platform' || activeLocationMode === 'events') {
                             <button type="button" onClick={addEvent} className="mt-3 flex items-center text-sm text-gray-600 hover:text-gray-900 border border-gray-300 px-3 py-1.5 rounded-full hover:bg-gray-50 transition"><Plus className="w-4 h-4 mr-1"/> Termin hinzufügen</button>
                         </div>
                     )}
-                </div>
+                    </div>
+                )}
 
-
-                {/* === ABSCHNITT 5: WEITERE DETAILS (collapsible) === */}
+                {/* === WEITERE DETAILS (optional, standardmässig zugeklappt) === */}
                 <div className="border-t border-gray-100 pt-2">
                     <button
                         type="button"
                         onClick={() => setShowOptionalDetails(v => !v)}
+                        aria-expanded={showOptionalDetails}
+                        data-testid="toggle-optional-details"
                         className="flex items-center justify-between w-full text-left"
                     >
                         <div>
-                            <h2 className="text-lg font-bold text-dark">5. Weitere Details <span className="text-gray-400 text-sm font-normal ml-1">(optional)</span></h2>
-                            <p className="text-sm text-gray-500 mt-0.5">Dauer, Niveau, Sprachen, Lernziele, Voraussetzungen, Mindestalter, Webseite.</p>
+                            <h2 className="text-lg font-bold text-dark">Weitere Details <span className="text-gray-400 text-sm font-normal ml-1">(optional)</span></h2>
+                            <p className="text-sm text-gray-500 mt-0.5">Suchbegriffe, Preis-Beschreibung, {maxCategories > 1 ? 'Zusatzkategorien, ' : ''}Dauer, Niveau, Sprache, Lernziele, Voraussetzungen{isPaidTier ? ', Webseite' : ''}.</p>
                         </div>
                         {showOptionalDetails ? <ChevronUp className="w-5 h-5 text-gray-400 shrink-0 ml-4" /> : <ChevronDown className="w-5 h-5 text-gray-400 shrink-0 ml-4" />}
                     </button>
                 </div>
                 {showOptionalDetails && (
-                    <div className="space-y-4">
+                    <div className="space-y-5">
                         <div>
                             <div className="flex justify-between items-baseline mb-1">
-                                <label className="text-sm font-bold text-gray-700">Dauer &amp; Umfang</label>
-                                <CharCount value={sessionLength} max={COURSE_FIELD_LIMITS.sessionLength} />
+                                <label htmlFor="course-keywords" className="text-sm font-bold text-gray-700">Suchbegriffe für die Suche</label>
+                                <CharCount value={keywords} max={COURSE_FIELD_LIMITS.keywords} />
                             </div>
-                            <input type="text" name="sessionLength" value={sessionLength} maxLength={COURSE_FIELD_LIMITS.sessionLength} onChange={(e) => { setSessionLength(e.target.value); markDirty(); }} placeholder="z.B. 10 Lektionen à 1 Stunde, 1 Wochenende oder 4 Abende à 2 Stunden" className="w-full px-4 py-2 border rounded-lg focus:ring-2 focus:ring-primary outline-none" />
+                            <input id="course-keywords" type="text" name="keywords" value={keywords} maxLength={COURSE_FIELD_LIMITS.keywords} onChange={(e) => { setKeywords(e.target.value); markDirty(); }} aria-describedby="course-keywords-hint" className="w-full px-4 py-2 border rounded-lg focus:ring-2 focus:ring-primary outline-none" placeholder="z.B. Klavier, Musik, Anfänger, Kinder, Zürich" />
+                            <div id="course-keywords-hint" className="mt-2 rounded-lg border border-blue-100 bg-blue-50 px-3 py-2 text-xs text-gray-600 space-y-1">
+                                <p><strong className="text-gray-700">Leer lassen ist erlaubt:</strong> Dann erstellen wir beim Speichern automatisch 5–8 passende Suchbegriffe aus Titel, Beschreibung und Kategorie.</p>
+                                <p><strong className="text-gray-700">Für relevante Suchergebnisse:</strong> Damit keine irrelevanten Kurse erscheinen, durchsucht KursNavi neben dem Kurstitel nur diese Suchbegriffe – nicht die Kursbeschreibung.</p>
+                                <p><strong className="text-gray-700">Beispiel:</strong> Ein Fotokurs mit «Kaffee und Gipfeli» in der Beschreibung würde sonst bei «Kaffee» erscheinen. Trenne mehrere Begriffe mit Komma.</p>
+                            </div>
                         </div>
                         <div>
-                            <label className="block text-sm font-bold text-gray-700 mb-1">Niveau</label>
+                            <div className="flex justify-between items-baseline mb-1">
+                                <label htmlFor="course-price-info" className="text-sm font-bold text-gray-700">Preis-Beschreibung (Sondertext)</label>
+                                <CharCount value={priceInfo} max={COURSE_FIELD_LIMITS.priceInfo} />
+                            </div>
+                            <input id="course-price-info" type="text" value={priceInfo} maxLength={COURSE_FIELD_LIMITS.priceInfo} onChange={(e) => { setPriceInfo(e.target.value); markDirty(); }} placeholder="z.B. CHF 150 pro Person, ab CHF 80, auf Anfrage" className="w-full px-4 py-2 border rounded-lg focus:ring-2 focus:ring-primary outline-none" />
+                            <p className="text-xs text-gray-500 mt-1">Ersetzt den Preis auf der Kursseite komplett – trage hier den vollständigen Preistext ein, z.B. „CHF 50 pro Stunde", nicht nur „pro Stunde". Weitere Beispiele: „ab CHF 80, je nach Gruppengrösse", „CHF 450 für 5-Wochen-Kurs". Der Preis (CHF) oben wird trotzdem für die Preisfilter in der Kurssuche benötigt.</p>
+                        </div>
+                        {maxCategories > 1 && (
+                            <div className="bg-beige p-4 rounded-xl border border-orange-100 space-y-3">
+                                <span className="text-sm font-bold text-gray-700 block">Zusatzkategorien</span>
+                                {categories.slice(1).map((row, offset) => renderCategoryRow(row, offset + 1))}
+                                <div className="flex items-center justify-between pt-1">
+                                    <p className="text-xs text-gray-500">
+                                        Dein Paket erlaubt bis zu <span className="font-bold">{maxCategories}</span> Kategorien.
+                                    </p>
+                                    <button
+                                        type="button"
+                                        onClick={addCategoryRow}
+                                        disabled={categories.length >= maxCategories}
+                                        className="bg-white text-orange-700 border border-orange-200 px-3 py-1 rounded-full text-sm font-bold hover:bg-orange-50 flex items-center disabled:opacity-50 disabled:cursor-not-allowed"
+                                    >
+                                        <Plus className="w-4 h-4 mr-1" /> Kategorie hinzufügen
+                                    </button>
+                                </div>
+                            </div>
+                        )}
+                        <div>
+                            <div className="flex justify-between items-baseline mb-1">
+                                <label htmlFor="course-session-length" className="text-sm font-bold text-gray-700">Dauer &amp; Umfang</label>
+                                <CharCount value={sessionLength} max={COURSE_FIELD_LIMITS.sessionLength} />
+                            </div>
+                            <input id="course-session-length" type="text" name="sessionLength" value={sessionLength} maxLength={COURSE_FIELD_LIMITS.sessionLength} onChange={(e) => { setSessionLength(e.target.value); markDirty(); }} placeholder="z.B. 10 Lektionen à 1 Stunde, 1 Wochenende oder 4 Abende à 2 Stunden" className="w-full px-4 py-2 border rounded-lg focus:ring-2 focus:ring-primary outline-none" />
+                        </div>
+                        <div>
+                            <label htmlFor="course-level" className="block text-sm font-bold text-gray-700 mb-1">Niveau</label>
                             <select
+                                id="course-level"
                                 value={selectedLevel}
                                 onChange={(e) => { setSelectedLevel(e.target.value); markDirty(); }}
                                 className="w-full md:w-1/2 px-4 py-2 border rounded-lg bg-white focus:ring-2 focus:ring-primary outline-none"
@@ -2585,7 +3055,7 @@ if (bookingType === 'platform' || activeLocationMode === 'events') {
                             </select>
                         </div>
                         <div>
-                            <label className="block text-sm font-bold text-gray-700 mb-2">Kurssprache</label>
+                            <span className="block text-sm font-bold text-gray-700 mb-2">Kurssprache</span>
                             <div className="flex flex-wrap gap-3">
                                 {Object.keys(COURSE_LANGUAGES).map(lang => (
                                     <label key={lang} className={`flex items-center gap-2 px-4 py-2 rounded-full border cursor-pointer text-sm transition ${courseLanguages.includes(lang) ? 'bg-gray-700 text-white border-gray-700' : 'bg-white text-gray-700 border-gray-300 hover:border-gray-400'}`}>
@@ -2603,11 +3073,12 @@ if (bookingType === 'platform' || activeLocationMode === 'events') {
                         </div>
                         <div>
                             <div className="flex justify-between items-baseline mb-1">
-                                <label className="text-sm font-bold text-gray-700">Lernziele</label>
+                                <label htmlFor="course-objectives" className="text-sm font-bold text-gray-700">Lernziele</label>
                                 <CharCount value={objectives} max={COURSE_FIELD_LIMITS.objectives} />
                             </div>
                             <p className="text-xs text-gray-500 mb-2">Was lernen Teilnehmende in diesem Kurs? Ein Lernziel pro Zeile.</p>
                             <textarea
+                                id="course-objectives"
                                 name="objectives"
                                 value={objectives}
                                 maxLength={COURSE_FIELD_LIMITS.objectives}
@@ -2619,10 +3090,11 @@ if (bookingType === 'platform' || activeLocationMode === 'events') {
                         </div>
                         <div>
                             <div className="flex justify-between items-baseline mb-1">
-                                <label className="text-sm font-bold text-gray-700">Voraussetzungen</label>
+                                <label htmlFor="course-prerequisites" className="text-sm font-bold text-gray-700">Voraussetzungen</label>
                                 <CharCount value={prerequisites} max={COURSE_FIELD_LIMITS.prerequisites} />
                             </div>
                             <textarea
+                                id="course-prerequisites"
                                 name="prerequisites"
                                 value={prerequisites}
                                 maxLength={COURSE_FIELD_LIMITS.prerequisites}
@@ -2634,8 +3106,9 @@ if (bookingType === 'platform' || activeLocationMode === 'events') {
                         </div>
                         {!isKinder && (
                             <div>
-                                <label className="block text-sm font-bold text-gray-700 mb-1">Mindestalter <span className="text-gray-400 font-normal">(optional)</span></label>
+                                <label htmlFor="course-min-age-optional" className="block text-sm font-bold text-gray-700 mb-1">Mindestalter <span className="text-gray-400 font-normal">(optional)</span></label>
                                 <input
+                                    id="course-min-age-optional"
                                     type="number" min="0"
                                     value={minAge}
                                     onChange={(e) => { setMinAge(e.target.value); markDirty(); }}
@@ -2644,34 +3117,21 @@ if (bookingType === 'platform' || activeLocationMode === 'events') {
                                 />
                             </div>
                         )}
-                        <div>
-                            <label className="block text-sm font-bold text-gray-700 mb-1">Webseite</label>
-                            <input type="url" name="providerUrl" value={providerUrl} onChange={(e) => { setProviderUrl(e.target.value); markDirty(); }} placeholder="https://..." className="w-full px-4 py-2 border rounded-lg focus:ring-2 focus:ring-primary outline-none" />
-                        </div>
+                        {/* Webseite nur für bezahlte Pakete: Bei Basic wird der Link
+                            öffentlich nicht angezeigt. Ein gespeicherter Wert bleibt
+                            trotzdem unverändert erhalten. */}
+                        {isPaidTier && (
+                            <div>
+                                <label htmlFor="course-provider-url" className="block text-sm font-bold text-gray-700 mb-1">Webseite</label>
+                                <input id="course-provider-url" type="url" name="providerUrl" value={providerUrl} onChange={(e) => { setProviderUrl(e.target.value); markDirty(); }} placeholder="https://..." className="w-full px-4 py-2 border rounded-lg focus:ring-2 focus:ring-primary outline-none" />
+                            </div>
+                        )}
                     </div>
                 )}
 
-                {/* === KINDERKURS-EINSTELLUNGEN (nur wenn isKinder) === */}
-                {isKinder && (
-                    <div className="border-t border-gray-100 pt-4">
-                        <h2 className="text-lg font-bold text-dark mb-2">Kinderkurs-Einstellungen</h2>
-                        <div>
-                            <label className="block text-sm font-bold text-gray-700 mb-1">Mindestalter <span className="text-red-500">*</span></label>
-                            <input
-                                type="number" min="0" max="18"
-                                value={minAge}
-                                onChange={(e) => { setMinAge(e.target.value); markDirty(); }}
-                                placeholder="z.B. 6"
-                                className="w-full md:w-1/3 px-4 py-2 border rounded-lg focus:ring-2 focus:ring-primary outline-none"
-                            />
-                            <p className="text-xs text-gray-500 mt-1">Ab welchem Alter ist der Kurs geeignet?</p>
-                        </div>
-                    </div>
-                )}
-
-                {/* === ABSCHNITT 6: VERÖFFENTLICHUNG === */}
+                {/* === VERÖFFENTLICHUNG === */}
                 <div className="border-t border-gray-100 pt-2">
-                    <h2 className="text-lg font-bold text-dark">6. Veröffentlichung</h2>
+                    <h2 className="text-lg font-bold text-dark">Veröffentlichung</h2>
                 </div>
                 {missingRequiredFields.length > 0 ? (
                     <div className="bg-amber-50 border border-amber-200 rounded-xl p-4">

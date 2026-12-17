@@ -192,11 +192,17 @@ describe('TeacherForm – Hinweis zu Suchbegriffen', () => {
     it('erklärt die Suchlogik und enthält ein Beispiel für irrelevante Treffer', async () => {
         renderEditor([]);
 
+        // Seit 17.12.2026 unter «Weitere Details (optional)» — standardmässig zugeklappt.
+        await waitFor(() => expect(screen.getByTestId('toggle-optional-details')).toBeInTheDocument());
+        expect(screen.queryByRole('textbox', { name: /Suchbegriffe für die Suche/i })).not.toBeInTheDocument();
+        await act(async () => { fireEvent.click(screen.getByTestId('toggle-optional-details')); });
+
         const keywordsInput = await screen.findByRole('textbox', { name: /Suchbegriffe für die Suche/i });
         expect(keywordsInput).toHaveAttribute('aria-describedby', 'course-keywords-hint');
         expect(screen.getByText(/Damit keine irrelevanten Kurse erscheinen/i)).toBeInTheDocument();
         expect(screen.getByText(/nicht die Kursbeschreibung/i)).toBeInTheDocument();
         expect(screen.getByText(/Fotokurs.*Kaffee und Gipfeli.*bei «Kaffee» erscheinen/i)).toBeInTheDocument();
+        expect(screen.getByText(/automatisch 5–8 passende Suchbegriffe/i)).toBeInTheDocument();
     });
 });
 
@@ -305,7 +311,7 @@ describe('TeacherForm – Termine (start_date/end_date) reach the state and surv
     // fuellt drei Termine mit je drei Feldern. Im Gesamtlauf brauchte er 5507 ms
     // gegen das 5000-ms-Standardlimit und war genau deshalb rot — moeglicherweise
     // der Grund, warum PR #160 damals liegenblieb.
-    it('persistiert Lead-Termine beim Wechsel von festen Standorten zu konkreten Terminen', { timeout: 30000 }, async () => {
+    it('persistiert Lead-Termine beim Einschalten von «Konkrete Daten» und übernimmt den Kursort', { timeout: 30000 }, async () => {
         sessionStorage.clear();
         db.course_events = [];
         db.course_locations = [{
@@ -323,21 +329,20 @@ describe('TeacherForm – Termine (start_date/end_date) reach the state and surv
             course_locations: db.course_locations
         }, { isAdminImpersonating: false });
 
-        await waitFor(() => expect(screen.getByRole('button', { name: /Konkrete Termine/i })).toBeInTheDocument());
+        const toggle = await screen.findByRole('switch', { name: /Konkrete Daten angeben/i });
+        expect(toggle).not.toBeChecked();
         document.querySelector('form').noValidate = true;
 
-        await act(async () => {
-            fireEvent.click(screen.getByRole('button', { name: /Konkrete Termine/i }));
-        });
+        await act(async () => { fireEvent.click(toggle); });
 
         const dateInputs = startDateInputs;
         await waitFor(() => expect(dateInputs().length).toBeGreaterThanOrEqual(1));
+        // Kein Adressfeld pro Termin: der Termin übernimmt den Kursort von oben.
+        expect(screen.getAllByRole('button', { name: /Anderer Ort für diesen Termin/i })).toHaveLength(1);
         const dates = ['2026-10-02', '2026-10-09', '2026-10-17'];
         for (let index = 0; index < dates.length; index += 1) {
             await act(async () => {
-                fireEvent.click(screen.getAllByRole('button', { name: /Abweichenden Ort angeben/i })[0]);
                 fireEvent.change(dateInputs()[index], { target: { value: dates[index] } });
-                fireEvent.change(inputsForLabel('PLZ / Ort')[index], { target: { value: '8404 Winterthur' } });
                 if (index < dates.length - 1) {
                     fireEvent.click(screen.getByRole('button', { name: /Termin hinzufügen/i }));
                 }
@@ -348,8 +353,11 @@ describe('TeacherForm – Termine (start_date/end_date) reach the state and surv
         await waitFor(() => expect(db.course_events.filter(ev => ev.course_id === COURSE_ID)).toHaveLength(3));
         expect(db.course_events.map(ev => ev.start_date).sort()).toEqual(dates);
         expect(db.course_events.map(ev => ev.location)).toEqual([
-            '8404 Winterthur', '8404 Winterthur', '8404 Winterthur'
+            'Else-Züblin-Strasse 21, 8404 Winterthur',
+            'Else-Züblin-Strasse 21, 8404 Winterthur',
+            'Else-Züblin-Strasse 21, 8404 Winterthur'
         ]);
+        expect(db.course_events.every(ev => ev.canton === 'Zürich')).toBe(true);
         expect(window.alert).not.toHaveBeenCalled();
     });
 
@@ -446,7 +454,8 @@ describe('TeacherForm – Termine (start_date/end_date) reach the state and surv
             isAdminImpersonating: true
         });
 
-        await waitFor(() => expect(screen.getByText('Feste Standorte')).toBeInTheDocument());
+        // Ohne Termine öffnet der Kurs mit «Konkrete Daten angeben?» = Aus.
+        await waitFor(() => expect(screen.getByRole('switch', { name: /Konkrete Daten angeben/i })).not.toBeChecked());
         document.querySelector('form').noValidate = true;
 
         await act(async () => {
@@ -497,7 +506,7 @@ describe('TeacherForm – Termine (start_date/end_date) reach the state and surv
             isAdminImpersonating: true
         });
 
-        await waitFor(() => expect(screen.getByRole('button', { name: /Konkrete Termine/i })).toBeInTheDocument());
+        await waitFor(() => expect(screen.getByRole('switch', { name: /Konkrete Daten angeben/i })).toBeChecked());
         document.querySelector('form').noValidate = true;
 
         await act(async () => {
@@ -547,11 +556,13 @@ describe('TeacherForm – Termine (start_date/end_date) reach the state and surv
             isAdminImpersonating: true
         });
 
-        await waitFor(() => expect(screen.getByText('Feste Standorte')).toBeInTheDocument());
+        const toggle = await screen.findByRole('switch', { name: /Konkrete Daten angeben/i });
+        expect(toggle).toBeChecked();
         document.querySelector('form').noValidate = true;
 
+        // Schalter aus (= laufend / auf Anfrage) und sofort speichern.
         await act(async () => {
-            fireEvent.click(screen.getByRole('button', { name: /Feste Standorte/i }));
+            fireEvent.click(toggle);
             fireEvent.click(screen.getByTestId('save-course'));
         });
 
@@ -562,13 +573,23 @@ describe('TeacherForm – Termine (start_date/end_date) reach the state and surv
         expect(window.alert).not.toHaveBeenCalled();
     });
 
-    it('keeps a persisted private course format selected when the editor opens', async () => {
+    it('zeigt einen gespeicherten Detailwert (einfuehrungskurs) als Gruppe und behält ihn beim Speichern', async () => {
+        db.courses = [{ ...baseCourse, privat_kursart: 'einfuehrungskurs' }];
         renderEditor([], { privat_kursart: 'einfuehrungskurs' });
 
         await waitFor(() => {
-            expect(screen.getByRole('radio', { name: /Einführung/i })).toBeChecked();
+            expect(screen.getByRole('radio', { name: 'Mehrtägig / Wochenkurs' })).toBeChecked();
         });
-        expect(screen.getByRole('radio', { name: /Wochenkurs/i })).not.toBeChecked();
+        expect(screen.getByRole('radio', { name: 'Eintages-Workshop / Einzeltermin' })).not.toBeChecked();
+        // Nur noch 2 Buttons bei Privat & Hobby
+        expect(screen.getAllByRole('radio')).toHaveLength(2);
+
+        document.querySelector('form').noValidate = true;
+        await act(async () => { fireEvent.click(screen.getByTestId('save-course')); });
+
+        await waitFor(() => expect(window.alert).not.toHaveBeenCalled());
+        await waitFor(() => expect(db.courses[0].keywords).toBe('töpfern, keramik'));
+        expect(db.courses[0].privat_kursart).toBe('einfuehrungskurs');
     });
 
     it('does not block provider metadata edits because of a legacy location without canton', async () => {
@@ -591,15 +612,15 @@ describe('TeacherForm – Termine (start_date/end_date) reach the state and surv
             isAdminImpersonating: false
         });
 
-        const introductionRadio = await screen.findByRole('radio', { name: /Einführung/i });
+        const workshopRadio = await screen.findByRole('radio', { name: 'Eintages-Workshop / Einzeltermin' });
         document.querySelector('form').noValidate = true;
 
         await act(async () => {
-            fireEvent.click(introductionRadio);
+            fireEvent.click(workshopRadio);
             fireEvent.click(screen.getByTestId('save-course'));
         });
 
-        await waitFor(() => expect(db.courses[0].privat_kursart).toBe('einfuehrungskurs'));
+        await waitFor(() => expect(db.courses[0].privat_kursart).toBe('workshop_event'));
         expect(window.alert).not.toHaveBeenCalledWith('Bitte wähle für jeden Präsenz-Standort einen Kanton aus.');
     });
 
@@ -610,7 +631,7 @@ describe('TeacherForm – Termine (start_date/end_date) reach the state and surv
             json: async () => ({
                 ok: true,
                 courseId: COURSE_ID,
-                course: { id: COURSE_ID, privat_kursart: 'einfuehrungskurs' }
+                course: { id: COURSE_ID, privat_kursart: 'workshop_event' }
             })
         });
         vi.stubGlobal('fetch', fetchMock);
@@ -630,19 +651,19 @@ describe('TeacherForm – Termine (start_date/end_date) reach the state and surv
             onCourseSaved: (course) => { savedCourse = course; }
         });
 
-        const introductionRadio = await screen.findByRole('radio', { name: /Einführung/i });
-        expect(screen.getByRole('radio', { name: /Wochenkurs/i })).toBeChecked();
+        const workshopRadio = await screen.findByRole('radio', { name: 'Eintages-Workshop / Einzeltermin' });
+        expect(screen.getByRole('radio', { name: 'Mehrtägig / Wochenkurs' })).toBeChecked();
 
         document.querySelector('form').noValidate = true;
         await act(async () => {
-            fireEvent.click(introductionRadio);
+            fireEvent.click(workshopRadio);
             fireEvent.click(screen.getByTestId('save-course'));
         });
 
         await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
         const body = JSON.parse(fetchMock.mock.calls[0][1].body);
-        expect(body.course.privat_kursart).toBe('einfuehrungskurs');
-        expect(savedCourse).toMatchObject({ id: COURSE_ID, privat_kursart: 'einfuehrungskurs' });
+        expect(body.course.privat_kursart).toBe('workshop_event');
+        expect(savedCourse).toMatchObject({ id: COURSE_ID, privat_kursart: 'workshop_event' });
         expect(window.alert).not.toHaveBeenCalled();
     });
 
@@ -687,13 +708,13 @@ describe('TeacherForm – Termine (start_date/end_date) reach the state and surv
             isAdminImpersonating: true
         });
 
-        await waitFor(() => expect(screen.getByText('Konkrete Termine')).toBeInTheDocument());
+        await waitFor(() => expect(screen.getByRole('switch', { name: /Konkrete Daten angeben/i })).toBeChecked());
         expect(screen.getByDisplayValue('2026-11-06')).toBeInTheDocument();
         expect(screen.getByDisplayValue('8000 Zürich')).toBeInTheDocument();
         expect(screen.getByDisplayValue('Else-Züblin-Strasse 21')).toBeInTheDocument();
     });
 
-    it('still requires a valid date after switching to Konkrete Termine', async () => {
+    it('still requires a valid date after switching on «Konkrete Daten»', async () => {
         const fetchMock = vi.fn();
         vi.stubGlobal('fetch', fetchMock);
 
@@ -711,11 +732,11 @@ describe('TeacherForm – Termine (start_date/end_date) reach the state and surv
             isAdminImpersonating: true
         });
 
-        await waitFor(() => expect(screen.getByRole('button', { name: /Konkrete Termine/i })).toBeInTheDocument());
+        const toggle = await screen.findByRole('switch', { name: /Konkrete Daten angeben/i });
         document.querySelector('form').noValidate = true;
 
         await act(async () => {
-            fireEvent.click(screen.getByRole('button', { name: /Konkrete Termine/i }));
+            fireEvent.click(toggle);
             fireEvent.click(screen.getByTestId('save-course'));
         });
 
@@ -742,28 +763,31 @@ describe('TeacherForm – Termine (start_date/end_date) reach the state and surv
             course_locations: db.course_locations
         }, { isAdminImpersonating: false });
 
-        await waitFor(() => expect(screen.getByRole('button', { name: /Konkrete Termine/i })).toBeInTheDocument());
+        const toggle = await screen.findByRole('switch', { name: /Konkrete Daten angeben/i });
         document.querySelector('form').noValidate = true;
         await act(async () => {
-            fireEvent.click(screen.getByRole('button', { name: /Konkrete Termine/i }));
+            fireEvent.click(toggle);
         });
 
+        // Eigener Ort für diesen Termin (abweichend vom Kursort oben).
         const dateInput = startDateInputs()[0];
         await act(async () => {
-            fireEvent.click(screen.getAllByRole('button', { name: /Abweichenden Ort angeben/i })[0]);
+            fireEvent.click(screen.getByRole('button', { name: /Anderer Ort für diesen Termin/i }));
+        });
+        await act(async () => {
             fireEvent.change(dateInput, { target: { value: '2026-10-02' } });
-            fireEvent.change(screen.getAllByPlaceholderText('Musterstrasse 12')[0], { target: { value: 'Else-Züblin-Strasse 21' } });
-            fireEvent.change(inputsForLabel('PLZ / Ort')[0], { target: { value: '8404 Winterthur' } });
+            fireEvent.change(screen.getAllByPlaceholderText('Musterstrasse 12').at(-1), { target: { value: 'Seestrasse 5' } });
+            fireEvent.change(inputsForLabel('PLZ / Ort').at(-1), { target: { value: '8810 Horgen' } });
             fireEvent.change(screen.getAllByRole('combobox').at(-1), { target: { value: 'Zürich' } });
             fireEvent.click(screen.getByTestId('save-course'));
         });
 
         await waitFor(() => expect(db.course_events).toHaveLength(1));
-        expect(db.course_events[0].location).toBe('Else-Züblin-Strasse 21, 8404 Winterthur');
+        expect(db.course_events[0].location).toBe('Seestrasse 5, 8810 Horgen');
         expect(db.course_locations).toEqual(expect.arrayContaining([
             expect.objectContaining({
-                street: 'Else-Züblin-Strasse 21',
-                city: '8404 Winterthur',
+                street: 'Seestrasse 5',
+                city: '8810 Horgen',
                 canton: 'Zürich'
             })
         ]));
@@ -829,3 +853,257 @@ describe('TeacherForm – Termine (start_date/end_date) reach the state and surv
     });
 });
 
+
+// ---------------------------------------------------------------------------
+// Vereinfachtes Kursformular (17.12.2026): 6 Eingaben + «Weitere Details».
+// Kernforderung: bestehende Kurse verlieren beim Öffnen und Speichern keine
+// Daten — auch wenn das Formular ihre Detailwerte nur noch gruppiert zeigt.
+// ---------------------------------------------------------------------------
+describe('TeacherForm – vereinfachtes Formular', () => {
+    beforeEach(() => {
+        cleanup();
+        vi.unstubAllGlobals();
+        vi.spyOn(window, 'alert').mockImplementation(() => {});
+        window.alert.mockClear();
+        try { sessionStorage.clear(); } catch { /* ignore */ }
+        db.courses = [{ ...baseCourse }];
+        db.course_events = [];
+        db.course_locations = [];
+        db.course_category_assignments = [];
+        db.profiles = [];
+        restoreCourseFormatAfterRelatedWrite = false;
+        ignoreCourseUpdates = false;
+    });
+
+    const saveAndSettle = async () => {
+        document.querySelector('form').noValidate = true;
+        await act(async () => { fireEvent.click(screen.getByTestId('save-course')); });
+    };
+
+    const zurichLocation = [{
+        id: 'location-1',
+        course_id: COURSE_ID,
+        location_type: 'presence',
+        street: 'Bahnhofstrasse 1',
+        city: '8000 Zürich',
+        canton: 'Zürich',
+        sort_order: 0
+    }];
+
+    it('klappt «Weitere Details» beim Öffnen immer zu, auch wenn optionale Werte gespeichert sind', async () => {
+        renderEditor([], { objectives: ['Drehen an der Scheibe'], prerequisites: 'Keine', level: 'beginner' });
+        const toggle = await screen.findByTestId('toggle-optional-details');
+        expect(toggle).toHaveAttribute('aria-expanded', 'false');
+        expect(screen.queryByLabelText('Lernziele')).not.toBeInTheDocument();
+
+        await act(async () => { fireEvent.click(toggle); });
+        expect(screen.getByLabelText('Lernziele')).toHaveValue('Drehen an der Scheibe');
+    });
+
+    it('behält retreat_intensiv beim Speichern ohne Umstellen der Kursart', async () => {
+        db.courses = [{ ...baseCourse, privat_kursart: 'retreat_intensiv' }];
+        db.course_locations = zurichLocation.map(loc => ({ ...loc }));
+        renderEditor([], { privat_kursart: 'retreat_intensiv', course_locations: db.course_locations });
+
+        await waitFor(() => expect(screen.getByRole('radio', { name: 'Mehrtägig / Wochenkurs' })).toBeChecked());
+        // Klick auf die bereits aktive Gruppe darf den Detailwert nicht überschreiben.
+        await act(async () => { fireEvent.click(screen.getByRole('radio', { name: 'Mehrtägig / Wochenkurs' })); });
+        await saveAndSettle();
+
+        await waitFor(() => expect(db.course_locations).toHaveLength(1));
+        expect(window.alert).not.toHaveBeenCalled();
+        expect(db.courses[0].privat_kursart).toBe('retreat_intensiv');
+        expect(db.course_locations[0]).toMatchObject({ street: 'Bahnhofstrasse 1', city: '8000 Zürich', canton: 'Zürich' });
+    });
+
+    it('Kinder & Jugend: zeigt 3 Gruppen, Mindestalter direkt bei der Kategorie und behält kindergeburtstag', async () => {
+        db.courses = [{ ...baseCourse, category_type: 'kinder', kinder_kursart: 'kindergeburtstag', privat_kursart: null, min_age: 6 }];
+        renderEditor([], { category_type: 'kinder', kinder_kursart: 'kindergeburtstag', privat_kursart: null, min_age: 6, course_locations: zurichLocation });
+
+        await waitFor(() => expect(screen.getByRole('radio', { name: 'Einzeltermin / Workshop / Event' })).toBeChecked());
+        expect(screen.getAllByRole('radio')).toHaveLength(3);
+        expect(screen.getByLabelText(/Mindestalter/)).toHaveValue(6);
+
+        await saveAndSettle();
+        await waitFor(() => expect(db.courses[0].min_age).toBe(6));
+        expect(db.courses[0].kinder_kursart).toBe('kindergeburtstag');
+    });
+
+    it('Kinder & Jugend: Umstellen auf «Feriencamp / Ferienkurs» speichert feriencamp', async () => {
+        db.courses = [{ ...baseCourse, category_type: 'kinder', kinder_kursart: 'freizeitkurs', privat_kursart: null, min_age: 8 }];
+        renderEditor([], { category_type: 'kinder', kinder_kursart: 'freizeitkurs', privat_kursart: null, min_age: 8, course_locations: zurichLocation });
+
+        const camp = await screen.findByRole('radio', { name: 'Feriencamp / Ferienkurs' });
+        await act(async () => { fireEvent.click(camp); });
+        await saveAndSettle();
+        await waitFor(() => expect(db.courses[0].kinder_kursart).toBe('feriencamp'));
+    });
+
+    it('Beruf & Karriere: behält ausbildung unverändert und zeigt «Zertifikat / Ausbildung» aktiv', async () => {
+        db.courses = [{ ...baseCourse, category_type: 'professionell', beruf_saeulen: ['ausbildung'], privat_kursart: null }];
+        renderEditor([], { category_type: 'professionell', beruf_saeulen: ['ausbildung'], privat_kursart: null, course_locations: zurichLocation });
+
+        await waitFor(() => expect(screen.getByRole('checkbox', { name: 'Zertifikat / Ausbildung' })).toBeChecked());
+        expect(screen.getByRole('checkbox', { name: 'Workshop / Eintägig' })).not.toBeChecked();
+        await saveAndSettle();
+        await waitFor(() => expect(db.course_locations).toHaveLength(1));
+        expect(db.courses[0].beruf_saeulen).toEqual(['ausbildung']);
+    });
+
+    it('erzeugt Suchbegriffe automatisch, wenn das Feld leer ist', async () => {
+        db.courses = [{ ...baseCourse, keywords: '' }];
+        renderEditor([], { keywords: '', course_locations: zurichLocation });
+        await waitFor(() => expect(screen.getByTestId('save-course')).toBeInTheDocument());
+
+        await saveAndSettle();
+        await waitFor(() => expect(db.courses[0].keywords).not.toBe(''));
+        expect(window.alert).not.toHaveBeenCalled();
+        const terms = db.courses[0].keywords.split(', ');
+        expect(terms).toContain('Töpfern');
+        expect(terms).toContain('Töpferkurs');
+        expect(terms.length).toBeGreaterThanOrEqual(3);
+        expect(terms.length).toBeLessThanOrEqual(8);
+    });
+
+    it('Preis auf Anfrage: bestehender Anfrage-Kurs mit Preis 0 bleibt beim Speichern bei 0', async () => {
+        db.courses = [{ ...baseCourse, price: 0, free_reason: null }];
+        renderEditor([], { price: 0, free_reason: null, course_locations: zurichLocation });
+
+        const checkbox = await screen.findByRole('checkbox', { name: 'Preis auf Anfrage' });
+        expect(checkbox).toBeChecked();
+        expect(screen.getByLabelText(/Preis \(CHF\)/)).toBeDisabled();
+
+        await saveAndSettle();
+        await waitFor(() => expect(db.course_locations).toHaveLength(1));
+        expect(db.courses[0].price).toBe(0);
+        expect(db.courses[0].free_reason).toBeNull();
+    });
+
+    it('Preis auf Anfrage: Anhaken setzt den Preis auf leer (NULL)', async () => {
+        db.courses = [{ ...baseCourse, price: 150 }];
+        renderEditor([], { price: 150, course_locations: zurichLocation });
+
+        const checkbox = await screen.findByRole('checkbox', { name: 'Preis auf Anfrage' });
+        expect(checkbox).not.toBeChecked();
+        await act(async () => { fireEvent.click(checkbox); });
+        await saveAndSettle();
+        await waitFor(() => expect(db.courses[0].price).toBeNull());
+    });
+
+    it('Preis 0 ohne «auf Anfrage» verlangt eine kurze Begründung und speichert sie als free_reason', async () => {
+        db.courses = [{ ...baseCourse, price: 150 }];
+        renderEditor([], { price: 150, course_locations: zurichLocation });
+
+        const priceInput = await screen.findByLabelText(/Preis \(CHF\)/);
+        await act(async () => { fireEvent.change(priceInput, { target: { value: '0' } }); });
+        await saveAndSettle();
+        expect(window.alert).toHaveBeenCalledWith(expect.stringMatching(/warum der Kurs kostenlos ist/));
+
+        window.alert.mockClear();
+        await act(async () => {
+            fireEvent.change(screen.getByLabelText(/Warum kostenlos/), { target: { value: 'Schnupperlektion' } });
+        });
+        await saveAndSettle();
+        await waitFor(() => expect(db.courses[0].free_reason).toBe('Schnupperlektion'));
+        expect(db.courses[0].price).toBe(0);
+    });
+
+    it('nur Online Live: blendet die Adresse aus und speichert keinen Kanton', async () => {
+        db.course_locations = zurichLocation.map(loc => ({ ...loc }));
+        renderEditor([], { course_locations: db.course_locations });
+
+        await waitFor(() => expect(screen.getByTestId('main-location')).toBeInTheDocument());
+        await act(async () => {
+            fireEvent.click(screen.getByRole('checkbox', { name: 'Vor Ort (Präsenz)' }));
+            fireEvent.click(screen.getByRole('checkbox', { name: 'Online Live (Zoom, etc.)' }));
+        });
+        expect(screen.queryByTestId('main-location')).not.toBeInTheDocument();
+        expect(screen.queryByLabelText(/Kanton/)).not.toBeInTheDocument();
+
+        await saveAndSettle();
+        await waitFor(() => expect(db.courses[0].delivery_types).toEqual(['online_live']));
+        expect(window.alert).not.toHaveBeenCalled();
+        expect(db.courses[0].canton).toBe('');
+        expect(db.course_locations).toHaveLength(1);
+        expect(db.course_locations[0]).toMatchObject({ location_type: 'online', canton: null, street: null, city: null });
+    });
+
+    it('zeigt das Feld «Webseite» nur bei bezahlten Paketen und behält den Wert bei Basic', async () => {
+        db.profiles = [{ id: USER_ID, package_tier: 'basic' }];
+        db.courses = [{ ...baseCourse, provider_url: 'https://example.test/kurs' }];
+        renderEditor([], { provider_url: 'https://example.test/kurs', course_locations: zurichLocation });
+
+        const toggle = await screen.findByTestId('toggle-optional-details');
+        await act(async () => { fireEvent.click(toggle); });
+        expect(screen.queryByLabelText('Webseite')).not.toBeInTheDocument();
+        await saveAndSettle();
+        await waitFor(() => expect(db.course_locations).toHaveLength(1));
+        expect(db.courses[0].provider_url).toBe('https://example.test/kurs');
+
+        cleanup();
+        db.profiles = [{ id: USER_ID, package_tier: 'pro' }];
+        renderEditor([], { provider_url: 'https://example.test/kurs', course_locations: zurichLocation });
+        await act(async () => { fireEvent.click(await screen.findByTestId('toggle-optional-details')); });
+        await waitFor(() => expect(screen.getByLabelText('Webseite')).toHaveValue('https://example.test/kurs'));
+    });
+
+    it('zeigt keine Buchungsart-Auswahl mehr für Anfrage-Kurse', async () => {
+        renderEditor([], { course_locations: zurichLocation });
+        await waitFor(() => expect(screen.getByTestId('save-course')).toBeInTheDocument());
+        expect(screen.queryByRole('radio', { name: /Direktbuchung/ })).not.toBeInTheDocument();
+        expect(screen.queryByText('Flexibel')).not.toBeInTheDocument();
+        expect(screen.queryByText(/Max\. Buchungen pro 30 Tage/)).not.toBeInTheDocument();
+    });
+
+    it('Kategorie-Schnellsuche wählt Typ, Bereich und Spezialgebiet mit einem Klick', async () => {
+        renderEditor([], { category_type: 'privat', category_area: '', category_specialty: '', course_locations: zurichLocation });
+        const search = await screen.findByLabelText('Kategorie schnell finden');
+        await act(async () => { fireEvent.change(search, { target: { value: 'Klavier' } }); });
+
+        const results = screen.getByTestId('category-quick-results');
+        const firstHit = results.querySelector('button');
+        expect(firstHit).not.toBeNull();
+        expect(firstHit.textContent).toMatch(/Klavier/);
+        await act(async () => { fireEvent.click(firstHit); });
+
+        expect(screen.getByLabelText('Spezialgebiet (Kategorie 1)').value).toMatch(/Klavier/);
+        expect(screen.getByLabelText('Bereich (Kategorie 1)').value).not.toBe('');
+        expect(screen.queryByTestId('category-quick-results')).not.toBeInTheDocument();
+    });
+});
+
+describe('TeacherForm – Termine brauchen einen Kanton (Vor Ort)', () => {
+    beforeEach(() => {
+        cleanup();
+        vi.unstubAllGlobals();
+        vi.spyOn(window, 'alert').mockImplementation(() => {});
+        window.alert.mockClear();
+        try { sessionStorage.clear(); } catch { /* ignore */ }
+        db.courses = [{ ...baseCourse }];
+        db.course_events = [];
+        db.course_locations = [];
+        db.course_category_assignments = [];
+    });
+
+    it('verlangt beim Einschalten von Terminen ohne Kursort den Kanton', async () => {
+        renderEditor([], { course_locations: [] });
+        const toggle = await screen.findByRole('switch', { name: /Konkrete Daten angeben/i });
+        document.querySelector('form').noValidate = true;
+        await act(async () => { fireEvent.click(toggle); });
+        await act(async () => {
+            fireEvent.change(startDateInputs()[0], { target: { value: '2027-03-01' } });
+        });
+        await act(async () => { fireEvent.click(screen.getByTestId('save-course')); });
+        expect(window.alert).toHaveBeenCalledWith('Bitte gib für deinen Kursort mindestens den Kanton an.');
+        expect(db.course_events).toHaveLength(0);
+
+        window.alert.mockClear();
+        await act(async () => {
+            fireEvent.change(screen.getByTestId('location-canton-0'), { target: { value: 'Bern' } });
+        });
+        await act(async () => { fireEvent.click(screen.getByTestId('save-course')); });
+        await waitFor(() => expect(db.course_events).toHaveLength(1));
+        expect(db.course_events[0].canton).toBe('Bern');
+        expect(window.alert).not.toHaveBeenCalled();
+    });
+});

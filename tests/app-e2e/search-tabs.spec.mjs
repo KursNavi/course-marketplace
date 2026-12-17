@@ -170,22 +170,15 @@ test.describe('Search Tabs — Kurse / Anbieter', () => {
     await expect(anbieterTab).toHaveAttribute('aria-selected', 'true');
   });
 
-  test('header link "Anbieter finden" leads to /search?tab=anbieter', async ({ page }) => {
+  test('header link "Anbieter" leads to /search?tab=anbieter', async ({ page }) => {
     await mockProviderApi(page);
     await page.goto('/');
 
-    // Hover over the "Anbieter finden" nav item to open the dropdown
-    const anbieterMenu = page.getByText('Anbieter finden').first();
-    await expect(anbieterMenu).toBeVisible({ timeout: 15_000 });
-
-    // Click on a segment option scoped within the dropdown (avoids hitting the MegaMenu)
-    await anbieterMenu.hover();
-    const dropdown = page.locator('[data-testid="anbieter-dropdown"]');
-    if (await dropdown.isVisible({ timeout: 3_000 }).catch(() => false)) {
-      const segmentBtn = dropdown.getByRole('button', { name: /Beruf/i }).first();
-      await segmentBtn.click();
-      await expect(page).toHaveURL(/\/search\?.*tab=anbieter/, { timeout: 5_000 });
-    }
+    // Seit 17.12.2026 ein direkter Link statt Dropdown mit Segmenten.
+    const anbieterLink = page.locator('[data-testid="nav-anbieter"]');
+    await expect(anbieterLink).toBeVisible({ timeout: 15_000 });
+    await anbieterLink.click();
+    await expect(page).toHaveURL(/\/search\?.*tab=anbieter/, { timeout: 5_000 });
   });
 
   test('q and type are preserved when switching Anbieter → Kurse', async ({ page }) => {

@@ -1,5 +1,6 @@
 import { createClient } from '@supabase/supabase-js';
 import { safeCompareSecret } from './_lib/lead-message-crypto.js';
+import { isCourseAssistRateLimited, runCourseAssist, validateCourseAssistInput } from './_lib/course-assist.js';
 
 // Bezahlte Pakete. Nur diese erhalten ein hervorgehobenes Profil mit
 // klickbaren externen Links (Website, E-Mail, Telefon, Social Media).
@@ -90,6 +91,7 @@ function mapCourseCategories(categoriesData = []) {
  * - GET ?action=profile&slug=xxx  → Get provider profile
  * - GET ?action=directory         → Get provider directory listing
  * - POST action=validate-slug     → Validate a proposed slug
+ * - POST action=course-assist     → KI-Vorschläge im Kursformular (Bearer-Token)
  */
 export default async function handler(req, res) {
   res.setHeader('Cache-Control', 'no-store, max-age=0');
@@ -984,8 +986,45 @@ export default async function handler(req, res) {
       });
     }
 
+    // ============================================
+    // ACTION: course-assist - KI-Vorschläge im Kursformular
+    // ============================================
+    if (action === 'course-assist') {
+      if (req.method !== 'POST') {
+        return res.status(405).json({ error: 'Method not allowed' });
+      }
+
+      const authHeader = String(req.headers?.authorization || '');
+      const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
+      if (!token) {
+        return res.status(401).json({ error: 'Authentication required' });
+      }
+      const { data: authUser, error: authError } = await supabase.auth.getUser(token);
+      if (authError || !authUser?.user?.id) {
+        return res.status(401).json({ error: 'Unauthorized' });
+      }
+
+      const validation = validateCourseAssistInput(req.body || {});
+      if (!validation.ok) {
+        return res.status(400).json({ error: validation.error });
+      }
+      if (isCourseAssistRateLimited(authUser.user.id)) {
+        return res.status(429).json({ error: 'Zu viele KI-Anfragen in kurzer Zeit. Bitte versuche es in ein paar Minuten erneut.' });
+      }
+
+      const result = await runCourseAssist(validation.input);
+      if (result.status === 'not_configured') {
+        return res.status(503).json({ error: 'Der KI-Assistent ist noch nicht eingerichtet.', code: 'not_configured' });
+      }
+      if (result.status !== 'ok') {
+        console.warn('course-assist failed:', result.code);
+        return res.status(502).json({ error: 'Die KI hat gerade nicht geantwortet. Bitte versuche es erneut oder fülle die Felder selbst aus.', code: result.code });
+      }
+      return res.status(200).json({ suggestion: result.suggestion });
+    }
+
     // Unknown action
-    return res.status(400).json({ error: 'Unknown action. Use: profile, directory, validate-slug, or debug' });
+    return res.status(400).json({ error: 'Unknown action. Use: profile, directory, validate-slug, course-assist, or debug' });
 
   } catch (error) {
     console.error('Provider API error:', error);

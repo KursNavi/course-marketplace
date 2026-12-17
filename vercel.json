@@ -111,10 +111,6 @@
     {
       "path": "/api/cron-lead-scoring",
       "schedule": "0 2 1 * *"
-    },
-    {
-      "path": "/api/cron-ai-ops",
-      "schedule": "*/15 * * * *"
     }
   ]
 }

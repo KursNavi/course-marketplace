@@ -996,12 +996,16 @@ describe('Statisch: keine Nebenwirkungen des Cron-Endpunkts, keine Kosten in der
     expect(wf).not.toMatch(/resend|RESEND|ai_search_quota_cleanup|cron-ai-search/);
   });
 
-  it('Vercel-Crons: die zwei bestehenden unverändert, einziger Zusatz ist der Betriebs-Cron mit Laufsperre', () => {
+  // Der Betriebs-Cron der KI-Suche (/api/cron-ai-ops, alle 15 Minuten) ist seit
+  // 17.12.2026 pausiert: Die KI-Suche ist nicht mehr in Navigation und
+  // Startseite verlinkt. Endpunkt, Laufsperre und die ai_search_*-Tabellen
+  // bleiben unverändert; zum Reaktivieren genügt der Eintrag
+  // { path: '/api/cron-ai-ops', schedule: '*/15 * * * *' } in vercel.json.
+  it('Vercel-Crons: die zwei bestehenden unverändert, Betriebs-Cron der KI-Suche pausiert', () => {
     const vercel = JSON.parse(readFileSync(path.join(ROOT, 'vercel.json'), 'utf8'));
     expect(vercel.crons).toEqual([
       { path: '/api/cron', schedule: '0 12 * * *' },
       { path: '/api/cron-lead-scoring', schedule: '0 2 1 * *' },
-      { path: '/api/cron-ai-ops', schedule: '*/15 * * * *' },
     ]);
     // Der alte Endpunkt ohne Laufsperre bekommt keinen Zeitplan.
     expect(JSON.stringify(vercel.crons)).not.toMatch(/cron-ai-search/);
