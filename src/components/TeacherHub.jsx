@@ -11,6 +11,7 @@ import { BASE_URL } from '../lib/siteConfig';
 import PlanCardGrid from './PlanCardGrid';
 import { writeStored } from '../lib/safeStorage';
 import { LEAD_UNLOCK_FROM_PRICE_TEXT, LEAD_UNLOCK_PRICE_SUMMARY } from '../lib/leadPaywall';
+import { BOX_FEES, isKursInABoxEnabled, KURS_IN_A_BOX_PATHS } from '../lib/kursInABox';
 
 const heroBullets = [
   'Kostenlos starten',
@@ -290,6 +291,19 @@ const TeacherHub = ({ user, showNotification }) => {
           <div className="mx-auto mt-8 max-w-2xl rounded-2xl border border-orange-400/20 bg-orange-500/10 px-6 py-4 text-center">
             <p className="font-bold text-white">Im kostenlosen Basic-Paket sind 3 Anfragen pro Jahr gratis – danach zahlen Sie nur, wenn Sie weitere Interessenten freischalten ({LEAD_UNLOCK_FROM_PRICE_TEXT}).</p>
           </div>
+
+          {isKursInABoxEnabled() && (
+            <div data-testid="teacher-hub-direct-booking-hint" className="mx-auto mt-4 max-w-2xl rounded-2xl border border-white/15 bg-white/[0.06] px-6 py-4 text-center text-sm leading-relaxed text-gray-200">
+              Die Jahrespakete regeln Sichtbarkeit, Profilfunktionen und Anfragen. <strong className="text-white">Direkt buchbare Kurse</strong> können auch bestehende Schulen und Ateliers freiwillig pro Kurs über das einheitliche Direktbuchungs-Modell anbieten – ohne Fixkosten, mit {BOX_FEES.tutorFeePct}&nbsp;% Vermittlungsgebühr bei neuen Kundinnen und Kunden bzw. {BOX_FEES.byosFeePct}&nbsp;% Pauschale über den eigenen Link.{' '}
+              <a
+                href={KURS_IN_A_BOX_PATHS.offer}
+                onClick={(e) => { e.preventDefault(); window.scrollTo(0, 0); window.history.pushState({ view: 'kurs-anbieten' }, '', KURS_IN_A_BOX_PATHS.offer); }}
+                className="font-semibold text-orange-200 underline hover:text-white"
+              >
+                Mehr erfahren
+              </a>
+            </div>
+          )}
 
           <div className="mt-10">
             <PlanCardGrid

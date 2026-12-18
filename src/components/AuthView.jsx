@@ -117,9 +117,15 @@ const AuthView = ({ setView, setUser, showNotification, lang }) => {
                 setUser(loggedInUser);
                 trackLogin('email');
 
+                // Kurs-in-a-Box: nach Login zurück in den 5-Minuten-Wizard
+                // (der Merker wird nur bei eingeschaltetem Schalter gesetzt).
                 // KI-Suche (Preview): nach Login zurück zum KI-Einstieg; der
                 // bewahrte Suchtext wird dort NICHT automatisch abgeschickt.
-                if (readStored('postLoginAiSearch')) {
+                if (readStored('postLoginKursInABox')) {
+                    removeStored('postLoginKursInABox');
+                    window.history.replaceState({}, document.title, '/kurs-erstellen');
+                    setView('box-wizard');
+                } else if (readStored('postLoginAiSearch')) {
                     removeStored('postLoginAiSearch');
                     window.history.replaceState({}, document.title, '/ki-suche');
                     setView('ai-search');
