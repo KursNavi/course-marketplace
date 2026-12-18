@@ -22,6 +22,7 @@ import { TEAM_EVENT_LANDING_PATH } from './lib/teamEventLanding';
 import { RADIUS_OPTIONS, courseWithinRadius, createGeoResolver, realCantonSelections } from './lib/courseGeo';
 import { loadSwissPlaces, resolvePlaceId } from './lib/swissPlaces';
 import { isAiSearchEntryVisible } from './lib/aiSearch/previewGuard';
+import { kursartMatchesFilter, saeulenMatchFilter } from './lib/kursartGroups';
 
 // Disable browser scroll auto-restoration synchronously so it can't override
 // React's scroll-to-top in useLayoutEffect before scrollRestoration is set in useEffect.
@@ -1824,9 +1825,11 @@ export default function KursNaviPro() {  // 1. Initial State Logic
         matchesCategory = selectedCatPath.every(part => part && courseCatStr.includes(part.toString().toLowerCase()));
     }
 
+    // Kursart-Filter fassen mehrere DB-Werte zu einer Gruppe zusammen (ODER).
+    // Alte Einzelwerte in URLs (z. B. ?kursart=ferienkurs) landen in ihrer Gruppe.
     let matchesSaule = true;
     if (selectedSaule) {
-        matchesSaule = Array.isArray(course.beruf_saeulen) && course.beruf_saeulen.includes(selectedSaule);
+        matchesSaule = saeulenMatchFilter(course.beruf_saeulen, selectedSaule);
     }
 
     let matchesKursart = true;
@@ -1837,9 +1840,9 @@ export default function KursNaviPro() {  // 1. Initial State Logic
         const hasKinderType = normType === 'kinder' ||
             (Array.isArray(course.all_categories) && course.all_categories.some(cat => cat && cat.category_type === 'kinder'));
         if (hasPrivatType) {
-            matchesKursart = course.privat_kursart === selectedKursart;
+            matchesKursart = kursartMatchesFilter(course.privat_kursart, selectedKursart, 'privat');
         } else if (hasKinderType) {
-            matchesKursart = course.kinder_kursart === selectedKursart;
+            matchesKursart = kursartMatchesFilter(course.kinder_kursart, selectedKursart, 'kinder');
         }
     }
 

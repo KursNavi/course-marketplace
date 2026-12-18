@@ -1,8 +1,9 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { ChevronDown, ChevronRight, ChevronLeft, MapPin, Globe, Monitor } from 'lucide-react';
-import { SWISS_CANTONS, DELIVERY_TYPES, COURSE_LANGUAGES, TYPE_DISPLAY_LABELS, BERUF_SAEULEN, PRIVAT_KURSARTEN, KINDER_KURSARTEN } from '../lib/constants';
-import { Clock, BookOpen, Award, GraduationCap } from 'lucide-react';
+import { SWISS_CANTONS, DELIVERY_TYPES, COURSE_LANGUAGES, TYPE_DISPLAY_LABELS } from '../lib/constants';
+import { Clock, BookOpen, Award } from 'lucide-react';
+import { BERUF_KURSART_GROUPS, findKursartGroup } from '../lib/kursartGroups';
 import { useTaxonomy } from '../hooks/useTaxonomy';
 
 // Positioniert ein Dropdown-Panel mit position:fixed anhand der Trigger-Button-Koordinaten.
@@ -443,84 +444,54 @@ export const DeliveryTypeFilter = ({ selectedDeliveryTypes, setSelectedDeliveryT
     );
 };
 
-const SAEULEN_ICONS = { workshop: Clock, fachkurs: BookOpen, zertifikatslehrgang: Award, ausbildung: GraduationCap };
+const SAEULEN_ICONS = { workshop: Clock, fachkurs: BookOpen, zertifikatslehrgang: Award };
 
-export const SaeulenFilter = ({ selectedSaule, setSelectedSaule }) => {
-    return (
-        <div className="flex flex-wrap items-center gap-1.5">
-            <span className="text-xs text-gray-400 mr-1 hidden md:inline">Kursformat:</span>
-            {Object.entries(BERUF_SAEULEN).map(([key, config]) => {
-                const Icon = SAEULEN_ICONS[key];
-                const active = selectedSaule === key;
-                return (
-                    <button
-                        key={key}
-                        type="button"
-                        onClick={() => setSelectedSaule(active ? '' : key)}
-                        className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border text-xs font-medium transition-all ${
-                            active
-                                ? 'bg-blue-100 border-blue-300 text-blue-800 shadow-sm'
-                                : 'bg-white border-gray-200 text-gray-600 hover:border-blue-200 hover:bg-blue-50'
-                        }`}
-                        title={config.description}
-                        aria-pressed={active}
-                    >
-                        <Icon className="w-3.5 h-3.5" aria-hidden="true" />
-                        <span>{config.shortDe}</span>
-                        <span className={`text-[10px] hidden sm:inline ${active ? 'text-blue-600' : 'text-gray-400'}`}>
-                            ({config.subtitle})
-                        </span>
-                    </button>
-                );
-            })}
-            {selectedSaule && (
-                <button
-                    type="button"
-                    onClick={() => setSelectedSaule('')}
-                    className="text-xs text-gray-400 hover:text-red-500 ml-1"
-                    aria-label="Säulen-Filter zurücksetzen"
-                >
-                    ✕
-                </button>
-            )}
-        </div>
-    );
-};
+// Kursformat-Filter für Beruf & Karriere: 3 Gruppen statt 4 Einzelwerte.
+// Ein alter URL-Wert (z. B. ?saule=ausbildung) markiert seine Gruppe als aktiv.
+export const SaeulenFilter = ({ selectedSaule, setSelectedSaule }) => (
+    <KursartFilter
+        groups={BERUF_KURSART_GROUPS}
+        segment="professionell"
+        icons={SAEULEN_ICONS}
+        selectedKursart={selectedSaule}
+        setSelectedKursart={setSelectedSaule}
+        colorScheme="blue"
+        label="Kursformat:"
+        resetLabel="Kursformat-Filter zurücksetzen"
+    />
+);
 
-// Generischer Kursart-Filter für Privat & Hobby und Kinder & Jugend
-export const KursartFilter = ({ kursarten, icons, selectedKursart, setSelectedKursart, colorScheme = 'orange' }) => {
-    const activeStyle = colorScheme === 'green'
-        ? 'bg-green-100 border-green-300 text-green-800 shadow-sm'
-        : 'bg-orange-100 border-orange-300 text-orange-800 shadow-sm';
-    const hoverStyle = colorScheme === 'green'
-        ? 'hover:border-green-200 hover:bg-green-50'
-        : 'hover:border-orange-200 hover:bg-orange-50';
-    const subtitleStyle = colorScheme === 'green' ? 'text-green-600' : 'text-orange-600';
+// Generischer Kursart-Filter (Privat & Hobby, Kinder & Jugend, Beruf & Karriere).
+// Zeigt nur die vereinfachten Gruppen; gefiltert wird per ODER über alle
+// DB-Werte einer Gruppe (siehe src/lib/kursartGroups.js).
+export const KursartFilter = ({ groups, segment, icons = {}, selectedKursart, setSelectedKursart, colorScheme = 'orange', label = 'Kursart:', resetLabel = 'Kursart-Filter zurücksetzen' }) => {
+    const styles = {
+        orange: { active: 'bg-orange-100 border-orange-300 text-orange-800 shadow-sm', hover: 'hover:border-orange-200 hover:bg-orange-50' },
+        green: { active: 'bg-green-100 border-green-300 text-green-800 shadow-sm', hover: 'hover:border-green-200 hover:bg-green-50' },
+        blue: { active: 'bg-blue-100 border-blue-300 text-blue-800 shadow-sm', hover: 'hover:border-blue-200 hover:bg-blue-50' },
+    }[colorScheme] || { active: 'bg-orange-100 border-orange-300 text-orange-800 shadow-sm', hover: 'hover:border-orange-200 hover:bg-orange-50' };
+    const activeGroupKey = findKursartGroup(selectedKursart, segment)?.key || null;
 
     return (
         <div className="flex flex-wrap items-center gap-1.5">
-            <span className="text-xs text-gray-400 mr-1 hidden md:inline">Kursart:</span>
-            {Object.entries(kursarten).map(([key, config]) => {
-                const Icon = icons[key];
-                const active = selectedKursart === key;
+            <span className="text-xs text-gray-400 mr-1 hidden md:inline">{label}</span>
+            {(groups || []).map((group) => {
+                const Icon = icons[group.key];
+                const active = activeGroupKey === group.key;
                 return (
                     <button
-                        key={key}
+                        key={group.key}
                         type="button"
-                        onClick={() => setSelectedKursart(active ? '' : key)}
+                        onClick={() => setSelectedKursart(active ? '' : group.key)}
                         className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border text-xs font-medium transition-all ${
                             active
-                                ? activeStyle
-                                : `bg-white border-gray-200 text-gray-600 ${hoverStyle}`
+                                ? styles.active
+                                : `bg-white border-gray-200 text-gray-600 ${styles.hover}`
                         }`}
-                        title={config.description}
                         aria-pressed={active}
                     >
                         {Icon && <Icon className="w-3.5 h-3.5" aria-hidden="true" />}
-                        <span>{config.shortDe}</span>
-                        <span className={`text-[10px] hidden sm:inline ${active ? subtitleStyle : 'text-gray-400'}`}>
-                            ({config.subtitle})
-                        </span>
+                        <span>{group.shortLabel}</span>
                     </button>
                 );
             })}
@@ -529,7 +500,7 @@ export const KursartFilter = ({ kursarten, icons, selectedKursart, setSelectedKu
                     type="button"
                     onClick={() => setSelectedKursart('')}
                     className="text-xs text-gray-400 hover:text-red-500 ml-1"
-                    aria-label="Kursart-Filter zurücksetzen"
+                    aria-label={resetLabel}
                 >
                     ✕
                 </button>

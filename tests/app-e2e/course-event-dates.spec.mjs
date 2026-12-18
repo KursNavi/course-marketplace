@@ -9,7 +9,7 @@
  * touched, and it only ever uses "Als Entwurf speichern" / "Änderungen
  * speichern" — never "Jetzt veröffentlichen". The course stays a draft.
  *
- *   1. create a lead course and switch it to "Konkrete Termine"
+ *   1. create a lead course and switch on «Konkrete Daten angeben?»
  *   2. enter several Startdaten
  *   3. verify the hint "Mindestens ein Termin mit Datum" disappears
  *   4. save
@@ -66,7 +66,6 @@ test.describe('Course Termine (app-e2e)', () => {
     const courseTitle = `E2E-Termine-${Date.now()}`;
     await titleInput.fill(courseTitle);
     await page.locator('textarea[name="description"]').fill('Regressionstest für Termine im Kurseditor.');
-    await page.locator('input[name="keywords"]').fill('Test, E2E, Termine');
 
     const catType = page.locator('select[name="category_type_0"]');
     await catType.selectOption({ index: 1 });
@@ -77,11 +76,12 @@ test.describe('Course Termine (app-e2e)', () => {
     await expect(catSpecialty.locator('option')).not.toHaveCount(1, { timeout: 5_000 });
     await catSpecialty.selectOption({ index: 1 });
 
-    // Anfrage (lead) — no Stripe payout needed, and Termine stay optional per booking rules.
-    await page.locator('input[name="bookingType"][value="lead"]').click();
+    // Neue Kurse sind immer «Anfrage» (lead) — keine Buchungsart-Auswahl mehr.
+    // Der Kursort ist bei Terminen Pflicht für den Kanton-Filter.
+    await page.getByTestId('location-canton-0').selectOption('Zürich');
 
-    // ── Switch to "Konkrete Termine" ────────────────────────────────────────
-    await page.getByRole('button', { name: /Konkrete Termine/ }).click();
+    // ── Schalter «Konkrete Daten angeben?» einschalten ──────────────────────
+    await page.getByText('Konkrete Daten angeben?').click();
 
     const starts = startDateInputs(page);
     await expect(starts.first()).toBeVisible({ timeout: 10_000 });

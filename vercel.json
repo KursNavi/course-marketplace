@@ -53,6 +53,9 @@
     "api/ai-search.js": {
       "maxDuration": 90
     },
+    "api/provider.js": {
+      "maxDuration": 30
+    },
     "api/cron-ai-ops.js": {
       "maxDuration": 300
     }
@@ -111,10 +114,6 @@
     {
       "path": "/api/cron-lead-scoring",
       "schedule": "0 2 1 * *"
-    },
-    {
-      "path": "/api/cron-ai-ops",
-      "schedule": "*/15 * * * *"
     }
   ]
 }

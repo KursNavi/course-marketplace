@@ -197,9 +197,10 @@ describe('Startseite: KI-Einstieg unter der Suchkarte', () => {
     vi.unstubAllEnvs();
   });
 
-  it('Home zeigt den Einstieg auf Vorschauadressen (auch für Gäste) und übergibt den Text beim Klick', async () => {
+  // Seit 17.12.2026 ist die KI-Suche pausiert: kein Einstieg mehr auf der
+  // Startseite (auch nicht auf Vorschauadressen). /ki-suche selbst bleibt.
+  it('Home zeigt keinen KI-Einstieg mehr, die klassische Suche bleibt', async () => {
     const { Home } = await import('../src/components/Home.jsx');
-    const pushState = vi.spyOn(window.history, 'pushState');
     const noop = () => {};
     const props = {
       lang: 'de', t: {}, setView: noop, courses: [],
@@ -216,17 +217,10 @@ describe('Startseite: KI-Einstieg unter der Suchkarte', () => {
     };
     // jsdom läuft auf localhost = Vorschau-/Entwicklungsadresse.
     await act(async () => { render(<Home {...props} />); });
-    const link = screen.getByTestId('home-ai-cta-link');
-    expect(link.textContent).toMatch('Mit KI passende Kurse finden');
-    expect(link.getAttribute('href')).toBe('/ki-suche');
-    expect(screen.getByTestId('home-ai-cta-note').textContent).toBe('Für angemeldete Nutzer · 10 Suchen pro Monat');
+    expect(screen.queryByTestId('home-ai-cta')).toBeNull();
+    expect(screen.queryByTestId('home-ai-cta-link')).toBeNull();
+    expect(screen.queryByText('Mit KI passende Kurse finden')).toBeNull();
     // Klassische Suche bleibt erhalten.
     expect(screen.getByRole('button', { name: /Kurse finden/ })).toBeTruthy();
-    fireEvent.click(link);
-    expect(window.sessionStorage.getItem('kn_ai_search_draft')).toBe('Fotografie Anfänger');
-    const [, , url] = pushState.mock.calls.at(-1);
-    expect(url).toBe('/ki-suche');
-    expect(url).not.toMatch(/Fotografie/);
-    pushState.mockRestore();
   });
 });

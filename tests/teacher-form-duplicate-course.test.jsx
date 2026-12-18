@@ -173,11 +173,15 @@ const startDateInputs = () => screen
     .map(label => label.parentElement.querySelector('input'))
     .filter(Boolean);
 
-// Schaltet den Editor auf "Konkrete Termine" und trägt ein Startdatum ein —
+// Schaltet «Konkrete Daten angeben?» ein und trägt ein Startdatum ein —
 // so kommt der Speicherpfad überhaupt erst an den Termin-Schritt.
 const enterOneEventDate = async () => {
+    // Vor-Ort-Kurs: Der Termin übernimmt den Kursort, der Kanton ist Pflicht.
     await act(async () => {
-        fireEvent.click(screen.getByRole('button', { name: /Konkrete Termine/i }));
+        fireEvent.change(screen.getByTestId('location-canton-0'), { target: { value: 'Zürich' } });
+    });
+    await act(async () => {
+        fireEvent.click(screen.getByRole('switch', { name: /Konkrete Daten angeben/i }));
     });
     await waitFor(() => expect(startDateInputs().length).toBeGreaterThan(0));
     await act(async () => {

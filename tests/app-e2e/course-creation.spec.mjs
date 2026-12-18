@@ -31,8 +31,8 @@ test.describe('Course Creation (hybrid app-e2e)', () => {
       'Automatisch erstellter Testkurs via Playwright E2E.'
     );
 
-    // 3. Keywords (now required in Section 1)
-    await page.locator('input[name="keywords"]').fill('Test, E2E, Playwright');
+    // 3. Keywords — seit 17.12.2026 optional (unter «Weitere Details»); leer
+    //    erzeugt das Formular beim Speichern automatisch Suchbegriffe.
 
     // 4. Category — select first available options in cascading dropdowns
     const catType = page.locator('select[name="category_type_0"]');
@@ -47,8 +47,8 @@ test.describe('Course Creation (hybrid app-e2e)', () => {
     await expect(catSpecialty.locator('option')).not.toHaveCount(1, { timeout: 5_000 });
     await catSpecialty.selectOption({ index: 1 });
 
-    // 5. Booking type — switch to "lead" (Anfrage) to avoid needing events/Stripe
-    await page.locator('input[name="bookingType"][value="lead"]').click();
+    // 5. Booking type — neue Kurse sind immer «Anfrage» (lead); die Auswahl
+    //    erscheint nur noch bei bestehenden Direktbuchungs-Kursen.
 
     // 6. Price
     await page.locator('input[name="price"]').fill('200');
