@@ -75,9 +75,17 @@ export function toGeminiSchema(schema) {
   return out;
 }
 
-/** Gemini 2.5 Flash / Flash-Lite: «Denken» ausschalten (schneller, kein abgeschnittenes JSON). */
-export function supportsThinkingOff(model) {
-  return /gemini-2\.5-flash/i.test(String(model || ''));
+/**
+ * Möglichst wenig «Denken»: schneller und kein abgeschnittenes JSON.
+ *  - Gemini 2.5 Flash / Flash-Lite: thinkingBudget 0 (aus)
+ *  - Gemini 3.x: thinkingLevel "low" (wird von allen 3er-Modellen akzeptiert)
+ *  - andere Modelle: Standard des Modells
+ */
+export function getThinkingConfig(model) {
+  const id = String(model || '').toLowerCase();
+  if (/gemini-2\.5-flash/.test(id)) return { thinkingBudget: 0 };
+  if (/gemini-[3-9]/.test(id)) return { thinkingLevel: 'low' };
+  return null;
 }
 
 function redact(text, apiKey) {
@@ -99,30 +107,42 @@ export async function geminiCourseAssistAdapter({ system, user, model, apiKey, s
     temperature: 0.4,
   };
   if (schema) generationConfig.responseSchema = toGeminiSchema(schema);
-  if (supportsThinkingOff(modelId)) generationConfig.thinkingConfig = { thinkingBudget: 0 };
+  const thinkingConfig = getThinkingConfig(modelId);
+  if (thinkingConfig) generationConfig.thinkingConfig = thinkingConfig;
 
-  let response;
-  try {
-    response = await fetch(`${GEMINI_API_BASE}/${encodeURIComponent(modelId)}:generateContent`, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json', 'x-goog-api-key': apiKey },
-      body: JSON.stringify({
-        systemInstruction: { parts: [{ text: system }] },
-        contents: [{ role: 'user', parts: [{ text: user }] }],
-        generationConfig,
-      }),
-      signal,
-    });
-  } catch (err) {
-    if (err?.name === 'AbortError') throw new CourseAssistError('timeout');
-    throw new CourseAssistError('network_error', { reason: redact(err?.message, apiKey) });
-  }
+  const send = async (config) => {
+    let res;
+    try {
+      res = await fetch(`${GEMINI_API_BASE}/${encodeURIComponent(modelId)}:generateContent`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', 'x-goog-api-key': apiKey },
+        body: JSON.stringify({
+          systemInstruction: { parts: [{ text: system }] },
+          contents: [{ role: 'user', parts: [{ text: user }] }],
+          generationConfig: config,
+        }),
+        signal,
+      });
+    } catch (err) {
+      if (err?.name === 'AbortError') throw new CourseAssistError('timeout');
+      throw new CourseAssistError('network_error', { reason: redact(err?.message, apiKey) });
+    }
+    let body = null;
+    try {
+      body = await res.json();
+    } catch {
+      body = null;
+    }
+    return { response: res, payload: body };
+  };
 
-  let payload = null;
-  try {
-    payload = await response.json();
-  } catch {
-    payload = null;
+  let { response, payload } = await send(generationConfig);
+
+  // Kennt ein Modell die Denk-Einstellung nicht, einmal ohne sie wiederholen.
+  if (response.status === 400 && generationConfig.thinkingConfig
+    && /think/i.test(String(payload?.error?.message || ''))) {
+    const { thinkingConfig: _ignored, ...withoutThinking } = generationConfig;
+    ({ response, payload } = await send(withoutThinking));
   }
 
   if (!response.ok) {

@@ -143,6 +143,37 @@ describe('KI-Hilfe im Kursformular (api/_lib/course-assist.js)', () => {
       await runCourseAssist({ mode: 'prefill', text: 'Töpferkurs an vier Abenden' }, { env: { ...env, LEAD_SCORING_MODEL: 'gemini-2.5-pro' } });
       expect(calls[0].body.generationConfig).not.toHaveProperty('thinkingConfig');
     });
+
+    it('Gemini 3.x (z. B. gemini-3.5-flash-lite, per COURSE_ASSIST_MODEL) denkt nur wenig', async () => {
+      mockFetch(200, { candidates: [{ finishReason: 'STOP', content: { parts: [{ text: JSON.stringify(okBody) }] } }] });
+      const result = await runCourseAssist({ mode: 'prefill', text: 'Töpferkurs an vier Abenden' }, { env: { ...env, COURSE_ASSIST_MODEL: 'gemini-3.5-flash-lite' } });
+      expect(result.status).toBe('ok');
+      expect(calls[0].url).toContain('/models/gemini-3.5-flash-lite:generateContent');
+      expect(calls[0].body.generationConfig.thinkingConfig).toEqual({ thinkingLevel: 'low' });
+    });
+
+    it('kennt ein Modell die Denk-Einstellung nicht, wird einmal ohne sie wiederholt', async () => {
+      calls = [];
+      globalThis.fetch = async (url, init) => {
+        calls.push({ url, body: JSON.parse(init.body) });
+        if (calls.length === 1) {
+          return { ok: false, status: 400, json: async () => ({ error: { status: 'INVALID_ARGUMENT', message: 'Thinking level is not supported for this model.' } }) };
+        }
+        return { ok: true, status: 200, json: async () => ({ candidates: [{ finishReason: 'STOP', content: { parts: [{ text: JSON.stringify(okBody) }] } }] }) };
+      };
+      const result = await runCourseAssist({ mode: 'prefill', text: 'Töpferkurs an vier Abenden' }, { env: { ...env, LEAD_SCORING_MODEL: 'gemini-3.5-flash-lite' } });
+      expect(result.status).toBe('ok');
+      expect(calls).toHaveLength(2);
+      expect(calls[1].body.generationConfig).not.toHaveProperty('thinkingConfig');
+    });
+
+    it('meldet ein abgeschaltetes Modell mit 404 und Google-Hinweis', async () => {
+      mockFetch(404, { error: { status: 'NOT_FOUND', message: 'This model models/gemini-2.5-flash is no longer available to new users.' } });
+      const result = await runCourseAssist({ mode: 'prefill', text: 'Töpferkurs an vier Abenden' }, { env });
+      expect(result).toMatchObject({ status: 'failed', code: 'gemini_http_error', detail: { httpStatus: 404 } });
+      expect(result.detail.reason).toMatch(/no longer available/);
+      expect(calls).toHaveLength(1);
+    });
   });
 
   it('describe-Modus nennt Titel und Stichworte', () => {
