@@ -10,7 +10,6 @@
  * Die KI schlägt nur vor. Alle Werte landen im Formular und werden erst
  * gespeichert, wenn der Anbieter selbst speichert.
  */
-import { geminiScoringAdapter } from './lead-scoring.js';
 
 export const COURSE_ASSIST_TIMEOUT_MS = 20_000;
 export const COURSE_ASSIST_INPUT_MAX = 4000;
@@ -43,7 +42,118 @@ const RESULT_SCHEMA = {
   additionalProperties: false,
 };
 
-const ADAPTERS = { gemini: geminiScoringAdapter };
+const GEMINI_API_BASE = 'https://generativelanguage.googleapis.com/v1beta/models';
+
+/**
+ * Fehler mit Diagnose für das Server-Log (nie mit API-Key oder Nutzertext).
+ */
+export class CourseAssistError extends Error {
+  constructor(code, { httpStatus = null, reason = '', finishReason = '' } = {}) {
+    super(code);
+    this.name = 'CourseAssistError';
+    this.code = code;
+    this.httpStatus = httpStatus;
+    this.reason = reason;
+    this.finishReason = finishReason;
+  }
+}
+
+/** JSON-Schema → Gemini-`responseSchema` (OpenAPI-Teilmenge, ohne additionalProperties). */
+export function toGeminiSchema(schema) {
+  if (!schema || typeof schema !== 'object') return schema;
+  const out = {};
+  if (schema.type) out.type = String(schema.type).toUpperCase();
+  if (schema.enum) out.enum = [...schema.enum];
+  if (schema.items) out.items = toGeminiSchema(schema.items);
+  if (schema.properties) {
+    out.properties = Object.fromEntries(
+      Object.entries(schema.properties).map(([key, value]) => [key, toGeminiSchema(value)]),
+    );
+    out.propertyOrdering = Object.keys(schema.properties);
+  }
+  if (schema.required) out.required = [...schema.required];
+  return out;
+}
+
+/** Gemini 2.5 Flash / Flash-Lite: «Denken» ausschalten (schneller, kein abgeschnittenes JSON). */
+export function supportsThinkingOff(model) {
+  return /gemini-2\.5-flash/i.test(String(model || ''));
+}
+
+function redact(text, apiKey) {
+  let value = String(text || '').replace(/AIza[0-9A-Za-z_-]{20,}/g, '[key]');
+  if (apiKey) value = value.split(apiKey).join('[key]');
+  return value.replace(/\s+/g, ' ').trim().slice(0, 300);
+}
+
+/**
+ * Ruft Gemini über die stabile generateContent-Schnittstelle auf und gibt den
+ * reinen Antworttext zurück. Bei Fehlern wirft er einen CourseAssistError mit
+ * HTTP-Status und Google-Fehlermeldung (ohne Schlüssel).
+ */
+export async function geminiCourseAssistAdapter({ system, user, model, apiKey, signal, schema, maxOutputTokens = 4096 }) {
+  const modelId = String(model).replace(/^models\//, '');
+  const generationConfig = {
+    responseMimeType: 'application/json',
+    maxOutputTokens,
+    temperature: 0.4,
+  };
+  if (schema) generationConfig.responseSchema = toGeminiSchema(schema);
+  if (supportsThinkingOff(modelId)) generationConfig.thinkingConfig = { thinkingBudget: 0 };
+
+  let response;
+  try {
+    response = await fetch(`${GEMINI_API_BASE}/${encodeURIComponent(modelId)}:generateContent`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-goog-api-key': apiKey },
+      body: JSON.stringify({
+        systemInstruction: { parts: [{ text: system }] },
+        contents: [{ role: 'user', parts: [{ text: user }] }],
+        generationConfig,
+      }),
+      signal,
+    });
+  } catch (err) {
+    if (err?.name === 'AbortError') throw new CourseAssistError('timeout');
+    throw new CourseAssistError('network_error', { reason: redact(err?.message, apiKey) });
+  }
+
+  let payload = null;
+  try {
+    payload = await response.json();
+  } catch {
+    payload = null;
+  }
+
+  if (!response.ok) {
+    // Google-Fehlermeldungen enthalten keine Eingabetexte, nur z. B.
+    // "API key not valid" oder "models/xyz is not found".
+    const reason = payload?.error
+      ? `${payload.error.status || ''} ${payload.error.message || ''}`
+      : '';
+    throw new CourseAssistError('gemini_http_error', { httpStatus: response.status, reason: redact(reason, apiKey) });
+  }
+  if (!payload) throw new CourseAssistError('gemini_invalid_payload', { httpStatus: response.status });
+
+  const candidate = Array.isArray(payload.candidates) ? payload.candidates[0] : null;
+  const finishReason = candidate?.finishReason || '';
+  const text = (candidate?.content?.parts || [])
+    .filter((part) => !part?.thought && typeof part?.text === 'string')
+    .map((part) => part.text)
+    .join('')
+    .trim();
+
+  if (!text) {
+    const blocked = payload.promptFeedback?.blockReason || '';
+    throw new CourseAssistError('gemini_empty', { httpStatus: response.status, finishReason, reason: blocked });
+  }
+  if (finishReason === 'MAX_TOKENS') {
+    throw new CourseAssistError('gemini_truncated', { httpStatus: response.status, finishReason });
+  }
+  return text;
+}
+
+const ADAPTERS = { gemini: geminiCourseAssistAdapter };
 
 export function readCourseAssistConfig(env = process.env) {
   if (String(env.COURSE_ASSIST_ENABLED ?? '').trim() === '0') return null;
@@ -106,6 +216,25 @@ function cleanList(list, { maxItems, maxLength }) {
   return result;
 }
 
+/** JSON aus Modelltext lesen, auch wenn er in ```json-Blöcken oder mit Text drumherum kommt. */
+export function parseJsonText(text) {
+  const raw = String(text ?? '').trim();
+  const candidates = [raw];
+  const fenced = raw.match(/```(?:json)?\s*([\s\S]*?)```/i);
+  if (fenced) candidates.push(fenced[1].trim());
+  const first = raw.indexOf('{');
+  const last = raw.lastIndexOf('}');
+  if (first !== -1 && last > first) candidates.push(raw.slice(first, last + 1));
+  for (const candidate of candidates) {
+    try {
+      return JSON.parse(candidate);
+    } catch {
+      // nächster Versuch
+    }
+  }
+  return undefined;
+}
+
 /**
  * Prüft und begrenzt die Modellantwort. Liefert nie Felder, die das Formular
  * nicht kennt, und nie eine Kursart, die nicht zum Segment passt.
@@ -113,11 +242,8 @@ function cleanList(list, { maxItems, maxLength }) {
 export function parseCourseAssistResult(raw) {
   let value = raw;
   if (typeof raw === 'string') {
-    try {
-      value = JSON.parse(raw);
-    } catch {
-      return { ok: false, code: 'invalid_json' };
-    }
+    value = parseJsonText(raw);
+    if (value === undefined) return { ok: false, code: 'invalid_json' };
   }
   if (!value || typeof value !== 'object') return { ok: false, code: 'invalid_shape' };
 
@@ -184,16 +310,28 @@ export async function runCourseAssist(input, { env = process.env, adapter = null
         apiKey: config.apiKey,
         signal: controller.signal,
         schema: RESULT_SCHEMA,
-        // Grosszügig: Gemini 2.5 zählt «Denk»-Tokens mit; zu knapp = abgeschnittenes JSON.
+        // Grosszügig, falls ein Modell trotzdem «Denk»-Tokens mitzählt.
         maxOutputTokens: 4096,
       }),
       timeout,
     ]);
     const parsed = parseCourseAssistResult(raw);
-    if (!parsed.ok) return { status: 'failed', code: parsed.code };
+    if (!parsed.ok) {
+      return { status: 'failed', code: parsed.code, detail: { model: config.model, rawLength: String(raw ?? '').length } };
+    }
     return { status: 'ok', suggestion: parsed.suggestion };
   } catch (err) {
-    return { status: 'failed', code: err?.message === 'timeout' ? 'timeout' : 'request_failed' };
+    const code = err?.message === 'timeout' ? 'timeout' : (err?.code || 'request_failed');
+    return {
+      status: 'failed',
+      code,
+      detail: {
+        model: config.model,
+        httpStatus: err?.httpStatus ?? null,
+        reason: err?.reason || (err instanceof CourseAssistError ? '' : redact(err?.message, config.apiKey)),
+        finishReason: err?.finishReason || '',
+      },
+    };
   } finally {
     clearTimeout(timer);
   }

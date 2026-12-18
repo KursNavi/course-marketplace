@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import {
   readCourseAssistConfig,
   parseCourseAssistResult,
@@ -80,7 +80,69 @@ describe('KI-Hilfe im Kursformular (api/_lib/course-assist.js)', () => {
   it('Zeitüberschreitung wird als Fehlschlag gemeldet', async () => {
     const adapter = () => new Promise(() => {});
     const result = await runCourseAssist({ mode: 'prefill', text: 'Töpferkurs an vier Abenden' }, { adapter, timeoutMs: 20 });
-    expect(result).toEqual({ status: 'failed', code: 'timeout' });
+    expect(result).toMatchObject({ status: 'failed', code: 'timeout' });
+  });
+
+  it('liest JSON auch aus ```json-Blöcken oder mit Text drumherum', () => {
+    const body = { title: 'Töpfern', description: 'Drehe eine Schale.', keywords: [], segment: 'privat', category_terms: [], kursart: 'wochenkurs' };
+    expect(parseCourseAssistResult('```json\n' + JSON.stringify(body) + '\n```').ok).toBe(true);
+    expect(parseCourseAssistResult('Hier ist das Ergebnis: ' + JSON.stringify(body)).ok).toBe(true);
+  });
+
+  describe('Gemini-Aufruf (generateContent)', () => {
+    const originalFetch = globalThis.fetch;
+    const okBody = { title: 'Töpfern für Einsteiger', description: 'Drehe deine erste Schale.', keywords: ['Töpfern'], segment: 'privat', category_terms: ['Töpfern'], kursart: 'wochenkurs', objectives: [] };
+    const env = { LEAD_SCORING_PROVIDER: 'gemini', LEAD_SCORING_MODEL: 'gemini-2.5-flash', LEAD_SCORING_API_KEY: 'AIzaSECRETKEY1234567890abcdef' };
+    let calls;
+
+    function mockFetch(status, payload) {
+      calls = [];
+      globalThis.fetch = async (url, init) => {
+        calls.push({ url, init, body: JSON.parse(init.body) });
+        return { ok: status >= 200 && status < 300, status, json: async () => payload };
+      };
+    }
+
+    afterEach(() => { globalThis.fetch = originalFetch; });
+
+    it('nutzt generateContent mit JSON-Schema und ausgeschaltetem Denken', async () => {
+      mockFetch(200, { candidates: [{ finishReason: 'STOP', content: { parts: [{ text: '```json\n' + JSON.stringify(okBody) + '\n```' }] } }] });
+      const result = await runCourseAssist({ mode: 'prefill', text: 'Töpferkurs an vier Abenden' }, { env });
+      expect(result.status).toBe('ok');
+      expect(calls[0].url).toBe('https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent');
+      expect(calls[0].init.headers['x-goog-api-key']).toBe(env.LEAD_SCORING_API_KEY);
+      const config = calls[0].body.generationConfig;
+      expect(config.responseMimeType).toBe('application/json');
+      expect(config.thinkingConfig).toEqual({ thinkingBudget: 0 });
+      expect(config.responseSchema.type).toBe('OBJECT');
+      expect(config.responseSchema.properties.kursart.enum).toContain('workshop_event');
+      expect(config.responseSchema).not.toHaveProperty('additionalProperties');
+    });
+
+    it('überspringt «Denk»-Teile in der Antwort', async () => {
+      mockFetch(200, { candidates: [{ finishReason: 'STOP', content: { parts: [{ thought: true, text: 'Ich überlege …' }, { text: JSON.stringify(okBody) }] } }] });
+      expect((await runCourseAssist({ mode: 'prefill', text: 'Töpferkurs an vier Abenden' }, { env })).status).toBe('ok');
+    });
+
+    it('meldet HTTP-Status und Google-Grund, aber nie den Schlüssel', async () => {
+      mockFetch(400, { error: { status: 'INVALID_ARGUMENT', message: `API key not valid: ${env.LEAD_SCORING_API_KEY}` } });
+      const result = await runCourseAssist({ mode: 'prefill', text: 'Töpferkurs an vier Abenden' }, { env });
+      expect(result).toMatchObject({ status: 'failed', code: 'gemini_http_error', detail: { httpStatus: 400, model: 'gemini-2.5-flash' } });
+      expect(result.detail.reason).toMatch(/INVALID_ARGUMENT API key not valid/);
+      expect(JSON.stringify(result)).not.toContain('SECRETKEY');
+    });
+
+    it('erkennt abgeschnittene Antworten', async () => {
+      mockFetch(200, { candidates: [{ finishReason: 'MAX_TOKENS', content: { parts: [{ text: '{"title": "Töp' }] } }] });
+      const result = await runCourseAssist({ mode: 'prefill', text: 'Töpferkurs an vier Abenden' }, { env });
+      expect(result).toMatchObject({ status: 'failed', code: 'gemini_truncated', detail: { finishReason: 'MAX_TOKENS' } });
+    });
+
+    it('andere Modelle bekommen keine Denk-Einstellung', async () => {
+      mockFetch(200, { candidates: [{ finishReason: 'STOP', content: { parts: [{ text: JSON.stringify(okBody) }] } }] });
+      await runCourseAssist({ mode: 'prefill', text: 'Töpferkurs an vier Abenden' }, { env: { ...env, LEAD_SCORING_MODEL: 'gemini-2.5-pro' } });
+      expect(calls[0].body.generationConfig).not.toHaveProperty('thinkingConfig');
+    });
   });
 
   it('describe-Modus nennt Titel und Stichworte', () => {

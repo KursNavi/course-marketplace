@@ -1017,7 +1017,8 @@ export default async function handler(req, res) {
         return res.status(503).json({ error: 'Der KI-Assistent ist noch nicht eingerichtet.', code: 'not_configured' });
       }
       if (result.status !== 'ok') {
-        console.warn('course-assist failed:', result.code);
+        // Diagnose ohne API-Key und ohne Text des Anbieters.
+        console.warn('course-assist failed:', JSON.stringify({ code: result.code, ...(result.detail || {}) }));
         return res.status(502).json({ error: 'Die KI hat gerade nicht geantwortet. Bitte versuche es erneut oder fülle die Felder selbst aus.', code: result.code });
       }
       return res.status(200).json({ suggestion: result.suggestion });
