@@ -1,6 +1,7 @@
 import { createClient } from '@supabase/supabase-js';
 import { safeCompareSecret } from './_lib/lead-message-crypto.js';
 import { isCourseAssistRateLimited, runCourseAssist, validateCourseAssistInput } from './_lib/course-assist.js';
+import { isKursInABoxServerEnabled, runBoxCourseAssist, validateBoxAssistInput } from './_lib/box-course-assist.js';
 
 // Bezahlte Pakete. Nur diese erhalten ein hervorgehobenes Profil mit
 // klickbaren externen Links (Website, E-Mail, Telefon, Social Media).
@@ -1019,6 +1020,44 @@ export default async function handler(req, res) {
       if (result.status !== 'ok') {
         // Diagnose ohne API-Key und ohne Text des Anbieters.
         console.warn('course-assist failed:', JSON.stringify({ code: result.code, ...(result.detail || {}) }));
+        return res.status(502).json({ error: 'Die KI hat gerade nicht geantwortet. Bitte versuche es erneut oder fülle die Felder selbst aus.', code: result.code });
+      }
+      return res.status(200).json({ suggestion: result.suggestion });
+    }
+
+    // ============================================
+    // ACTION: box-course-assist - Kurs-in-a-Box: KI-Vorschlag im 5-Minuten-Wizard
+    // (nur bei ENABLE_KURS_IN_A_BOX=true; sonst wie eine unbekannte Aktion)
+    // ============================================
+    if (action === 'box-course-assist' && isKursInABoxServerEnabled()) {
+      if (req.method !== 'POST') {
+        return res.status(405).json({ error: 'Method not allowed' });
+      }
+
+      const authHeader = String(req.headers?.authorization || '');
+      const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
+      if (!token) {
+        return res.status(401).json({ error: 'Authentication required' });
+      }
+      const { data: authUser, error: authError } = await supabase.auth.getUser(token);
+      if (authError || !authUser?.user?.id) {
+        return res.status(401).json({ error: 'Unauthorized' });
+      }
+
+      const validation = validateBoxAssistInput(req.body || {});
+      if (!validation.ok) {
+        return res.status(400).json({ error: validation.error });
+      }
+      if (isCourseAssistRateLimited(authUser.user.id)) {
+        return res.status(429).json({ error: 'Zu viele KI-Anfragen in kurzer Zeit. Bitte versuche es in ein paar Minuten erneut.' });
+      }
+
+      const result = await runBoxCourseAssist(validation.input);
+      if (result.status === 'not_configured') {
+        return res.status(503).json({ error: 'Der KI-Assistent ist noch nicht eingerichtet. Du kannst die Felder selbst ausfüllen.', code: 'not_configured' });
+      }
+      if (result.status !== 'ok') {
+        console.warn('box-course-assist failed:', JSON.stringify({ code: result.code, ...(result.detail || {}) }));
         return res.status(502).json({ error: 'Die KI hat gerade nicht geantwortet. Bitte versuche es erneut oder fülle die Felder selbst aus.', code: result.code });
       }
       return res.status(200).json({ suggestion: result.suggestion });

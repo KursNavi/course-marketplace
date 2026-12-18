@@ -2,10 +2,15 @@ import React, { useEffect } from 'react';
 import { ArrowLeft, ShieldCheck, Scale, FileText, Undo2, BadgeCheck } from 'lucide-react';
 import { LEGAL_CONTENT } from '../lib/legalText';
 import { BASE_URL } from '../lib/siteConfig';
+import { isKursInABoxEnabled } from '../lib/kursInABox';
+import { buildAgbWithKursInABox } from '../lib/legalTextKursInABox';
 
 const LegalPage = ({ pageKey, lang = 'de', setView }) => {
   const langData = LEGAL_CONTENT[lang] || LEGAL_CONTENT['de'];
-  const content = langData[pageKey];
+  // Kurs-in-a-Box (nur mit Schalter): AGB gegliedert in Teil A und Teil B.
+  const content = pageKey === 'agb' && isKursInABoxEnabled() && langData === LEGAL_CONTENT.de
+    ? buildAgbWithKursInABox(langData.agb)
+    : langData[pageKey];
 
   useEffect(() => {
     if (!content) return;
@@ -76,7 +81,12 @@ const LegalPage = ({ pageKey, lang = 'de', setView }) => {
 
         {/* Content */}
         <div className="px-8 py-10 space-y-12">
-          {content.sections.map((section, index) => (
+          {content.sections.map((section, index) => section.part ? (
+            <div key={index} data-testid={`agb-part-${section.part}`} className="-mx-2 rounded-xl border-2 border-orange-200 bg-orange-50 px-5 py-5">
+              <h2 className="text-2xl font-extrabold text-[#333333] font-['Open_Sans']">{section.heading}</h2>
+              <p className="mt-2 text-gray-700">{section.text}</p>
+            </div>
+          ) : (
             <div key={index} className="animate-in fade-in slide-in-from-bottom-2 duration-500" style={{ animationDelay: `${index * 50}ms` }}>
               <h2 className="text-lg font-bold text-[#333333] mb-4 font-['Open_Sans'] flex items-center bg-gray-50 p-2 rounded-lg">
                 <span className="w-2 h-2 bg-[#FA6E28] mr-3 rounded-full"></span>
@@ -95,7 +105,7 @@ const LegalPage = ({ pageKey, lang = 'de', setView }) => {
 
         {/* Footer */}
         <div className="px-8 py-6 bg-gray-50 border-t border-gray-100 flex flex-col md:flex-row justify-between items-center gap-4">
-          <span className="text-gray-400 text-xs font-medium">{langData.updated_at}</span>
+          <span className="text-gray-400 text-xs font-medium">{content.updated_at || langData.updated_at}</span>
           <span className="text-gray-400 text-xs font-bold uppercase tracking-widest">{content.company}</span>
         </div>
       </div>
