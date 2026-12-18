@@ -1107,3 +1107,51 @@ describe('TeacherForm – Termine brauchen einen Kanton (Vor Ort)', () => {
         expect(window.alert).not.toHaveBeenCalled();
     });
 });
+
+describe('TeacherForm – Mindestalter erscheint nie doppelt', () => {
+    beforeEach(() => {
+        cleanup();
+        vi.unstubAllGlobals();
+        try { sessionStorage.clear(); } catch { /* ignore */ }
+        db.courses = [{ ...baseCourse }];
+        db.course_events = [];
+        db.course_locations = [];
+        db.course_category_assignments = [];
+        db.profiles = [{ id: USER_ID, package_tier: 'pro' }];
+    });
+
+    const openDetails = async () => {
+        await act(async () => { fireEvent.click(await screen.findByTestId('toggle-optional-details')); });
+    };
+
+    it('Kinder & Jugend als Hauptkategorie: nur oben (Pflicht), nicht in «Weitere Details»', async () => {
+        renderEditor([], { category_type: 'kinder', kinder_kursart: 'freizeitkurs', privat_kursart: null, min_age: 6 });
+        await openDetails();
+        const fields = screen.getAllByLabelText(/Mindestalter/);
+        expect(fields).toHaveLength(1);
+        expect(fields[0]).toHaveAttribute('id', 'course-min-age');
+    });
+
+    it('Kinder & Jugend als Zusatzkategorie: ebenfalls nur einmal (oben, optional)', async () => {
+        renderEditor([], {
+            category_paths: [
+                { type: 'privat', area: 'Kreativ', specialty: 'Töpfern', focus: '' },
+                { type: 'kinder', area: 'Kreativ', specialty: 'Basteln', focus: '' },
+            ],
+        });
+        await openDetails();
+        await waitFor(() => expect(screen.getByText('Zusatzkategorien')).toBeInTheDocument());
+        const fields = screen.getAllByLabelText(/Mindestalter/);
+        expect(fields).toHaveLength(1);
+        expect(fields[0]).toHaveAttribute('id', 'course-min-age');
+        expect(screen.getByText('(optional)', { selector: 'label[for="course-min-age"] span' })).toBeInTheDocument();
+    });
+
+    it('ohne Kinder & Jugend: Mindestalter nur optional in «Weitere Details»', async () => {
+        renderEditor([]);
+        await openDetails();
+        const fields = screen.getAllByLabelText(/Mindestalter/);
+        expect(fields).toHaveLength(1);
+        expect(fields[0]).toHaveAttribute('id', 'course-min-age-optional');
+    });
+});

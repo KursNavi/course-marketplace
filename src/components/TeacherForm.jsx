@@ -2193,7 +2193,10 @@ if (bookingType === 'platform' || activeLocationMode === 'events') {
     }
 
     // Compute missing required fields for the Section 6 indicator
-    const isKinder = categories[0]?.type === 'kinder' || categories[0]?.type === 'kinder_jugend';
+    const isKinder = normalizeCategoryType(categories[0]?.type) === 'kinder';
+    // «Kinder & Jugend» irgendwo gewählt (auch als Zusatzkategorie): Das
+    // Mindestalter steht dann nur oben bei der Kategorie, nie doppelt.
+    const hasKinderCategory = categories.some(row => normalizeCategoryType(row?.type) === 'kinder');
     const hasCompletePrimaryCategory = Boolean(categories[0]?.type && categories[0]?.area && categories[0]?.specialty);
     const missingRequiredFields = [];
     if (!title.trim()) missingRequiredFields.push('Kurstitel');
@@ -2588,10 +2591,10 @@ if (bookingType === 'platform' || activeLocationMode === 'events') {
                         </div>
                     )}
 
-                    {/* Kinder & Jugend: Mindestalter direkt hier (Pflicht) */}
-                    {isKinder && (
+                    {/* Kinder & Jugend: Mindestalter direkt hier (Pflicht bei Hauptkategorie) */}
+                    {hasKinderCategory && (
                         <div>
-                            <label htmlFor="course-min-age" className="block text-sm font-bold text-gray-700 mb-1">Mindestalter <span className="text-red-500">*</span></label>
+                            <label htmlFor="course-min-age" className="block text-sm font-bold text-gray-700 mb-1">Mindestalter {isKinder ? <span className="text-red-500">*</span> : <span className="text-gray-400 font-normal">(optional)</span>}</label>
                             <input
                                 id="course-min-age"
                                 type="number" min="0" max="18"
@@ -3104,7 +3107,7 @@ if (bookingType === 'platform' || activeLocationMode === 'events') {
                                 className="w-full px-4 py-2 border rounded-lg focus:ring-2 focus:ring-primary outline-none resize-none"
                             />
                         </div>
-                        {!isKinder && (
+                        {!hasKinderCategory && (
                             <div>
                                 <label htmlFor="course-min-age-optional" className="block text-sm font-bold text-gray-700 mb-1">Mindestalter <span className="text-gray-400 font-normal">(optional)</span></label>
                                 <input

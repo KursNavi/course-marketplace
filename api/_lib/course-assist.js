@@ -184,7 +184,8 @@ export async function runCourseAssist(input, { env = process.env, adapter = null
         apiKey: config.apiKey,
         signal: controller.signal,
         schema: RESULT_SCHEMA,
-        maxOutputTokens: 2048,
+        // Grosszügig: Gemini 2.5 zählt «Denk»-Tokens mit; zu knapp = abgeschnittenes JSON.
+        maxOutputTokens: 4096,
       }),
       timeout,
     ]);
