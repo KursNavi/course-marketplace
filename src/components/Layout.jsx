@@ -3,6 +3,7 @@ import { Menu, X, Globe, LogOut, LayoutDashboard, ChevronDown, Mail, ArrowRight,
 import { SEGMENT_CONFIG } from '../lib/constants';
 import { CareerIcon, PrivateHobbyIcon, ChildrenYouthIcon } from '../lib/segmentIcons';
 import { shouldHandleClientNavigation } from '../lib/navigation';
+import { getOfferPath } from '../lib/kursInABox';
 import { trackNewsletterSignup } from '../lib/analytics';
 import { trackContentsquareNewsletterSuccess } from '../lib/contentsquare';
 import { subscribeToNewsletter, suppressNewsletterPopupForever } from '../lib/newsletter';
@@ -75,6 +76,9 @@ export const Navbar = ({ t, user, lang = 'de', setLang, setView, handleLogout, s
   const isAnbieterActive = activePath === '/search' && activeTab === 'anbieter';
   const isDiscoverActive = (activePath === '/search' && Boolean(activeSegment) && !isAnbieterActive) || activePath === '/teamevents-kreativ';
   const isOfferActive = activePath === '/teacher-hub' || activePath === '/kurs-anbieten';
+  // Kurs-in-a-Box (nur mit Schalter): «Kurs anbieten» führt zur Anbieter-Weiche.
+  const offerPath = getOfferPath();
+  const offerView = offerPath === '/teacher-hub' ? 'teacher-hub' : 'kurs-anbieten';
 
   // Using text codes instead of flags for Windows compatibility
   const languages = [
@@ -212,9 +216,9 @@ export const Navbar = ({ t, user, lang = 'de', setLang, setView, handleLogout, s
 
               {/* 3) Kurs anbieten (ab Sprint 1: /kurs-anbieten) */}
               <a
-                href="/teacher-hub"
+                href={offerPath}
                 data-testid="nav-kurs-anbieten"
-                onClick={(e) => navToHref(e, '/teacher-hub', { view: 'teacher-hub' })}
+                onClick={(e) => navToHref(e, offerPath, { view: offerView })}
                 className={`text-sm transition-colors font-sans whitespace-nowrap ${isOfferActive ? 'text-orange-600 font-bold' : 'text-gray-700 font-semibold hover:text-primary'}`}
               >
                 Kurs anbieten
@@ -308,8 +312,8 @@ export const Navbar = ({ t, user, lang = 'de', setLang, setView, handleLogout, s
                 Anbieter
               </a>
               <a
-                href="/teacher-hub"
-                onClick={(e) => navToHref(e, '/teacher-hub', { view: 'teacher-hub' })}
+                href={offerPath}
+                onClick={(e) => navToHref(e, offerPath, { view: offerView })}
                 className={`block w-full text-left px-3 py-2.5 rounded-md text-base font-sans ${isOfferActive ? 'font-bold text-orange-600' : 'font-medium text-gray-700 hover:bg-primaryLight hover:text-primary'}`}
               >
                 Kurs anbieten
@@ -507,7 +511,7 @@ export const Footer = ({ t, setView, showNewsletter = true }) => {
             <li><a href="/blog" onClick={(e) => { e.preventDefault(); navTo('blog'); }} className="hover:text-primary transition-colors">{t.nav_news}</a></li>
             <li><a href="/teamevents-kreativ" onClick={(e) => { e.preventDefault(); window.scrollTo(0, 0); window.history.pushState({}, '', '/teamevents-kreativ'); window.dispatchEvent(new Event('locationchange')); }} className="hover:text-primary transition-colors">Kreative Teamevents</a></li>
             <li><a href="/search?tab=anbieter" onClick={(e) => { e.preventDefault(); window.scrollTo(0, 0); window.history.pushState({ view: 'search' }, '', '/search?tab=anbieter'); window.dispatchEvent(new Event('locationchange')); }} className="hover:text-primary transition-colors">{t.nav_providers || 'Anbieter finden'}</a></li>
-            <li><a href="/teacher-hub" onClick={(e) => { e.preventDefault(); navTo('teacher-hub'); }} className="hover:text-primary transition-colors">Kurs anbieten</a></li>
+            <li><a href={getOfferPath()} onClick={(e) => { e.preventDefault(); window.scrollTo(0, 0); window.history.pushState({}, '', getOfferPath()); }} className="hover:text-primary transition-colors">Kurs anbieten</a></li>
           </ul>
         </div>
         <div>

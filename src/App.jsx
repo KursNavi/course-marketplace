@@ -23,6 +23,7 @@ import { TEAM_EVENT_LANDING_PATH } from './lib/teamEventLanding';
 import { RADIUS_OPTIONS, courseWithinRadius, createGeoResolver, realCantonSelections } from './lib/courseGeo';
 import { loadSwissPlaces, resolvePlaceId } from './lib/swissPlaces';
 import { isAiSearchEntryVisible } from './lib/aiSearch/previewGuard';
+import { isKursInABoxEnabled } from './lib/kursInABox';
 import { kursartMatchesFilter, saeulenMatchFilter } from './lib/kursartGroups';
 
 // Disable browser scroll auto-restoration synchronously so it can't override
@@ -125,6 +126,10 @@ const LegalPage = lazyWithRetry(() => import('./components/LegalPage'));
 const LandingView = lazyWithRetry(() => import('./components/LandingView'));
 const DetailView = lazyWithRetry(() => import('./components/DetailView'));
 const TeacherHub = lazyWithRetry(() => import('./components/TeacherHub'));
+// Kurs-in-a-Box (nur mit Schalter VITE_ENABLE_KURS_IN_A_BOX)
+const KursAnbietenPage = lazyWithRetry(() => import('./components/KursAnbietenPage'));
+const MerkblattKursleiterPage = lazyWithRetry(() => import('./components/MerkblattKursleiterPage'));
+const KursInABoxWizard = lazyWithRetry(() => import('./components/KursInABoxWizard'));
 const TeacherProfileView = lazyWithRetry(() => import('./components/TeacherProfileView'));
 const Dashboard = lazyWithRetry(() => import('./components/Dashboard'));
 const TeacherForm = lazyWithRetry(() => import('./components/TeacherForm'));
@@ -324,6 +329,16 @@ export default function KursNaviPro() {  // 1. Initial State Logic
       };
       
       if (routes[path]) return routes[path];
+
+      // KURS-IN-A-BOX: ohne Schalter (Production) wie eine unbekannte Seite
+      const kursInABoxRoutes = {
+          '/kurs-anbieten': 'kurs-anbieten',
+          '/merkblatt-kursleiter': 'merkblatt-kursleiter',
+          '/kurs-erstellen': 'box-wizard'
+      };
+      if (kursInABoxRoutes[path]) {
+          return isKursInABoxEnabled() ? kursInABoxRoutes[path] : 'not-found';
+      }
 
       // KI-SUCHE (Preview): ausserhalb von Vorschauadressen wie eine unbekannte Seite
       if (path === '/ki-suche') {
@@ -2851,6 +2866,9 @@ useEffect(() => {
       )}
 
       {view === 'teacher-hub' && <TeacherHub setView={setView} t={t} user={user} />}
+      {view === 'kurs-anbieten' && <KursAnbietenPage user={user} />}
+      {view === 'merkblatt-kursleiter' && <MerkblattKursleiterPage />}
+      {view === 'box-wizard' && <KursInABoxWizard user={user} showNotification={showNotification} />}
       {view === 'teacher-profile' && selectedTeacher && ( <TeacherProfileView teacher={selectedTeacher} courses={publishedCourses} setView={setView} setSelectedCourse={setSelectedCourse} t={t} getCatLabel={getCatLabel} /> )}
       {view === 'how-it-works' && <HowItWorksPage t={t} setView={setView} />}
       {view === 'ai-search' && <AiSearchView user={user} setView={setView} />}

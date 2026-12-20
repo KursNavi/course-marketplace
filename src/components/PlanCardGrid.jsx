@@ -1,6 +1,7 @@
 import React from 'react';
 import { CheckCircle, XCircle, Info } from 'lucide-react';
 import { PLANS } from '../constants/plans';
+import { isKursInABoxEnabled } from '../lib/kursInABox';
 
 const getAccentClasses = (accent) => {
   switch (accent) {
@@ -63,6 +64,9 @@ export default function PlanCardGrid({
   renderAction = null,
   className = '',
 }) {
+  // Kurs-in-a-Box (nur mit Schalter): Jahrespakete regeln nur noch Sichtbarkeit,
+  // Profil und Anfragen. Die alten Online-Buchungs-Prozentsätze entfallen.
+  const hideBookingFees = isKursInABoxEnabled();
   return (
     <div className={`grid md:grid-cols-2 lg:grid-cols-4 gap-6 ${className}`}>
       {PLANS.map((plan) => {
@@ -101,7 +105,7 @@ export default function PlanCardGrid({
 
             {/* Feature list */}
             <ul className="mb-6 flex-1 space-y-2.5 text-sm">
-              {plan.features.map((feature, idx) => {
+              {plan.features.filter((feature) => !(hideBookingFees && feature.bookingFee)).map((feature, idx) => {
                 const textClass = feature.excluded
                   ? 'text-gray-400'
                   : feature.dim

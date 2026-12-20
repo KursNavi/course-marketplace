@@ -11,6 +11,8 @@ import { SWISS_CANTONS, CATEGORY_TYPES, NEW_TAXONOMY, CATEGORY_LABELS } from "..
 import { buildCoursePath } from '../lib/siteConfig';
 import { PLANS } from "../constants/plans";
 import { hasCompleteCourseCategory } from '../lib/courseStatus';
+import { isKursInABoxEnabled } from '../lib/kursInABox';
+import BoxCoursesList from './BoxCoursesList';
 
 import { DEFAULT_COURSE_IMAGE } from '../lib/imageUtils';
 const fallbackImage = DEFAULT_COURSE_IMAGE;
@@ -2807,6 +2809,24 @@ const Dashboard = ({ user, setUser, t, setView, courses, teacherEarnings, myBook
                 </div>
              ) : (
                 <>
+                {isKursInABoxEnabled() && !isImpersonating && (
+                    <button
+                        type="button"
+                        data-testid="dashboard-kurs-in-a-box"
+                        onClick={() => { window.scrollTo(0, 0); window.history.pushState({ view: 'box-wizard' }, '', '/kurs-erstellen'); }}
+                        className="mb-8 flex w-full flex-col gap-3 rounded-2xl border-2 border-orange-200 bg-orange-50 p-6 text-left transition hover:border-primary hover:shadow-md sm:flex-row sm:items-center sm:justify-between"
+                    >
+                        <div>
+                            <p className="text-xs font-semibold uppercase tracking-[0.2em] text-primary">Neu · Kurs-in-a-Box</p>
+                            <h3 className="mt-1 text-xl font-bold text-dark font-heading">Live-Kurs in 5 Minuten erstellen</h3>
+                            <p className="mt-1 text-sm text-gray-600">Ohne Fixkosten und ohne eigene Website. Bezahlt wird erst, wenn genug Teilnehmende dabei sind.</p>
+                        </div>
+                        <span className="inline-flex shrink-0 items-center rounded-full bg-primary px-5 py-2.5 font-bold text-white">
+                            Kurs erstellen <ArrowRight className="ml-2 h-4 w-4" />
+                        </span>
+                    </button>
+                )}
+                {isKursInABoxEnabled() && !isImpersonating && <BoxCoursesList userId={user?.id} />}
                 {user.role === 'teacher' ? (
                     <>
                         <p className="text-gray-500 mb-8">Wähle einen Bereich, um loszulegen.</p>
