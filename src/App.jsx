@@ -11,6 +11,7 @@ import { buildSyntheticCategories, getNormalizedDeliveryTypes, getPrimaryCategor
 import { refreshCoursesAfterMutation } from './lib/courseRefresh';
 import { hasCompleteCourseCategory } from './lib/courseStatus';
 import { mergeImpersonatedCourses } from './lib/impersonationCourses';
+import { hasPendingLeadDashboardTab, LEAD_DASHBOARD_TAB_PARAM, rememberLeadDashboardTab } from './lib/leadPaywall';
 import { getHomepageLinkRel } from './lib/entitlements';
 import { flushPendingPageView, trackPageView, trackPurchase, updatePendingPageView } from './lib/analytics';
 import { withTrackingParams } from './lib/trackingParams';
@@ -37,6 +38,18 @@ if (typeof window !== 'undefined') {
     const _p = new URLSearchParams(window.location.search);
     _p.set('tab', 'anbieter');
     window.history.replaceState({}, '', '/search?' + _p.toString());
+  }
+
+  // Direktlink aus Mails/Bestätigungsseite: /dashboard?tab=anfragen öffnet
+  // «Deine Anfragen» — auch wenn erst noch ein Login dazwischen liegt.
+  if (window.location.pathname === '/dashboard') {
+    const _p = new URLSearchParams(window.location.search);
+    if (_p.get('tab') === LEAD_DASHBOARD_TAB_PARAM) {
+      rememberLeadDashboardTab();
+      _p.delete('tab');
+      const _q = _p.toString();
+      window.history.replaceState({}, '', '/dashboard' + (_q ? '?' + _q : ''));
+    }
   }
 
   // Normalize /app/app/* → /app/* (double-prefix bug, e.g. /app/app/agb → /app/agb).
@@ -2356,7 +2369,17 @@ export default function KursNaviPro() {  // 1. Initial State Logic
         setSavedCourseIds([]);
         setTeacherEarnings([]);
 
-        if (['/dashboard', '/create-course'].includes(window.location.pathname)) setView('home');
+        if (['/dashboard', '/create-course'].includes(window.location.pathname)) {
+          // Kommt der Anbieter über den Link «Deine Anfragen» (Mail/Bestätigungsseite)
+          // ohne Login: direkt zum Login statt zur Startseite. Danach öffnet das
+          // Dashboard den gemerkten Bereich.
+          if (hasPendingLeadDashboardTab()) {
+            window.history.replaceState({ view: 'login' }, '', '/login');
+            setView('login');
+          } else {
+            setView('home');
+          }
+        }
         setLang('de');
 
         // Revert to the public course set after logout.

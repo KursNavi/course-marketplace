@@ -29,6 +29,8 @@ import {
   formatChfAmount,
   isLeadQuotaExhausted,
   leadQuotaForTier,
+  LEAD_DASHBOARD_LOCATION_TEXT,
+  LEAD_DASHBOARD_PATH,
   LEAD_DECLINE_PAGE_PATH,
   LEAD_DECLINE_REASONS,
   LEAD_QUOTAS,
@@ -523,7 +525,7 @@ export async function sendUnlockedLeadEmail({ supabase, resend, lead, baseUrl })
     const extras = await loadLeadExtras(supabase, lead.id);
     const bodyHtml = buildFullLeadEmailBody({
       courseLink,
-      intro: `Vielen Dank für die Freischaltung. Hier ist die vollständige Anfrage für deinen Kurs ${courseLink}.`,
+      intro: `Vielen Dank für die Freischaltung. Hier ist die vollständige Anfrage für deinen Kurs ${courseLink}. Du findest sie jederzeit auch ${escapeHtml(LEAD_DASHBOARD_LOCATION_TEXT)}.`,
       name: contact.name,
       email: contact.email,
       phone: contact.phone,
@@ -540,7 +542,7 @@ export async function sendUnlockedLeadEmail({ supabase, resend, lead, baseUrl })
       replyTo: contact.email,
       bcc: emailConfig.adminEmail,
       subject: `Freigeschaltete Kursanfrage: ${courseTitle}`,
-      html: generateEmailHtml('Kontaktdaten freigeschaltet', bodyHtml, 'Zum Dashboard', `${baseUrl}/dashboard`),
+      html: generateEmailHtml('Kontaktdaten freigeschaltet', bodyHtml, 'Anfrage im Dashboard ansehen', `${baseUrl}${LEAD_DASHBOARD_PATH}`),
     });
     return 'sent';
   } catch (err) {

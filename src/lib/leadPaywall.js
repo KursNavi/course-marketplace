@@ -10,6 +10,7 @@
  * auf Zahlung. Zentrale Teamevent-Anfragen von /teamevents-kreativ
  * (team_event_concierge) haben keinen Anbieter und laufen nie über die Paywall.
  */
+import { peekDashboardOpenTab, rememberDashboardOpenTab } from './dashboardTab.js';
 
 export const LEAD_QUOTA_PERIOD_ROLLING_12_MONTHS = 'rolling_12_months';
 export const LEAD_QUOTA_PERIOD_CALENDAR_MONTH = 'calendar_month';
@@ -200,6 +201,27 @@ export function describeLeadQuota(tier) {
 
 /** Pfad der Bestätigungs- bzw. Freischaltseite im Frontend. */
 export const LEAD_UNLOCK_PAGE_PATH = '/anfrage-freischalten';
+
+/**
+ * Direktlink auf den Dashboard-Block «Deine Anfragen» (liegt im Bereich
+ * «Abonnement & Anfragen», interne dashView 'subscription'). Wird in Mails
+ * und auf der Bestätigungsseite verwendet; ohne Login führt der Weg über das
+ * Login und öffnet danach denselben Bereich.
+ */
+export const LEAD_DASHBOARD_TAB_PARAM = 'anfragen';
+export const LEAD_DASHBOARD_PATH = `/dashboard?tab=${LEAD_DASHBOARD_TAB_PARAM}`;
+export const LEAD_DASHBOARD_VIEW = 'subscription';
+export const LEAD_DASHBOARD_LOCATION_TEXT = 'im Dashboard unter «Abonnement & Anfragen» → «Deine Anfragen»';
+
+/** Merkt sich, dass das Dashboard beim nächsten Öffnen «Deine Anfragen» zeigen soll. */
+export function rememberLeadDashboardTab() {
+  rememberDashboardOpenTab(LEAD_DASHBOARD_VIEW);
+}
+
+/** true, solange ein Direktlink auf «Deine Anfragen» auf das Login wartet. */
+export function hasPendingLeadDashboardTab() {
+  return peekDashboardOpenTab() === LEAD_DASHBOARD_VIEW;
+}
 
 /**
  * Pfad der Absage-Bestätigungsseite. Der Link in der Vorschau-Mail öffnet nur

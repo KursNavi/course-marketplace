@@ -21,6 +21,7 @@ import ProviderProfileEditor from './ProviderProfileEditor';
 import AnalyticsDashboard from './AnalyticsDashboard';
 import PlanCardGrid from './PlanCardGrid';
 import ProviderLeadsSection from './ProviderLeadsSection';
+import { takeDashboardOpenTab } from '../lib/dashboardTab';
 import { getEventCutoffDate } from '../lib/eventDates';
 import { calculateCaptureServicePricing, NEW_COURSE_PRICE, UPDATE_PRICE } from '../lib/captureServicePricing';
 
@@ -1622,11 +1623,7 @@ const getCategoryLabel = (key, lang = 'de', dbTaxonomy = null) => {
 
 // --- MAIN DASHBOARD COMPONENT ---
 const Dashboard = ({ user, setUser, t, setView, courses, teacherEarnings, myBookings, savedCourses, savedCourseIds, onToggleSaveCourse, handleDeleteCourse, handleEditCourse, handleDuplicateCourse, handleUpdateCourseStatus, handleCancelEvent, showNotification, changeLanguage, setSelectedCourse, refreshBookings, refreshTeacherEarnings, isImpersonating }) => {
-    const [dashView, setDashView] = useState(() => {
-        const tab = sessionStorage.getItem('dashOpenTab');
-        if (tab) { sessionStorage.removeItem('dashOpenTab'); return tab; }
-        return 'overview';
-    });
+    const [dashView, setDashView] = useState(() => takeDashboardOpenTab('overview'));
     const [scrollToSection, setScrollToSection] = useState(() => {
         const section = sessionStorage.getItem('dashScrollTo');
         if (section) { sessionStorage.removeItem('dashScrollTo'); return section; }
@@ -2457,7 +2454,7 @@ const Dashboard = ({ user, setUser, t, setView, courses, teacherEarnings, myBook
                     <UserProfileSection user={user} setUser={setUser} showNotification={showNotification} setLang={changeLanguage} t={t} isImpersonating={isImpersonating} />
                 )
              ) :
-             dashView === 'subscription' ? ( <div className="space-y-6"><ProviderLeadsSection /><SubscriptionSection user={user} currentTier={userTier} packageExpiresAt={packageExpiresAt} pendingPackageTier={pendingPackageTier} pendingPackageExpiresAt={pendingPackageExpiresAt} checkoutLoading={checkoutLoading} setCheckoutLoading={setCheckoutLoading} showNotification={showNotification} /></div> ) :
+             dashView === 'subscription' ? ( <div className="space-y-6"><ProviderLeadsSection providerId={isImpersonating ? user?.id : null} /><SubscriptionSection user={user} currentTier={userTier} packageExpiresAt={packageExpiresAt} pendingPackageTier={pendingPackageTier} pendingPackageExpiresAt={pendingPackageExpiresAt} checkoutLoading={checkoutLoading} setCheckoutLoading={setCheckoutLoading} showNotification={showNotification} /></div> ) :
              dashView === 'analytics' ? (
                 <AnalyticsDashboard user={user} userTier={userTier} courses={courses} teacherEarnings={teacherEarnings} setDashView={setDashView} />
              ) :
@@ -2845,6 +2842,18 @@ const Dashboard = ({ user, setUser, t, setView, courses, teacherEarnings, myBook
                                 <p className="text-sm text-gray-500 leading-relaxed">Statistiken, Buchungshistorie, Einnahmen und Abonnement verwalten.</p>
                             </button>
                         </div>
+                        <button
+                            type="button"
+                            onClick={() => setDashView('subscription')}
+                            data-testid="dashboard-leads-shortcut"
+                            className="mt-6 w-full flex items-center justify-between gap-4 rounded-xl border border-gray-200 bg-white px-5 py-4 text-left hover:border-primary hover:shadow-md transition"
+                        >
+                            <span>
+                                <span className="block font-bold text-dark">Deine Anfragen</span>
+                                <span className="block text-sm text-gray-500">Freigeschaltete Anfragen mit Kontaktdaten, gesperrte Anfragen und dein Anfrage-Kontingent</span>
+                            </span>
+                            <ChevronRight className="w-5 h-5 text-gray-400 shrink-0" aria-hidden="true" />
+                        </button>
                         <section
                             aria-labelledby="provider-onboarding-title"
                             data-testid="provider-onboarding-guide"

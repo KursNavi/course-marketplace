@@ -13,7 +13,9 @@
  *  POST /api/lead-unlock {action: 'reply', token, text}
  *                                          Kostenlose Kurzantwort ohne Kontaktdaten
  *                                          (höchstens 1×, zweistufige Prüfung)
- *  GET  /api/lead-unlock?action=list       Dashboard (Bearer-Token des Anbieters)
+ *  GET  /api/lead-unlock?action=list       Dashboard (Bearer-Token des Anbieters;
+ *                                          Admins optional &providerId=… für
+ *                                          die Impersonation «Anschauen»)
  *
  * Kontaktdaten werden ausschliesslich für freigeschaltete Leads ausgeliefert.
  */
@@ -44,6 +46,7 @@ import {
   sendUnlockedLeadEmail,
 } from './_lib/lead-paywall.js';
 import { checkLeadReply } from './_lib/lead-reply-check.js';
+import { isValidUUID } from './_lib/admin-auth.js';
 import {
   effectiveLeadTier,
   leadQuotaForTier,
@@ -321,10 +324,23 @@ async function listForProvider(req, res) {
   const { data: { user } = {}, error: authError } = await supabase.auth.getUser(authHeader.slice(7));
   if (authError || !user) return res.status(401).json({ error: 'Ungültiges oder abgelaufenes Token' });
 
+  // Admin-Impersonation («Anschauen»): Ein Admin darf die Liste eines
+  // anderen Anbieters sehen — genau so, wie dieser sie sieht. Alle anderen
+  // bekommen ausschliesslich ihre eigenen Anfragen.
+  const requestedProviderId = String(req.query?.providerId || '');
+  let providerId = user.id;
+  if (requestedProviderId && requestedProviderId !== user.id) {
+    if (!isValidUUID(requestedProviderId)) return res.status(400).json({ error: 'Ungültige Anbieter-ID' });
+    const { data: caller } = await supabase.from('profiles').select('role').eq('id', user.id).maybeSingle();
+    if (caller?.role !== 'admin') return res.status(403).json({ error: 'Forbidden' });
+    providerId = requestedProviderId;
+    console.info(`lead-unlock: Admin ${user.id} sieht «Deine Anfragen» von Anbieter ${providerId} (Impersonation)`);
+  }
+
   const { data: profile } = await supabase
     .from('profiles')
     .select('package_tier, package_expires_at')
-    .eq('id', user.id)
+    .eq('id', providerId)
     .maybeSingle();
   const tier = effectiveLeadTier(profile?.package_tier, profile?.package_expires_at);
   const { limit, period } = leadQuotaForTier(tier);
@@ -332,7 +348,7 @@ async function listForProvider(req, res) {
   if (limit !== null) {
     const { count, error } = await countIncludedLeads({
       supabase,
-      providerId: user.id,
+      providerId,
       since: leadQuotaWindowStart(period),
     });
     if (!error) used = count;
@@ -341,7 +357,7 @@ async function listForProvider(req, res) {
   const { data: leads, error: leadsError } = await supabase
     .from('leads')
     .select('id, created_at, course_id, lead_intent, group_size_estimate, course_region_snapshot, unlock_status, unlock_price_cents, unlock_token, unlocked_at')
-    .eq('provider_id', user.id)
+    .eq('provider_id', providerId)
     .not('unlock_status', 'is', null)
     .order('created_at', { ascending: false })
     .limit(50);
