@@ -1052,12 +1052,15 @@ export default async function handler(req, res) {
         return res.status(429).json({ error: 'Zu viele KI-Anfragen in kurzer Zeit. Bitte versuche es in ein paar Minuten erneut.' });
       }
 
-      const result = await runBoxCourseAssist(validation.input);
+      const result = await runBoxCourseAssist(validation.input, {
+        // Diagnose ohne API-Key und ohne Text: vorübergehender Fehler, 2. Versuch folgt.
+        onRetry: (failed) => console.warn('box-course-assist retry:', JSON.stringify({ code: failed.code, ...(failed.detail || {}) })),
+      });
       if (result.status === 'not_configured') {
         return res.status(503).json({ error: 'Der KI-Assistent ist noch nicht eingerichtet. Du kannst die Felder selbst ausfüllen.', code: 'not_configured' });
       }
       if (result.status !== 'ok') {
-        console.warn('box-course-assist failed:', JSON.stringify({ code: result.code, ...(result.detail || {}) }));
+        console.warn('box-course-assist failed:', JSON.stringify({ code: result.code, attempts: result.attempts, ...(result.detail || {}) }));
         return res.status(502).json({ error: 'Die KI hat gerade nicht geantwortet. Bitte versuche es erneut oder fülle die Felder selbst aus.', code: result.code });
       }
       return res.status(200).json({ suggestion: result.suggestion });

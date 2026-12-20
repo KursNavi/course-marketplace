@@ -30,7 +30,7 @@ export const AGB_PART_B_SECTIONS = Object.freeze([
   },
   {
     heading: 'B3. Freiheit der Kursleitenden',
-    text: 'B3.1 Kursleitende bestimmen Preis, Datum, Uhrzeit, Dauer, Ort bzw. Online-Durchführung, Inhalt, Mindest- und Höchstzahl der Teilnehmenden selbst.\nB3.2 Kursleitende handeln selbständig und unterliegen keinen Weisungen von LifeSkills360. Zwischen LifeSkills360 und den Kursleitenden besteht kein Arbeitsverhältnis.\nB3.3 Vorschläge des KI-Assistenten (z. B. Titel, Ablauf, Preis) sind unverbindlich. Kursleitende prüfen und verantworten alle veröffentlichten Angaben selbst.',
+    text: 'B3.1 Kursleitende bestimmen Preis, Datum, Uhrzeit, Dauer, Ort bzw. Online-Durchführung, Inhalt, Mindest- und Höchstzahl der Teilnehmenden selbst.\nB3.2 Kursleitende handeln selbständig und unterliegen keinen Weisungen von LifeSkills360. Zwischen LifeSkills360 und den Kursleitenden besteht kein Arbeitsverhältnis.\nB3.3 Vorschläge des KI-Assistenten (z. B. Titel, Beschreibung, Lernziele, Preis) sind unverbindlich. Kursleitende prüfen und verantworten alle veröffentlichten Angaben selbst.',
   },
   {
     heading: 'B4. Erst reservieren, dann zahlen',

@@ -7,6 +7,7 @@ import { describe, it, expect, vi, afterEach } from 'vitest';
 import { render, screen, cleanup } from '@testing-library/react';
 import {
   BOX_FEES,
+  BOX_LOCATION_MODES,
   buildBoxCourseRow,
   calculateBoxPricing,
   clampSuggestedPrice,
@@ -134,14 +135,22 @@ describe('Validierung', () => {
     expect(deadline.toISOString()).toBe('2027-02-08T18:00:00.000Z');
   });
 
-  it('baut die Datenbankzeile ohne Gebühren (setzt die Datenbank)', () => {
-    const row = buildBoxCourseRow({ ...validCourse, agenda: [{ minutes: '30', title: ' Einstieg ' }], learning_outcomes: ['Prompts schreiben', ''] }, { tutorId: 't1', slug: 's-1' });
+  it('baut die Datenbankzeile ohne Gebühren (setzt die Datenbank), ohne Untertitel und Ablauf', () => {
+    const row = buildBoxCourseRow({ ...validCourse, subtitle: 'alt', agenda: [{ minutes: 30, title: 'alt' }], learning_outcomes: ['Prompts schreiben', ''] }, { tutorId: 't1', slug: 's-1' });
     expect(row.status).toBe('gathering');
-    expect(row.agenda_json).toEqual([{ minutes: 30, title: 'Einstieg' }]);
+    expect(row.subtitle).toBeNull();
+    expect(row.agenda_json).toEqual([]);
     expect(row.learning_outcomes).toEqual(['Prompts schreiben']);
     expect(row).not.toHaveProperty('tutor_fee_pct');
     expect(row).not.toHaveProperty('display_price_chf');
     expect(row).not.toHaveProperty('byos_ref_code');
+  });
+
+  it('bietet nur «Online» und «Vor Ort (eigener Raum / draussen)» an', () => {
+    expect(BOX_LOCATION_MODES.map((m) => m.label)).toEqual(['Online (Zoom, Teams …)', 'Vor Ort (eigener Raum / draussen)']);
+    expect(validateBoxCourse({ ...validCourse, location_mode: 'need_room', location_text: 'Luzern' }, now).location_mode).toBeTruthy();
+    expect(validateBoxCourse({ ...validCourse, location_mode: 'own_space', location_text: '' }, now).location_text).toBeTruthy();
+    expect(validateBoxCourse({ ...validCourse, location_mode: 'own_space', location_text: 'Seepark Luzern' }, now)).toEqual({});
   });
 
   it('macht saubere Slugs mit Umlauten', () => {
@@ -214,22 +223,22 @@ describe('KI-Assistent (Server)', () => {
     });
   });
 
-  it('bereinigt die Antwort: Preis begrenzt, geschützte Titel entfernt, «das» bleibt', () => {
+  it('bereinigt die Antwort: Preis begrenzt, geschützte Titel entfernt, «das» bleibt, kein Untertitel/Ablauf', () => {
     const result = parseBoxAssistResult(JSON.stringify({
       title: 'Excel-Zertifikat für KMU',
-      subtitle: 'Das bringt dir Tempo',
-      description: 'Ein Kurs, der das Wichtigste zeigt. Kein CAS.',
-      agenda: [{ minutes: 60, title: 'Grundlagen' }, { minutes: 0, title: '' }],
+      subtitle: 'wird ignoriert',
+      description: 'Das ist ein Kurs, der das Wichtigste zeigt. Kein CAS.',
+      agenda: [{ minutes: 60, title: 'wird ignoriert' }],
       learning_outcomes: ['- Pivot-Tabellen erstellen'],
       topic_area: 'excel_office',
       suggested_price_chf: 400,
-    }), { durationMinutes: 180 });
+    }));
     expect(result.ok).toBe(true);
     expect(result.suggestion.title).not.toMatch(/Zertifikat/);
-    expect(result.suggestion.subtitle).toBe('Das bringt dir Tempo');
-    expect(result.suggestion.description).toMatch(/der das Wichtigste/);
+    expect(result.suggestion.description).toMatch(/^Das ist ein Kurs, der das Wichtigste/);
     expect(result.suggestion.description).not.toMatch(/CAS/);
-    expect(result.suggestion.agenda).toEqual([{ minutes: 60, title: 'Grundlagen' }]);
+    expect(result.suggestion).not.toHaveProperty('subtitle');
+    expect(result.suggestion).not.toHaveProperty('agenda');
     expect(result.suggestion.learning_outcomes).toEqual(['Pivot-Tabellen erstellen']);
     expect(result.suggestion.suggested_price_chf).toBe(250);
   });
@@ -249,7 +258,69 @@ describe('KI-Assistent (Server)', () => {
     const adapter = vi.fn(async () => JSON.stringify({ title: 'Excel schneller nutzen', agenda: [], learning_outcomes: [], topic_area: 'excel_office', suggested_price_chf: 210 }));
     const result = await runBoxCourseAssist(input, { adapter });
     expect(result.status).toBe('ok');
+    expect(result.attempts).toBe(1);
     expect(result.suggestion.suggested_price_chf).toBe(210);
     expect(adapter.mock.calls[0][0].user).toMatch(/Dauer: 120 Minuten/);
+    expect(adapter.mock.calls[0][0].system).not.toMatch(/agenda|subtitle/);
+    expect(Object.keys(adapter.mock.calls[0][0].schema.properties)).toEqual(['title', 'description', 'learning_outcomes', 'topic_area', 'suggested_price_chf']);
+  });
+
+  const okJson = JSON.stringify({ title: 'Excel schneller nutzen', description: 'x', learning_outcomes: [], topic_area: 'excel_office', suggested_price_chf: 210 });
+  const input = { topic: 'Excel', audience: 'KMU', duration_minutes: 120 };
+  const overloaded = () => {
+    const err = new Error('gemini_http_error');
+    err.code = 'gemini_http_error';
+    err.httpStatus = 503;
+    err.reason = 'UNAVAILABLE This model is currently experiencing high demand.';
+    return err;
+  };
+
+  it('versucht es bei Überlastung (503) genau einmal automatisch erneut', async () => {
+    const adapter = vi.fn()
+      .mockRejectedValueOnce(overloaded())
+      .mockResolvedValueOnce(okJson);
+    const onRetry = vi.fn();
+    const result = await runBoxCourseAssist(input, { adapter, retryDelayMs: 0, onRetry });
+    expect(result.status).toBe('ok');
+    expect(result.attempts).toBe(2);
+    expect(adapter).toHaveBeenCalledTimes(2);
+    expect(onRetry.mock.calls[0][0].detail.httpStatus).toBe(503);
+  });
+
+  it('versucht es bei unlesbarer Antwort erneut, aber höchstens einmal', async () => {
+    const adapter = vi.fn().mockResolvedValue('kein json');
+    const result = await runBoxCourseAssist(input, { adapter, retryDelayMs: 0 });
+    expect(result.status).toBe('failed');
+    expect(result.code).toBe('invalid_json');
+    expect(result.attempts).toBe(2);
+    expect(adapter).toHaveBeenCalledTimes(2);
+  });
+
+  it('versucht es bei Zeitüberschreitung erneut', async () => {
+    const adapter = vi.fn()
+      .mockImplementationOnce(() => new Promise(() => {}))
+      .mockResolvedValueOnce(okJson);
+    const result = await runBoxCourseAssist(input, { adapter, retryDelayMs: 0, timeoutMs: 20, totalBudgetMs: 1000 });
+    expect(result.status).toBe('ok');
+    expect(result.attempts).toBe(2);
+  });
+
+  it('wiederholt nicht bei dauerhaften Fehlern (z. B. falscher Schlüssel, 400)', async () => {
+    const err = new Error('gemini_http_error');
+    err.code = 'gemini_http_error';
+    err.httpStatus = 400;
+    const adapter = vi.fn().mockRejectedValue(err);
+    const result = await runBoxCourseAssist(input, { adapter, retryDelayMs: 0 });
+    expect(result.status).toBe('failed');
+    expect(result.attempts).toBe(1);
+    expect(adapter).toHaveBeenCalledTimes(1);
+  });
+
+  it('wiederholt nicht, wenn das Zeitbudget nicht mehr reicht', async () => {
+    let t = 0;
+    const adapter = vi.fn(async () => { t += 22_000; throw overloaded(); });
+    const result = await runBoxCourseAssist(input, { adapter, retryDelayMs: 0, now: () => t });
+    expect(result.status).toBe('failed');
+    expect(result.attempts).toBe(1);
   });
 });

@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
-  ArrowLeft, ArrowRight, CheckCircle, FileText, Loader, Plus, Sparkles, Trash2, Upload,
+  ArrowLeft, ArrowRight, CheckCircle, FileText, Loader, Sparkles, Upload,
 } from 'lucide-react';
 import { supabase } from '../lib/supabase';
 import BoxPriceCalculator from './BoxPriceCalculator';
@@ -8,6 +8,7 @@ import {
   BOX_COURSE_PUBLIC_COLUMNS,
   BOX_DEFAULTS,
   BOX_LOCATION_MODES,
+  BOX_STATUS_LABELS,
   BOX_TOPIC_AREAS,
   KURS_IN_A_BOX_PATHS,
   SWISS_CANTON_CODES,
@@ -17,7 +18,6 @@ import {
   clampSuggestedPrice,
   earliestStartDate,
   formatChf,
-  normalizeAgenda,
   validateBoxCourse,
   validateTutorProfile,
 } from '../lib/kursInABox';
@@ -26,13 +26,6 @@ const PROFILE_COLUMNS = 'id, display_name, headline, bio, linkedin_url, cv_file_
 
 const DURATION_OPTIONS = [60, 90, 120, 180, 240, 360, 480];
 
-const STATUS_LABELS = {
-  draft: 'Entwurf',
-  gathering: 'Sammelt Teilnehmende',
-  confirmed: 'Findet statt',
-  cancelled: 'Abgesagt',
-  completed: 'Durchgeführt',
-};
 
 const STEPS = ['Dein Profil', 'Deine Kursidee', 'Prüfen & veröffentlichen'];
 
@@ -66,9 +59,7 @@ function emptyCourse() {
   start.setHours(18, 0, 0, 0);
   return {
     title: '',
-    subtitle: '',
     description: '',
-    agenda: [],
     learning_outcomes: [],
     topic_area: 'sonstiges',
     location_mode: 'online',
@@ -89,7 +80,6 @@ const KursInABoxWizard = ({ user, showNotification }) => {
   const [saving, setSaving] = useState(false);
   const [loadError, setLoadError] = useState('');
   const [tutor, setTutor] = useState(null);
-  const [myCourses, setMyCourses] = useState([]);
   const [profile, setProfile] = useState({
     display_name: user?.name || '',
     headline: '',
@@ -156,12 +146,6 @@ const KursInABoxWizard = ({ user, showNotification }) => {
         }));
         // Profil schon vollständig: direkt zur Kursidee.
         if (data.legal_self_responsibility_accepted_at) setStep(2);
-        const { data: courses } = await supabase
-          .from('box_courses')
-          .select(BOX_COURSE_PUBLIC_COLUMNS)
-          .eq('tutor_id', data.id)
-          .order('start_at', { ascending: true });
-        if (active) setMyCourses(courses || []);
       }
       setLoading(false);
     })();
@@ -250,9 +234,7 @@ const KursInABoxWizard = ({ user, showNotification }) => {
       setCourse((prev) => ({
         ...prev,
         title: s.title || prev.title,
-        subtitle: s.subtitle || prev.subtitle,
         description: s.description || prev.description,
-        agenda: normalizeAgenda(s.agenda),
         learning_outcomes: Array.isArray(s.learning_outcomes) ? s.learning_outcomes : prev.learning_outcomes,
         topic_area: s.topic_area || prev.topic_area,
         tutor_price_chf: clampSuggestedPrice(s.suggested_price_chf),
@@ -270,7 +252,6 @@ const KursInABoxWizard = ({ user, showNotification }) => {
     setCourse((prev) => ({
       ...prev,
       title: prev.title || idea.topic.trim().slice(0, 70),
-      subtitle: prev.subtitle || (idea.audience.trim() ? `Für ${idea.audience.trim()}`.slice(0, 140) : ''),
     }));
     setStep(3);
     window.scrollTo(0, 0);
@@ -304,7 +285,6 @@ const KursInABoxWizard = ({ user, showNotification }) => {
           : 'Der Kurs konnte nicht veröffentlicht werden. Bitte prüfe die Angaben.');
       }
       setPublished(data);
-      setMyCourses((prev) => [...prev, data]);
       window.scrollTo(0, 0);
     } catch (err) {
       setCourseErrors((prev) => ({ ...prev, form: err.message }));
@@ -352,7 +332,7 @@ const KursInABoxWizard = ({ user, showNotification }) => {
           <CheckCircle className="mx-auto h-14 w-14 text-emerald-500" />
           <h1 className="mt-4 text-3xl font-bold text-dark">Dein Kurs ist veröffentlicht!</h1>
           <p className="mt-2 text-lg font-semibold text-dark">«{published.title}»</p>
-          <span className="mt-3 inline-flex rounded-full bg-orange-100 px-3 py-1 text-sm font-semibold text-orange-800">{STATUS_LABELS[published.status]}</span>
+          <span className="mt-3 inline-flex rounded-full bg-orange-100 px-3 py-1 text-sm font-semibold text-orange-800">{BOX_STATUS_LABELS[published.status]}</span>
           <p className="mx-auto mt-5 max-w-md text-gray-600">
             Interessierte können jetzt einen Platz reservieren. Bezahlt wird erst, wenn mindestens {course.min_participants} Personen dabei sind.
           </p>
@@ -381,21 +361,6 @@ const KursInABoxWizard = ({ user, showNotification }) => {
       </button>
       <h1 className="text-3xl font-bold text-dark">Kurs-in-a-Box: Kurs in 5 Minuten erstellen</h1>
 
-      {myCourses.length > 0 && (
-        <div className="mt-4 rounded-xl border border-gray-100 bg-white p-4">
-          <p className="text-sm font-bold text-gray-700">Deine Kurse</p>
-          <ul className="mt-2 divide-y divide-gray-100 text-sm">
-            {myCourses.map((c) => (
-              <li key={c.id} className="flex flex-wrap items-center justify-between gap-2 py-2">
-                <span className="font-medium text-dark">{c.title}</span>
-                <span className="text-gray-500">
-                  {c.start_at ? new Date(c.start_at).toLocaleDateString('de-CH') : ''} · {STATUS_LABELS[c.status] || c.status}
-                </span>
-              </li>
-            ))}
-          </ul>
-        </div>
-      )}
 
       {/* Fortschritt */}
       <ol className="mt-6 grid grid-cols-3 gap-2">
@@ -547,37 +512,8 @@ const KursInABoxWizard = ({ user, showNotification }) => {
               <FieldError message={courseErrors.title} />
             </div>
             <div>
-              <label className={labelClass} htmlFor="box-subtitle">Untertitel</label>
-              <input id="box-subtitle" className={inputClass} value={course.subtitle} onChange={(e) => setCourseField('subtitle', e.target.value)} maxLength={200} />
-            </div>
-            <div>
               <label className={labelClass} htmlFor="box-description">Beschreibung</label>
               <textarea id="box-description" rows={5} className={inputClass} value={course.description} onChange={(e) => setCourseField('description', e.target.value)} maxLength={5000} />
-            </div>
-            <div>
-              <span className={labelClass}>Ablauf</span>
-              <div className="space-y-2">
-                {course.agenda.map((item, index) => (
-                  <div key={index} className="flex gap-2">
-                    <input
-                      type="number" min={0} max={600} aria-label="Minuten"
-                      className={`${inputClass} w-24`} value={item.minutes}
-                      onChange={(e) => setCourseField('agenda', course.agenda.map((a, i) => (i === index ? { ...a, minutes: e.target.value } : a)))}
-                    />
-                    <input
-                      aria-label="Programmpunkt" className={inputClass} value={item.title}
-                      onChange={(e) => setCourseField('agenda', course.agenda.map((a, i) => (i === index ? { ...a, title: e.target.value } : a)))}
-                    />
-                    <button type="button" aria-label="Programmpunkt entfernen" onClick={() => setCourseField('agenda', course.agenda.filter((_, i) => i !== index))} className="rounded-lg px-2 text-gray-400 hover:text-red-500">
-                      <Trash2 className="h-4 w-4" />
-                    </button>
-                  </div>
-                ))}
-                <button type="button" onClick={() => setCourseField('agenda', [...course.agenda, { minutes: 30, title: '' }])} className="inline-flex items-center gap-1 text-sm font-semibold text-primary">
-                  <Plus className="h-4 w-4" /> Programmpunkt hinzufügen
-                </button>
-              </div>
-              <p className="mt-1 text-xs text-gray-500">Minuten pro Punkt</p>
             </div>
             <div>
               <label className={labelClass} htmlFor="box-outcomes">Lernziele (eines pro Zeile)</label>
@@ -612,7 +548,7 @@ const KursInABoxWizard = ({ user, showNotification }) => {
                 <FieldError message={courseErrors.duration_minutes} />
               </div>
             </div>
-            <div className="grid gap-2 sm:grid-cols-3">
+            <div className="grid gap-2 sm:grid-cols-2">
               {BOX_LOCATION_MODES.map((mode) => (
                 <label key={mode.value} className={`cursor-pointer rounded-xl border p-3 text-sm ${course.location_mode === mode.value ? 'border-primary bg-orange-50 font-semibold' : 'border-gray-200'}`}>
                   <input type="radio" name="box-location-mode" className="mr-2 accent-[#FA6E28]" checked={course.location_mode === mode.value} onChange={() => setCourseField('location_mode', mode.value)} />
@@ -629,7 +565,7 @@ const KursInABoxWizard = ({ user, showNotification }) => {
             ) : (
               <div className="grid gap-4 md:grid-cols-[3fr_1fr]">
                 <div>
-                  <label className={labelClass} htmlFor="box-location">{course.location_mode === 'need_room' ? 'Gewünschte Region' : 'Kursort (Adresse)'}</label>
+                  <label className={labelClass} htmlFor="box-location">Kursort (Adresse oder Treffpunkt)</label>
                   <input id="box-location" className={inputClass} value={course.location_text} onChange={(e) => setCourseField('location_text', e.target.value)} maxLength={300} />
                   <FieldError message={courseErrors.location_text} />
                 </div>

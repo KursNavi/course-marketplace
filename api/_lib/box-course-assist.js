@@ -12,7 +12,6 @@
  */
 
 import {
-  COURSE_ASSIST_TIMEOUT_MS,
   CourseAssistError,
   geminiCourseAssistAdapter,
   parseJsonText,
@@ -36,24 +35,12 @@ const RESULT_SCHEMA = {
   type: 'object',
   properties: {
     title: { type: 'string' },
-    subtitle: { type: 'string' },
     description: { type: 'string' },
-    agenda: {
-      type: 'array',
-      items: {
-        type: 'object',
-        properties: {
-          minutes: { type: 'integer' },
-          title: { type: 'string' },
-        },
-        required: ['minutes', 'title'],
-      },
-    },
     learning_outcomes: { type: 'array', items: { type: 'string' } },
     topic_area: { type: 'string', enum: [...BOX_TOPIC_VALUES] },
     suggested_price_chf: { type: 'integer' },
   },
-  required: ['title', 'subtitle', 'description', 'agenda', 'learning_outcomes', 'topic_area', 'suggested_price_chf'],
+  required: ['title', 'description', 'learning_outcomes', 'topic_area', 'suggested_price_chf'],
 };
 
 const SYSTEM_PROMPT = [
@@ -63,9 +50,7 @@ const SYSTEM_PROMPT = [
   'Verwende NIE geschützte Bezeichnungen wie "Diplom", "eidg.", "Fachausweis", "CAS", "DAS", "MAS", "ECTS" oder "Zertifikat". Teilnehmende erhalten höchstens eine "Teilnahmebestätigung".',
   'Felder:',
   '- title: prägnanter Kurstitel, höchstens 70 Zeichen, ohne Anführungszeichen und ohne Emojis.',
-  '- subtitle: ein Satz, höchstens 140 Zeichen: Nutzen für die Zielgruppe.',
   '- description: 2–3 kurze Absätze (zusammen höchstens 900 Zeichen): worum es geht, für wen, was man konkret mitnimmt.',
-  '- agenda: 3–6 Programmpunkte mit Minuten; die Summe der Minuten entspricht ungefähr der angegebenen Dauer. Inklusive kurzer Pause bei mehr als 2 Stunden.',
   '- learning_outcomes: 3–5 Lernziele, je ein kurzer Satz, beginnend mit einem Verb ("Du kannst …" ist nicht nötig).',
   '- topic_area: passender Themenbereich aus der vorgegebenen Liste.',
   `- suggested_price_chf: fairer Preis pro Person in CHF für diesen Live-Kurs in der Schweiz, ganze Zahl zwischen ${BOX_PRICE_MIN} und ${BOX_PRICE_MAX}. Längere oder spezialisiertere Kurse eher höher, kürzere eher tiefer.`,
@@ -130,7 +115,7 @@ export function buildBoxAssistPrompt({ topic, audience, duration_minutes: durati
   };
 }
 
-export function parseBoxAssistResult(raw, { durationMinutes = 180 } = {}) {
+export function parseBoxAssistResult(raw) {
   let value = raw;
   if (typeof raw === 'string') {
     value = parseJsonText(raw);
@@ -141,14 +126,6 @@ export function parseBoxAssistResult(raw, { durationMinutes = 180 } = {}) {
   const title = clip(stripProtectedTitles(String(value.title ?? '').replace(/^["'«»„“]+|["'«»„“]+$/g, '')), 70);
   if (!title) return { ok: false, code: 'empty' };
 
-  const agenda = (Array.isArray(value.agenda) ? value.agenda : [])
-    .map((item) => ({
-      minutes: Math.max(5, Math.min(durationMinutes, Math.round(Number(item?.minutes) || 0))),
-      title: clip(stripProtectedTitles(String(item?.title ?? '').replace(/[\r\n]+/g, ' ')), 120),
-    }))
-    .filter((item) => item.title)
-    .slice(0, 8);
-
   const outcomes = (Array.isArray(value.learning_outcomes) ? value.learning_outcomes : [])
     .map((item) => clip(stripProtectedTitles(String(item ?? '').replace(/[\r\n]+/g, ' ').replace(/^[-•*\s]+/, '')), 160))
     .filter(Boolean)
@@ -158,9 +135,7 @@ export function parseBoxAssistResult(raw, { durationMinutes = 180 } = {}) {
     ok: true,
     suggestion: {
       title,
-      subtitle: clip(stripProtectedTitles(value.subtitle), 140),
       description: clip(stripProtectedTitles(value.description), 1500),
-      agenda,
       learning_outcomes: outcomes,
       topic_area: BOX_TOPIC_VALUES.includes(value.topic_area) ? value.topic_area : 'sonstiges',
       suggested_price_chf: clampPrice(value.suggested_price_chf),
@@ -174,13 +149,27 @@ function redact(text, apiKey) {
   return value.replace(/\s+/g, ' ').trim().slice(0, 300);
 }
 
-/**
- * @returns {Promise<{status: 'ok', suggestion} | {status: 'not_configured'|'failed', code?: string, detail?: object}>}
- */
-export async function runBoxCourseAssist(input, { env = process.env, adapter = null, timeoutMs = COURSE_ASSIST_TIMEOUT_MS } = {}) {
-  const config = adapter ? { model: 'test', apiKey: 'test', provider: 'test' } : readCourseAssistConfig(env);
-  if (!config) return { status: 'not_configured' };
-  const call = adapter || geminiCourseAssistAdapter;
+/** Gesamtbudget pro Anfrage (api/provider.js hat maxDuration 30 s). */
+export const BOX_ASSIST_TOTAL_BUDGET_MS = 26_000;
+/** Zeitlimit pro Versuch. */
+export const BOX_ASSIST_ATTEMPT_TIMEOUT_MS = 15_000;
+/** Ein zweiter Versuch lohnt sich nur, wenn noch so viel Zeit übrig ist. */
+const MIN_RETRY_BUDGET_MS = 6_000;
+const RETRY_DELAY_MS = 800;
+
+// Vorübergehende Fehler: Überlastung/Ausfall bei Google (z. B. am 20.12.2026
+// 10:14 UTC: 503 «model is currently experiencing high demand»), Zeitüberschreitung,
+// abgeschnittene oder unlesbare Antwort.
+const RETRYABLE_HTTP = new Set([408, 429, 500, 502, 503, 504]);
+const RETRYABLE_CODES = new Set(['timeout', 'network_error', 'gemini_empty', 'gemini_truncated', 'gemini_invalid_payload', 'invalid_json', 'invalid_shape', 'empty']);
+
+export function isRetryableAssistFailure(result) {
+  if (!result || result.status !== 'failed') return false;
+  if (result.code === 'gemini_http_error') return RETRYABLE_HTTP.has(Number(result.detail?.httpStatus));
+  return RETRYABLE_CODES.has(result.code);
+}
+
+async function attemptBoxCourseAssist(input, { call, config, timeoutMs }) {
   const { system, user } = buildBoxAssistPrompt(input);
   const controller = new AbortController();
   let timer;
@@ -199,11 +188,11 @@ export async function runBoxCourseAssist(input, { env = process.env, adapter = n
         apiKey: config.apiKey,
         signal: controller.signal,
         schema: RESULT_SCHEMA,
-        maxOutputTokens: 4096,
+        maxOutputTokens: 2048,
       }),
       timeout,
     ]);
-    const parsed = parseBoxAssistResult(raw, { durationMinutes: input.duration_minutes });
+    const parsed = parseBoxAssistResult(raw);
     if (!parsed.ok) {
       return { status: 'failed', code: parsed.code, detail: { model: config.model, rawLength: String(raw ?? '').length } };
     }
@@ -223,4 +212,36 @@ export async function runBoxCourseAssist(input, { env = process.env, adapter = n
   } finally {
     clearTimeout(timer);
   }
+}
+
+/**
+ * Fragt die KI an; bei einem vorübergehenden Fehler genau EIN automatischer
+ * zweiter Versuch (nach kurzer Pause), solange das Zeitbudget reicht.
+ * @returns {Promise<{status: 'ok', suggestion, attempts} | {status: 'not_configured'} | {status: 'failed', code, detail, attempts}>}
+ */
+export async function runBoxCourseAssist(input, {
+  env = process.env,
+  adapter = null,
+  timeoutMs = BOX_ASSIST_ATTEMPT_TIMEOUT_MS,
+  totalBudgetMs = BOX_ASSIST_TOTAL_BUDGET_MS,
+  retryDelayMs = RETRY_DELAY_MS,
+  now = () => Date.now(),
+  onRetry = null,
+} = {}) {
+  const config = adapter ? { model: 'test', apiKey: 'test', provider: 'test' } : readCourseAssistConfig(env);
+  if (!config) return { status: 'not_configured' };
+  const call = adapter || geminiCourseAssistAdapter;
+  const startedAt = now();
+
+  const first = await attemptBoxCourseAssist(input, { call, config, timeoutMs: Math.min(timeoutMs, totalBudgetMs) });
+  if (first.status === 'ok') return { ...first, attempts: 1 };
+  if (!isRetryableAssistFailure(first)) return { ...first, attempts: 1 };
+
+  const remaining = totalBudgetMs - (now() - startedAt) - retryDelayMs;
+  if (remaining < Math.min(MIN_RETRY_BUDGET_MS, timeoutMs)) return { ...first, attempts: 1 };
+
+  onRetry?.(first);
+  if (retryDelayMs > 0) await new Promise((resolve) => setTimeout(resolve, retryDelayMs));
+  const second = await attemptBoxCourseAssist(input, { call, config, timeoutMs: Math.min(timeoutMs, remaining) });
+  return { ...second, attempts: 2, ...(second.status === 'ok' ? {} : { firstFailure: first.code }) };
 }

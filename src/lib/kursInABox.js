@@ -129,11 +129,22 @@ export const BOX_TOPIC_AREAS = Object.freeze([
 
 export const BOX_TOPIC_VALUES = Object.freeze(BOX_TOPIC_AREAS.map((t) => t.value));
 
+// «need_room» (Raumvermittlung) bleibt in der Datenbank erlaubt, wird aber
+// erst angeboten, wenn es die Raumvermittlung gibt.
 export const BOX_LOCATION_MODES = Object.freeze([
   { value: 'online', label: 'Online (Zoom, Teams …)' },
-  { value: 'own_space', label: 'Vor Ort – ich habe einen Raum' },
-  { value: 'need_room', label: 'Vor Ort – ich brauche noch einen Raum' },
+  { value: 'own_space', label: 'Vor Ort (eigener Raum / draussen)' },
 ]);
+
+export const BOX_LOCATION_VALUES = Object.freeze(BOX_LOCATION_MODES.map((m) => m.value));
+
+export const BOX_STATUS_LABELS = Object.freeze({
+  draft: 'Entwurf',
+  gathering: 'Sammelt Teilnehmende',
+  confirmed: 'Findet statt',
+  cancelled: 'Abgesagt',
+  completed: 'Durchgeführt',
+});
 
 export const SWISS_CANTON_CODES = Object.freeze([
   'AG', 'AI', 'AR', 'BE', 'BL', 'BS', 'FR', 'GE', 'GL', 'GR', 'JU', 'LU', 'NE',
@@ -182,18 +193,6 @@ export function buildBoxCourseSlug(title, random = Math.random) {
   return `${slugifyTitle(title)}-${suffix}`;
 }
 
-/** Ablauf-Punkte bereinigen: [{ minutes, title }] */
-export function normalizeAgenda(items) {
-  if (!Array.isArray(items)) return [];
-  return items
-    .map((item) => ({
-      minutes: Math.max(0, Math.min(600, Math.round(Number(item?.minutes) || 0))),
-      title: String(item?.title ?? '').replace(/\s+/g, ' ').trim().slice(0, 160),
-    }))
-    .filter((item) => item.title)
-    .slice(0, 12);
-}
-
 export function normalizeOutcomes(items) {
   if (!Array.isArray(items)) return [];
   return items
@@ -239,7 +238,7 @@ export function validateBoxCourse(course = {}, now = new Date()) {
   const title = String(course.title ?? '').trim();
   if (title.length < 3) errors.title = 'Bitte gib einen Kurstitel ein.';
   if (title.length > 120) errors.title = 'Der Titel ist zu lang (max. 120 Zeichen).';
-  const protectedTerm = findProtectedTerm([course.title, course.subtitle, course.description, ...(course.learning_outcomes || [])].join(' '));
+  const protectedTerm = findProtectedTerm([course.title, course.description, ...(course.learning_outcomes || [])].join(' '));
   if (protectedTerm) {
     errors.protected_term = `Bitte entferne «${protectedTerm}»: Geschützte Bezeichnungen (z. B. Diplom, eidg., CAS, Zertifikat) sind nicht erlaubt. Teilnehmende erhalten eine Teilnahmebestätigung.`;
   }
@@ -258,11 +257,11 @@ export function validateBoxCourse(course = {}, now = new Date()) {
   const max = Number(course.max_participants);
   if (!Number.isInteger(min) || min < 1) errors.min_participants = 'Mindestens 1 Person.';
   if (!Number.isInteger(max) || max < min || max > 500) errors.max_participants = 'Maximum muss grösser oder gleich dem Minimum sein (höchstens 500).';
-  if (!['online', 'own_space', 'need_room'].includes(course.location_mode)) errors.location_mode = 'Bitte wähle, wo der Kurs stattfindet.';
+  if (!BOX_LOCATION_VALUES.includes(course.location_mode)) errors.location_mode = 'Bitte wähle, wo der Kurs stattfindet.';
   const link = String(course.meeting_link_hidden ?? '').trim();
   if (link && !/^https:\/\//i.test(link)) errors.meeting_link_hidden = 'Der Link muss mit https:// beginnen.';
   if (course.location_mode !== 'online' && !String(course.location_text ?? '').trim()) {
-    errors.location_text = 'Bitte gib den Ort an (oder die Region, falls du noch einen Raum suchst).';
+    errors.location_text = 'Bitte gib den Kursort an (Adresse oder Treffpunkt).';
   }
   return errors;
 }
@@ -276,9 +275,10 @@ export function buildBoxCourseRow(course, { tutorId, status = 'gathering', slug 
     tutor_id: tutorId,
     slug,
     title: String(course.title).trim(),
-    subtitle: String(course.subtitle ?? '').trim() || null,
+    // Untertitel und Ablauf werden im Wizard (noch) nicht erfasst.
+    subtitle: null,
     description: String(course.description ?? '').trim() || null,
-    agenda_json: normalizeAgenda(course.agenda),
+    agenda_json: [],
     learning_outcomes: normalizeOutcomes(course.learning_outcomes),
     topic_area: course.topic_area,
     location_mode: course.location_mode,

@@ -12,6 +12,7 @@ import { buildCoursePath } from '../lib/siteConfig';
 import { PLANS } from "../constants/plans";
 import { hasCompleteCourseCategory } from '../lib/courseStatus';
 import { isKursInABoxEnabled } from '../lib/kursInABox';
+import BoxCoursesList from './BoxCoursesList';
 
 import { DEFAULT_COURSE_IMAGE } from '../lib/imageUtils';
 const fallbackImage = DEFAULT_COURSE_IMAGE;
@@ -2828,6 +2829,7 @@ const Dashboard = ({ user, setUser, t, setView, courses, teacherEarnings, myBook
                         </span>
                     </button>
                 )}
+                {isKursInABoxEnabled() && !isImpersonating && <BoxCoursesList userId={user?.id} />}
                 {user.role === 'teacher' ? (
                     <>
                         <p className="text-gray-500 mb-8">Wähle einen Bereich, um loszulegen.</p>
