@@ -1,9 +1,15 @@
 import React, { useEffect, useState } from 'react';
 import { AlertCircle, CheckCircle, Loader, Lock, Mail, Phone, User } from 'lucide-react';
-import { formatChfAmount } from '../lib/leadPaywall';
-import { goTo, useNoIndex } from '../lib/leadPageHelpers';
+import { formatChfAmount, LEAD_DASHBOARD_LOCATION_TEXT, LEAD_DASHBOARD_PATH } from '../lib/leadPaywall';
+import { useNoIndex } from '../lib/leadPageHelpers';
 
-const MAX_PENDING_RETRIES = 5;
+/**
+ * Wie oft die Seite nach dem Stripe-Redirect automatisch erneut prüft, falls
+ * die Zahlung noch nicht bestätigt ist oder die Prüfung kurz scheitert
+ * (Stripe/Netz). 6 × 2 s ≈ 12 s — deckt den üblichen Zeitversatz zum Webhook ab.
+ */
+export const MAX_CONFIRM_RETRIES = 6;
+export const CONFIRM_RETRY_DELAY_MS = 2000;
 
 function readParams(search) {
   const params = new URLSearchParams(search);
@@ -38,7 +44,7 @@ function ContactRow({ icon: Icon, label, children }) {
   );
 }
 
-export default function LeadUnlockPage({ setView }) {
+export default function LeadUnlockPage() {
   const [{ token, sessionId, status }] = useState(() => readParams(window.location.search));
   const [state, setState] = useState(sessionId && token ? { phase: 'loading' } : { phase: 'static' });
   const [attempt, setAttempt] = useState(0);
@@ -46,6 +52,11 @@ export default function LeadUnlockPage({ setView }) {
   useEffect(() => {
     if (!sessionId || !token) return undefined;
     let cancelled = false;
+    let timer = null;
+    const retry = (lead) => {
+      setState((prev) => ({ phase: 'loading', lead: lead || prev.lead }));
+      timer = setTimeout(() => !cancelled && setAttempt((n) => n + 1), CONFIRM_RETRY_DELAY_MS);
+    };
     (async () => {
       try {
         const res = await fetch('/api/lead-unlock', {
@@ -56,12 +67,16 @@ export default function LeadUnlockPage({ setView }) {
         const data = await res.json().catch(() => ({}));
         if (cancelled) return;
         if (!res.ok) {
+          // Vorübergehender Fehler (z. B. Stripe kurz nicht erreichbar): still erneut prüfen.
+          if (res.status >= 500 && attempt < MAX_CONFIRM_RETRIES) {
+            retry();
+            return;
+          }
           setState({ phase: 'error', message: data.error || 'Die Freischaltung konnte nicht geladen werden.' });
           return;
         }
-        if (data.paymentPending && attempt < MAX_PENDING_RETRIES) {
-          setState({ phase: 'loading', lead: data.lead });
-          setTimeout(() => !cancelled && setAttempt((n) => n + 1), 2000);
+        if (data.paymentPending && attempt < MAX_CONFIRM_RETRIES) {
+          retry(data.lead);
           return;
         }
         if (data.contact) {
@@ -70,23 +85,46 @@ export default function LeadUnlockPage({ setView }) {
         }
         setState({ phase: data.paymentPending ? 'pending' : 'unlocked-no-contact', lead: data.lead });
       } catch {
-        if (!cancelled) setState({ phase: 'error', message: 'Verbindung fehlgeschlagen. Bitte lade die Seite neu.' });
+        if (cancelled) return;
+        if (attempt < MAX_CONFIRM_RETRIES) {
+          retry();
+          return;
+        }
+        setState({ phase: 'error', message: 'Verbindung fehlgeschlagen. Bitte lade die Seite neu.' });
       }
     })();
-    return () => { cancelled = true; };
+    return () => {
+      cancelled = true;
+      if (timer) clearTimeout(timer);
+    };
   }, [token, sessionId, attempt]);
 
   const title = state.phase === 'unlocked' ? 'Kontaktdaten freigeschaltet' : 'Anfrage freischalten';
   useNoIndex(title);
 
-  const retryUrl = token ? `/api/lead-unlock?token=${encodeURIComponent(token)}` : null;
-  const dashboardButton = (
+  // Nach einer Zahlung nie einen neuen Checkout anbieten, sondern die Seite
+  // erneut prüfen lassen — sonst droht eine Doppelzahlung.
+  const retryUrl = token && !sessionId ? `/api/lead-unlock?token=${encodeURIComponent(token)}` : null;
+  // Voller Seitenwechsel statt setView: Ohne Login führt der Link übers Login
+  // und öffnet danach direkt «Deine Anfragen».
+  const dashboardLink = (label = 'Zum Dashboard', primary = true) => (
+    <a
+      href={LEAD_DASHBOARD_PATH}
+      className={primary
+        ? 'block w-full mt-4 text-center bg-primary text-white py-3 rounded-lg font-bold hover:bg-orange-600 transition'
+        : 'block w-full mt-3 text-center border-2 border-primary text-primary py-3 rounded-lg font-bold hover:bg-orange-50 transition'}
+    >
+      {label}
+    </a>
+  );
+  const dashboardButton = dashboardLink();
+  const reloadButton = (
     <button
       type="button"
-      onClick={() => goTo('/dashboard', 'dashboard', setView)}
-      className="w-full mt-4 bg-primary text-white py-3 rounded-lg font-bold hover:bg-orange-600 transition"
+      onClick={() => window.location.reload()}
+      className="block w-full mt-4 text-center bg-primary text-white py-3 rounded-lg font-bold hover:bg-orange-600 transition"
     >
-      Zum Dashboard
+      Status erneut prüfen
     </button>
   );
 
@@ -104,7 +142,6 @@ export default function LeadUnlockPage({ setView }) {
       <Shell icon={<CheckCircle className="w-9 h-9" aria-hidden="true" />} iconClass="bg-green-100 text-green-600" title="Kontaktdaten freigeschaltet">
         <p className="text-gray-600 text-center mb-5">
           Vielen Dank! Hier sind die Kontaktdaten zur Anfrage{lead?.courseTitle ? <> für <strong>{lead.courseTitle}</strong></> : null}.
-          Wir haben dir die vollständige Anfrage zusätzlich per E-Mail geschickt.
         </p>
         <div className="rounded-xl border border-gray-200 bg-gray-50 px-5 py-3 divide-y divide-gray-200">
           <ContactRow icon={User} label="Name">{contact.name || '–'}</ContactRow>
@@ -123,7 +160,22 @@ export default function LeadUnlockPage({ setView }) {
             <p className="text-gray-800 whitespace-pre-line">{contact.message}</p>
           </div>
         )}
-        {dashboardButton}
+        {contact.email && (
+          <a
+            href={`mailto:${contact.email}?subject=${encodeURIComponent(`Deine Anfrage: ${lead?.courseTitle || 'Kursanfrage'}`)}`}
+            className="block w-full mt-5 text-center bg-primary text-white py-3 rounded-lg font-bold hover:bg-orange-600 transition"
+          >
+            Jetzt per E-Mail antworten
+          </a>
+        )}
+        <div className="mt-5 rounded-xl bg-blue-50 border border-blue-100 px-5 py-4 text-sm text-gray-700" data-testid="lead-unlock-where-to-find">
+          <p className="font-semibold text-dark mb-1">Wo finde ich diese Anfrage später wieder?</p>
+          <ul className="list-disc pl-5 space-y-1">
+            <li>Wir haben dir die vollständige Anfrage per E-Mail geschickt – du kannst direkt auf diese E-Mail antworten.</li>
+            <li>Ausserdem findest du sie jederzeit {LEAD_DASHBOARD_LOCATION_TEXT}.</li>
+          </ul>
+        </div>
+        {dashboardLink('Anfrage im Dashboard ansehen', !contact.email)}
       </Shell>
     );
   }
@@ -132,9 +184,16 @@ export default function LeadUnlockPage({ setView }) {
     return (
       <Shell icon={<AlertCircle className="w-9 h-9" aria-hidden="true" />} iconClass="bg-red-50 text-red-600" title="Das hat nicht geklappt">
         <p className="text-gray-600 text-center mb-4">{state.message || 'Die Freischaltung konnte gerade nicht gestartet werden. Es wurde nichts belastet.'}</p>
+        {sessionId && (
+          <p className="text-sm text-gray-600 text-center mb-2">
+            Falls deine Zahlung durchgegangen ist, schicken wir dir die vollständige Anfrage automatisch per E-Mail. Du findest sie dann auch {LEAD_DASHBOARD_LOCATION_TEXT}.
+          </p>
+        )}
+        {sessionId && reloadButton}
         {retryUrl && (
           <a href={retryUrl} className="block w-full text-center bg-primary text-white py-3 rounded-lg font-bold hover:bg-orange-600 transition">Erneut versuchen</a>
         )}
+        {sessionId && dashboardLink('Zum Dashboard', false)}
         <p className="text-sm text-gray-500 text-center mt-4">Bei Fragen: <a href="mailto:info@kursnavi.ch" className="text-primary font-semibold hover:underline">info@kursnavi.ch</a></p>
       </Shell>
     );
@@ -176,8 +235,12 @@ export default function LeadUnlockPage({ setView }) {
   if (state.phase === 'pending') {
     return (
       <Shell icon={<Loader className="w-9 h-9" aria-hidden="true" />} iconClass="bg-orange-50 text-primary" title="Zahlung in Bearbeitung">
-        <p className="text-gray-600 text-center">Deine Zahlung ist noch nicht bestätigt. Sobald sie eingeht, schicken wir dir die vollständige Anfrage automatisch per E-Mail.</p>
-        {dashboardButton}
+        <p className="text-gray-600 text-center">
+          Deine Zahlung ist noch nicht bestätigt. Sobald sie eingeht, schicken wir dir die vollständige Anfrage automatisch per E-Mail.
+          Du findest sie dann auch {LEAD_DASHBOARD_LOCATION_TEXT}.
+        </p>
+        {reloadButton}
+        {dashboardLink('Zum Dashboard', false)}
       </Shell>
     );
   }
@@ -187,9 +250,9 @@ export default function LeadUnlockPage({ setView }) {
     <Shell icon={<CheckCircle className="w-9 h-9" aria-hidden="true" />} iconClass="bg-green-100 text-green-600" title="Bereits freigeschaltet">
       <p className="text-gray-600 text-center">
         Diese Anfrage ist bereits freigeschaltet{state.lead?.priceCents ? ` (CHF ${formatChfAmount(state.lead.priceCents)})` : ''}.
-        Die Kontaktdaten findest du in deiner E-Mail und im Dashboard unter «Abonnement & Anfragen».
+        Die Kontaktdaten findest du in deiner E-Mail und {LEAD_DASHBOARD_LOCATION_TEXT}.
       </p>
-      {dashboardButton}
+      {dashboardLink('Anfrage im Dashboard ansehen')}
     </Shell>
   );
 }

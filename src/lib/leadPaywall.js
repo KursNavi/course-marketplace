@@ -202,6 +202,34 @@ export function describeLeadQuota(tier) {
 export const LEAD_UNLOCK_PAGE_PATH = '/anfrage-freischalten';
 
 /**
+ * Direktlink auf den Dashboard-Block «Deine Anfragen» (liegt im Bereich
+ * «Abonnement & Anfragen», interne dashView 'subscription'). Wird in Mails
+ * und auf der Bestätigungsseite verwendet; ohne Login führt der Weg über das
+ * Login und öffnet danach denselben Bereich.
+ */
+export const LEAD_DASHBOARD_TAB_PARAM = 'anfragen';
+export const LEAD_DASHBOARD_PATH = `/dashboard?tab=${LEAD_DASHBOARD_TAB_PARAM}`;
+export const LEAD_DASHBOARD_VIEW = 'subscription';
+export const LEAD_DASHBOARD_LOCATION_TEXT = 'im Dashboard unter «Abonnement & Anfragen» → «Deine Anfragen»';
+
+/** Merkt sich, dass das Dashboard beim nächsten Öffnen «Deine Anfragen» zeigen soll. */
+export function rememberLeadDashboardTab() {
+  try {
+    sessionStorage.setItem('dashOpenTab', LEAD_DASHBOARD_VIEW);
+  } catch {
+    // sessionStorage nicht verfügbar (Privatmodus o. ä.): Dashboard öffnet die Übersicht.
+  }
+}
+
+export function hasPendingLeadDashboardTab() {
+  try {
+    return sessionStorage.getItem('dashOpenTab') === LEAD_DASHBOARD_VIEW;
+  } catch {
+    return false;
+  }
+}
+
+/**
  * Pfad der Absage-Bestätigungsseite. Der Link in der Vorschau-Mail öffnet nur
  * diese Seite (GET, ändert nichts) — abgesagt wird erst per POST nach Klick
  * auf den Bestätigungs-Button. Mail-Scanner und Link-Prefetch lösen also

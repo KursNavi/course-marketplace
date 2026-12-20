@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { CheckCircle, Inbox, Loader, Lock, Mail, Phone, XCircle } from 'lucide-react';
+import { CheckCircle, Inbox, Loader, Lock, Mail, Phone, User, XCircle } from 'lucide-react';
 import { supabase } from '../lib/supabase';
 import {
   describeLeadQuota,
@@ -40,15 +40,31 @@ function respondHref(absoluteUrl, expectedPath) {
 const declineHref = (lead) => respondHref(lead.declineUrl, LEAD_DECLINE_PAGE_PATH);
 const replyHref = (lead) => (lead.repliedAt ? null : respondHref(lead.replyUrl, LEAD_REPLY_PAGE_PATH));
 
+function ContactLine({ icon: Icon, label, children }) {
+  return (
+    <div className="flex items-start gap-3 py-2">
+      <Icon className="w-4 h-4 mt-1 text-primary shrink-0" aria-hidden="true" />
+      <div className="min-w-0">
+        <p className="text-xs font-semibold uppercase tracking-wide text-gray-500">{label}</p>
+        <div className="text-gray-900 break-words">{children}</div>
+      </div>
+    </div>
+  );
+}
+
 /**
  * Dashboard-Block "Deine Anfragen": Kontingent + gesperrte und freigeschaltete
  * Anfragen. Kontaktdaten liefert der Server nur für freigeschaltete Anfragen.
+ *
+ * `providerId`: nur bei Admin-Impersonation («Anschauen») gesetzt — der Server
+ * prüft, dass der Aufrufer Admin ist, und liefert dann die Sicht dieses Anbieters.
  */
-export default function ProviderLeadsSection() {
+export default function ProviderLeadsSection({ providerId = null }) {
   const [state, setState] = useState({ loading: true, quota: null, leads: [], error: null });
 
   useEffect(() => {
     let cancelled = false;
+    setState((prev) => ({ ...prev, loading: true }));
     (async () => {
       try {
         const { data: { session } = {} } = await supabase.auth.getSession();
@@ -56,8 +72,11 @@ export default function ProviderLeadsSection() {
           if (!cancelled) setState({ loading: false, quota: null, leads: [], error: null });
           return;
         }
-        const res = await fetch('/api/lead-unlock?action=list', {
+        const params = new URLSearchParams({ action: 'list' });
+        if (providerId) params.set('providerId', providerId);
+        const res = await fetch(`/api/lead-unlock?${params}`, {
           headers: { Authorization: `Bearer ${session.access_token}` },
+          cache: 'no-store',
         });
         const data = await res.json().catch(() => ({}));
         if (cancelled) return;
@@ -68,7 +87,7 @@ export default function ProviderLeadsSection() {
       }
     })();
     return () => { cancelled = true; };
-  }, []);
+  }, [providerId]);
 
   const { loading, quota, leads, error } = state;
   const locked = leads.filter((lead) => lead.status === 'locked');
@@ -92,6 +111,55 @@ export default function ProviderLeadsSection() {
             </p>
           )}
           {(quota?.limit === null || quota?.limit === undefined) && <div className="mb-6" />}
+
+          {unlocked.length > 0 && (
+            <div className="mb-8">
+              <h3 className="font-bold text-dark mb-3 flex items-center"><CheckCircle className="w-4 h-4 mr-2 text-green-600" /> Freigeschaltete Anfragen</h3>
+              <ul className="space-y-4">
+                {unlocked.map((lead) => (
+                  <li key={lead.id} className="rounded-lg border border-green-200 bg-green-50/40 p-4" data-testid="unlocked-lead">
+                    <p className="font-semibold text-dark">{lead.courseTitle || 'Kursanfrage'}</p>
+                    <p className="text-xs text-gray-500 mb-3">
+                      Anfrage vom {formatDate(lead.createdAt)} · freigeschaltet am {formatDate(lead.unlockedAt || lead.createdAt)}
+                    </p>
+                    {lead.contact ? (
+                      <>
+                        <div className="rounded-lg border border-gray-200 bg-white px-4 py-1 divide-y divide-gray-100 text-sm">
+                          <ContactLine icon={User} label="Name">{lead.contact.name || '–'}</ContactLine>
+                          <ContactLine icon={Mail} label="E-Mail">
+                            {lead.contact.email
+                              ? <a className="text-primary font-semibold hover:underline" href={`mailto:${lead.contact.email}`}>{lead.contact.email}</a>
+                              : '–'}
+                          </ContactLine>
+                          {lead.contact.phone && (
+                            <ContactLine icon={Phone} label="Telefon">
+                              <a className="text-primary font-semibold hover:underline" href={`tel:${lead.contact.phone.replace(/[^\d+]/g, '')}`}>{lead.contact.phone}</a>
+                            </ContactLine>
+                          )}
+                        </div>
+                        {lead.contact.message && (
+                          <div className="mt-3 rounded-lg border-l-4 border-primary bg-orange-50 px-4 py-3 text-sm">
+                            <p className="text-xs font-semibold uppercase tracking-wide text-gray-500 mb-1">Nachricht</p>
+                            <p className="whitespace-pre-line text-gray-800">{lead.contact.message}</p>
+                          </div>
+                        )}
+                        {lead.contact.email && (
+                          <a
+                            href={`mailto:${lead.contact.email}?subject=${encodeURIComponent(`Deine Anfrage: ${lead.courseTitle || 'Kursanfrage'}`)}`}
+                            className="mt-3 inline-block rounded-lg bg-primary px-4 py-2 text-sm font-bold text-white hover:bg-orange-600 transition"
+                          >
+                            Per E-Mail antworten
+                          </a>
+                        )}
+                      </>
+                    ) : (
+                      <p className="text-sm text-gray-500">Die Kontaktdaten findest du in der Freischaltungs-E-Mail.</p>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
 
           {locked.length > 0 && (
             <div className="mb-8">
@@ -139,34 +207,6 @@ export default function ProviderLeadsSection() {
                         )}
                       </div>
                     </div>
-                  </li>
-                ))}
-              </ul>
-            </div>
-          )}
-
-          {unlocked.length > 0 && (
-            <div>
-              <h3 className="font-bold text-dark mb-3 flex items-center"><CheckCircle className="w-4 h-4 mr-2 text-green-600" /> Freigeschaltete Anfragen</h3>
-              <ul className="space-y-3">
-                {unlocked.map((lead) => (
-                  <li key={lead.id} className="rounded-lg border border-gray-200 p-4">
-                    <p className="font-semibold text-dark">{lead.courseTitle || 'Kursanfrage'}</p>
-                    <p className="text-xs text-gray-500 mb-2">Freigeschaltet am {formatDate(lead.unlockedAt || lead.createdAt)}</p>
-                    {lead.contact ? (
-                      <div className="text-sm text-gray-800 space-y-1">
-                        <p className="font-semibold">{lead.contact.name}</p>
-                        {lead.contact.email && (
-                          <p className="flex items-center"><Mail className="w-4 h-4 mr-2 text-gray-400" /><a className="text-primary hover:underline" href={`mailto:${lead.contact.email}`}>{lead.contact.email}</a></p>
-                        )}
-                        {lead.contact.phone && (
-                          <p className="flex items-center"><Phone className="w-4 h-4 mr-2 text-gray-400" />{lead.contact.phone}</p>
-                        )}
-                        {lead.contact.message && <p className="mt-2 whitespace-pre-line text-gray-700">{lead.contact.message}</p>}
-                      </div>
-                    ) : (
-                      <p className="text-sm text-gray-500">Die Kontaktdaten findest du in der Freischaltungs-E-Mail.</p>
-                    )}
                   </li>
                 ))}
               </ul>
