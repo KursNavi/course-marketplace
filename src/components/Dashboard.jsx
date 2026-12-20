@@ -21,6 +21,7 @@ import ProviderProfileEditor from './ProviderProfileEditor';
 import AnalyticsDashboard from './AnalyticsDashboard';
 import PlanCardGrid from './PlanCardGrid';
 import ProviderLeadsSection from './ProviderLeadsSection';
+import { takeDashboardOpenTab } from '../lib/dashboardTab';
 import { getEventCutoffDate } from '../lib/eventDates';
 import { calculateCaptureServicePricing, NEW_COURSE_PRICE, UPDATE_PRICE } from '../lib/captureServicePricing';
 
@@ -1622,11 +1623,7 @@ const getCategoryLabel = (key, lang = 'de', dbTaxonomy = null) => {
 
 // --- MAIN DASHBOARD COMPONENT ---
 const Dashboard = ({ user, setUser, t, setView, courses, teacherEarnings, myBookings, savedCourses, savedCourseIds, onToggleSaveCourse, handleDeleteCourse, handleEditCourse, handleDuplicateCourse, handleUpdateCourseStatus, handleCancelEvent, showNotification, changeLanguage, setSelectedCourse, refreshBookings, refreshTeacherEarnings, isImpersonating }) => {
-    const [dashView, setDashView] = useState(() => {
-        const tab = sessionStorage.getItem('dashOpenTab');
-        if (tab) { sessionStorage.removeItem('dashOpenTab'); return tab; }
-        return 'overview';
-    });
+    const [dashView, setDashView] = useState(() => takeDashboardOpenTab('overview'));
     const [scrollToSection, setScrollToSection] = useState(() => {
         const section = sessionStorage.getItem('dashScrollTo');
         if (section) { sessionStorage.removeItem('dashScrollTo'); return section; }

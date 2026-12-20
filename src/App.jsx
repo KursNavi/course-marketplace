@@ -2373,7 +2373,12 @@ export default function KursNaviPro() {  // 1. Initial State Logic
           // Kommt der Anbieter über den Link «Deine Anfragen» (Mail/Bestätigungsseite)
           // ohne Login: direkt zum Login statt zur Startseite. Danach öffnet das
           // Dashboard den gemerkten Bereich.
-          setView(hasPendingLeadDashboardTab() ? 'login' : 'home');
+          if (hasPendingLeadDashboardTab()) {
+            window.history.replaceState({ view: 'login' }, '', '/login');
+            setView('login');
+          } else {
+            setView('home');
+          }
         }
         setLang('de');
 

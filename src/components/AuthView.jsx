@@ -7,6 +7,7 @@ import { trackSignup, trackLogin } from '../lib/analytics';
 import { TERMS_VERSION, PRIVACY_VERSION, ADULT_RULE_VERSION } from '../lib/legalVersions';
 import { readStored, removeStored } from '../lib/safeStorage';
 import { getSignupEmailRedirect } from '../lib/authRedirect';
+import { hasPendingLeadDashboardTab } from '../lib/leadPaywall';
 
 const AuthView = ({ setView, setUser, showNotification, lang }) => {
     const [isSignUp, setIsSignUp] = useState(false); 
@@ -124,7 +125,13 @@ const AuthView = ({ setView, setUser, showNotification, lang }) => {
                     window.history.replaceState({}, document.title, '/ki-suche');
                     setView('ai-search');
                 } else if (!restorePendingBookingFlow()) {
-                    if (loggedInUser.role === 'teacher' || loggedInUser.role === 'admin') setView('dashboard'); else setView('home');
+                    // Direktlink /dashboard?tab=anfragen (Mail/Bestätigungsseite): zurück
+                    // ins Dashboard, unabhängig von user_metadata.role — die Rolle steht
+                    // bei manchen Konten (z. B. Admin) nur in profiles.
+                    if (hasPendingLeadDashboardTab()) {
+                        window.history.replaceState({ view: 'dashboard' }, document.title, '/dashboard');
+                        setView('dashboard');
+                    } else if (loggedInUser.role === 'teacher' || loggedInUser.role === 'admin') setView('dashboard'); else setView('home');
                 }
                 showNotification(t.msg_welcome_back_toast);
             }

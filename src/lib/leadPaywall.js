@@ -10,6 +10,7 @@
  * auf Zahlung. Zentrale Teamevent-Anfragen von /teamevents-kreativ
  * (team_event_concierge) haben keinen Anbieter und laufen nie über die Paywall.
  */
+import { peekDashboardOpenTab, rememberDashboardOpenTab } from './dashboardTab.js';
 
 export const LEAD_QUOTA_PERIOD_ROLLING_12_MONTHS = 'rolling_12_months';
 export const LEAD_QUOTA_PERIOD_CALENDAR_MONTH = 'calendar_month';
@@ -214,19 +215,12 @@ export const LEAD_DASHBOARD_LOCATION_TEXT = 'im Dashboard unter «Abonnement & A
 
 /** Merkt sich, dass das Dashboard beim nächsten Öffnen «Deine Anfragen» zeigen soll. */
 export function rememberLeadDashboardTab() {
-  try {
-    sessionStorage.setItem('dashOpenTab', LEAD_DASHBOARD_VIEW);
-  } catch {
-    // sessionStorage nicht verfügbar (Privatmodus o. ä.): Dashboard öffnet die Übersicht.
-  }
+  rememberDashboardOpenTab(LEAD_DASHBOARD_VIEW);
 }
 
+/** true, solange ein Direktlink auf «Deine Anfragen» auf das Login wartet. */
 export function hasPendingLeadDashboardTab() {
-  try {
-    return sessionStorage.getItem('dashOpenTab') === LEAD_DASHBOARD_VIEW;
-  } catch {
-    return false;
-  }
+  return peekDashboardOpenTab() === LEAD_DASHBOARD_VIEW;
 }
 
 /**
