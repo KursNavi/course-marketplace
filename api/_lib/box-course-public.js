@@ -141,11 +141,15 @@ export function buildBoxOgImageElement(data) {
   const where = [course.location_mode === 'online' ? 'Online (live)' : boxLocationLabel(course), formatBoxDuration(course.duration_minutes)]
     .filter(Boolean).join(' · ');
 
+  // Feste Pixelmasse statt 100 % + Innenabstand: so stimmt das Layout
+  // unabhängig davon, wie satori die Box-Grösse berechnet.
   return h('div', {
-    width: '100%', height: '100%', display: 'flex', flexDirection: 'column',
-    backgroundColor: '#FAF5F0', padding: '56px 64px', fontFamily: 'Geist', color: '#333333',
-    borderLeft: '24px solid #FA6E28',
+    width: 1200, height: 630, display: 'flex', backgroundColor: '#FAF5F0', fontFamily: 'Geist', color: '#333333',
   }, [
+    h('div', { display: 'flex', width: 24, height: 630, backgroundColor: '#FA6E28' }, ''),
+    h('div', {
+      display: 'flex', flexDirection: 'column', width: 1176 - 128, height: 630 - 112, margin: '56px 64px',
+    }, [
     h('div', { display: 'flex', alignItems: 'center', justifyContent: 'space-between' }, [
       h('div', {
         display: 'flex', backgroundColor: '#FFF0EB', color: '#C2410C', fontSize: 28,
@@ -176,6 +180,7 @@ export function buildBoxOgImageElement(data) {
           }, 'Geprüfter Praktiker')
           : h('div', { display: 'flex' }, ''),
       ]) : h('div', { display: 'flex' }, ''),
+    ]),
     ]),
   ]);
 }

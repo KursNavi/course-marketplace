@@ -6,19 +6,19 @@
  * ERR_REQUIRE_ESM → FUNCTION_INVOCATION_FAILED on Vercel (Node.js 20.x).
  *
  * Phase 7.8 attempted fix: engines.node ">=22" (wrong format — Vercel needs "22.x")
- * Phase 7.8.1 fix (this commit):
+ * Phase 7.8.1 fix:
  *   1. engines.node: "22.x"  — correct Vercel format
- *   2. overrides.htmlparser2: "9.x"  — pin to last CJS version (runtime-independent)
+ *   2. overrides.htmlparser2: "9.x"  — pin to last CJS version
  *
- * Why both?
- *   - engines.node "22.x" upgrades Vercel's Node.js runtime (belt)
- *   - htmlparser2 override removes the ESM-only dep entirely (suspenders)
+ * Dezember 2026: Der htmlparser2-Override ist wieder entfernt (domutils-
+ * Sicherheitslücken sind nur in der ESM-Version 4.1+ behoben). Node 22.x auf
+ * Vercel lädt ESM per require() — das prüft Abschnitt 3 in einem echten
+ * Node-Prozess.
  *
  * Covers:
  *   1. package.json engines.node is "22.x" (correct Vercel format)
- *   2. package.json overrides.htmlparser2 is "9.x" (CJS pin)
- *   3. htmlparser2 used by sanitize-html is v9.x (CJS — no type:module)
- *   4. sanitize-html can be imported and sanitizes correctly
+ *   2. kein htmlparser2-Override, nur domutils >= 4.1 installiert
+ *   3. sanitize-html lädt per require() in echtem Node und sanitizes correctly
  *   5. admin-theme-world-scenarios.js module loads without error
  *   6. listScenarios API client sends correct URL and reads result.data
  *   7. getThemeWorld API client reads result.data (no wrapper mismatch)
@@ -28,6 +28,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { readFileSync } from 'fs';
 import { resolve } from 'path';
+import { execFileSync } from 'child_process';
 
 // ---------------------------------------------------------------------------
 // Supabase mock
@@ -57,64 +58,69 @@ describe('Phase 7.8.1: package.json engines.node', () => {
 });
 
 // ---------------------------------------------------------------------------
-// 2. package.json overrides.htmlparser2 is "9.x"
+// 2. Keine verwundbare domutils-Version (Dezember 2026)
 // ---------------------------------------------------------------------------
+//
+// Bis Dezember 2026 war htmlparser2 per npm-Override auf 9.x (CommonJS)
+// festgesetzt. Die domutils-Lücken (GHSA-42h4-gpjh-8xhf u. a., alle Versionen
+// <= 4.0.2) sind nur in domutils >= 4.1 behoben — und das gibt es nur als
+// ES-Modul. Der Override ist deshalb entfernt: sanitize-html (CommonJS) lädt
+// htmlparser2 12 / domutils 4 über require(esm). Das kann Node.js seit 22.12
+// ohne Schalter; Vercel läuft auf "22.x" (Abschnitt 1).
 
-describe('Phase 7.8.1: package.json npm overrides', () => {
-  it('has overrides.htmlparser2 pinned to 9.x (last CJS version)', () => {
+function installedVersions(name) {
+  const found = [];
+  for (const dir of ['node_modules', 'node_modules/sanitize-html/node_modules', 'node_modules/htmlparser2/node_modules']) {
+    try {
+      found.push(JSON.parse(readFileSync(resolve(dir, name, 'package.json'), 'utf8')).version);
+    } catch {
+      // nicht vorhanden
+    }
+  }
+  return found;
+}
+
+describe('Abhängigkeiten von sanitize-html', () => {
+  it('hat keinen htmlparser2-Override mehr', () => {
     const pkg = JSON.parse(readFileSync(resolve('package.json'), 'utf8'));
-    expect(pkg).toHaveProperty('overrides');
-    expect(pkg.overrides).toHaveProperty('htmlparser2');
-    // Must pin to v9.x (CJS) — v10+ switched to ESM-only
-    const override = pkg.overrides.htmlparser2;
-    const match = override.match(/\d+/);
-    const major = match ? parseInt(match[0], 10) : NaN;
-    expect(major).toBe(9);
+    expect(pkg.overrides?.htmlparser2).toBeUndefined();
   });
 
-  it('has htmlparser2 installed as v9.x via override', () => {
-    // When overridden, npm installs it nested under sanitize-html
-    const pkgPath = resolve('node_modules/sanitize-html/node_modules/htmlparser2/package.json');
-    const pkg = JSON.parse(readFileSync(pkgPath, 'utf8'));
-    const major = parseInt(pkg.version.split('.')[0], 10);
-    expect(major).toBe(9);
-  });
-
-  it('htmlparser2 v9 is CommonJS (no type:module field)', () => {
-    const pkgPath = resolve('node_modules/sanitize-html/node_modules/htmlparser2/package.json');
-    const pkg = JSON.parse(readFileSync(pkgPath, 'utf8'));
-    // CJS packages have no "type" field (or "type":"commonjs")
-    expect(pkg.type).toBeUndefined();
-  });
-
-  it('htmlparser2 v9 has CJS module.exports (not ESM export syntax)', () => {
-    const pkgPath = resolve('node_modules/sanitize-html/node_modules/htmlparser2/package.json');
-    const pkg = JSON.parse(readFileSync(pkgPath, 'utf8'));
-    const mainPath = resolve(`node_modules/sanitize-html/node_modules/htmlparser2/${pkg.main || 'lib/index.js'}`);
-    const content = readFileSync(mainPath, 'utf8');
-    // CJS: has module.exports or exports.something
-    expect(content).toMatch(/module\.exports|exports\./);
-    // NOT ESM
-    expect(content).not.toMatch(/^export /m);
+  it('installiert nur domutils >= 4.1 (Sicherheitslücken bis 4.0.2)', () => {
+    const versions = installedVersions('domutils');
+    expect(versions.length).toBeGreaterThan(0);
+    for (const version of versions) {
+      const [major, minor] = version.split('.').map(Number);
+      expect(major > 4 || (major === 4 && minor >= 1)).toBe(true);
+    }
   });
 });
 
 // ---------------------------------------------------------------------------
-// 3. sanitize-html works with CJS htmlparser2 (no require(esm) needed)
+// 3. sanitize-html lädt im echten Node.js per require() (wie auf Vercel)
 // ---------------------------------------------------------------------------
 
-describe('Phase 7.8.1: sanitize-html with CJS htmlparser2', () => {
-  it('sanitize-html uses require("htmlparser2") (CJS chain)', () => {
-    const content = readFileSync(resolve('node_modules/sanitize-html/index.js'), 'utf8');
-    expect(content).toContain("require('htmlparser2')");
+describe('sanitize-html im Server-Laufzeitmodus', () => {
+  it('Node.js kann ES-Module per require() laden (require(esm))', () => {
+    expect(process.features.require_module).toBe(true);
   });
 
-  it('can be imported as ESM default and works on any Node.js (CJS chain is clean)', async () => {
+  it('require("sanitize-html") funktioniert in einem frischen Node-Prozess', () => {
+    // Ausserhalb von Vitest, damit keine Modul-Umwandlung hilft: genau der
+    // CommonJS-Weg, den die Server-Funktion auf Vercel nimmt.
+    const out = execFileSync(process.execPath, [
+      '-e',
+      "const s=require('sanitize-html');process.stdout.write(s('<p>a<script>x()</script><b>b</b></p>',{allowedTags:['p','b']}))",
+    ], { encoding: 'utf8' });
+    expect(out).toBe('<p>a<b>b</b></p>');
+  });
+
+  it('can be imported as ESM default', async () => {
     const { default: sanitize } = await import('sanitize-html');
     expect(typeof sanitize).toBe('function');
   });
 
-  it('sanitizes HTML correctly (no ESM interop required)', async () => {
+  it('sanitizes HTML correctly', async () => {
     const { default: sanitize } = await import('sanitize-html');
     const result = sanitize('<p>Safe <script>evil()</script> <b>world</b></p>', {
       allowedTags: ['p', 'b'],
