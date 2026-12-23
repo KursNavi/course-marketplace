@@ -38,7 +38,10 @@
  *   ol:  start, type
  */
 
-import sanitizeHtmlLib from 'sanitize-html';
+// Vorgebaute CommonJS-Fassung (scripts/build-sanitize-html-vendor.mjs): Der
+// Vercel-Funktionslader kann ES-Module nicht per require() laden, die
+// sicheren htmlparser2-/domutils-Versionen gibt es aber nur als ES-Modul.
+import sanitizeHtmlLib from './vendor/sanitize-html.cjs';
 
 /**
  * Definierte Allowlist für redaktionelle Inhalte.
