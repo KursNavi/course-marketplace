@@ -295,3 +295,45 @@ export function buildBoxCourseRow(course, { tutorId, status = 'gathering', slug 
  *    liefert fetchMyBoxRefCodes / RPC get_my_box_course_ref_codes)
  */
 export const BOX_COURSE_PUBLIC_COLUMNS = 'id, slug, title, status, start_at, display_price_chf, tutor_price_chf, min_participants, max_participants, description, learning_outcomes, duration_minutes, location_mode, location_text';
+
+// ---------------------------------------------------------------------------
+// Teilnehmerliste im Dashboard (Sprint 3A)
+// ---------------------------------------------------------------------------
+
+export const BOX_BOOKING_STATUS_LABELS = Object.freeze({
+  reserved: 'Reserviert',
+  payment_sent: 'Zahlungslink gesendet',
+  paid: 'Bezahlt',
+  waitlist: 'Warteliste',
+  refunded: 'Rückerstattet',
+  expired: 'Link abgelaufen',
+  cancelled: 'Storniert',
+});
+
+export const BOX_SOURCE_LABELS = Object.freeze({
+  marketplace: 'Marktplatz',
+  byos: 'Eigener Link',
+});
+
+/**
+ * Spalten, die Kursleitende von box_bookings lesen dürfen (Spaltenrechte aus
+ * 20261223150000). Bewusst ohne Token-Hash, Stripe-IDs, Bestätigungs-Hash.
+ */
+export const BOX_BOOKING_TUTOR_COLUMNS = 'id, course_id, buyer_name, buyer_email, buyer_phone, company_name, status, source_ref, applied_total_chf, tutor_payout_chf, payment_link_expires_at, paid_at, refunded_at, created_at';
+
+const BOX_SEAT_STATUSES = new Set(['reserved', 'payment_sent', 'paid']);
+
+/** Kennzahlen für den Kopf der Teilnehmerliste. */
+export function summarizeBoxParticipants(bookings) {
+  const list = Array.isArray(bookings) ? bookings : [];
+  const sumCents = (rows) => rows.reduce((acc, b) => acc + Math.round(Number(b.tutor_payout_chf || 0) * 100), 0) / 100;
+  const paid = list.filter((b) => b.status === 'paid');
+  const seats = list.filter((b) => BOX_SEAT_STATUSES.has(b.status));
+  return {
+    seats: seats.length,
+    paid: paid.length,
+    waitlist: list.filter((b) => b.status === 'waitlist').length,
+    payoutPaidChf: sumCents(paid),
+    payoutExpectedChf: sumCents(seats),
+  };
+}

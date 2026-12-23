@@ -4,7 +4,7 @@ import {
 } from 'lucide-react';
 import { BASE_URL, CANONICAL_BASE_URL } from '../lib/siteConfig';
 import { removeSession } from '../lib/safeStorage';
-import { getBoxSlugFromPath, resolveBoxRef } from '../lib/boxCourseClient';
+import { getBoxPaymentNotice, getBoxSlugFromPath, resolveBoxRef, submitBoxReservation } from '../lib/boxCourseClient';
 import {
   BOX_REF_STORAGE_PREFIX,
   boxFormatLabel,
@@ -71,57 +71,100 @@ function ProgressBar({ progress }) {
   );
 }
 
+const INPUT_CLASS = 'mt-1 w-full rounded-xl border border-gray-300 px-3 py-2.5 focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/30';
+
 /**
- * Reservierungsformular. Die eigentliche Reservierung (und die Zahlung mit
- * TWINT/Karte) folgt in Sprint 3 über `onReserve`. Ohne `onReserve` wird
- * nichts gesendet; die Seite sagt das ehrlich.
+ * Reservierungsformular (CHF 0). Sendet an /api/box/reserve; der Server
+ * rechnet den Preis und entscheidet über Warteliste und Bezahllink.
  */
-function ReservationForm({ sourceRef, onReserve }) {
-  const [form, setForm] = useState({ name: '', email: '', company: '' });
-  const [message, setMessage] = useState('');
+function ReservationForm({ sourceRef, waitlist, onReserve }) {
+  const [form, setForm] = useState({ name: '', email: '', phone: '', company: '', website: '' });
+  const [sending, setSending] = useState(false);
+  const [error, setError] = useState('');
+  const [result, setResult] = useState(null);
   const set = (field) => (e) => setForm((prev) => ({ ...prev, [field]: e.target.value }));
 
   const submit = async (e) => {
     e.preventDefault();
+    if (sending) return;
     if (form.name.trim().length < 2 || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(form.email.trim())) {
-      setMessage('Bitte gib deinen Namen und eine gültige E-Mail-Adresse ein.');
+      setError('Bitte gib deinen Namen und eine gültige E-Mail-Adresse ein.');
       return;
     }
-    if (!onReserve) {
-      setMessage('Die Online-Reservierung wird in Kürze freigeschaltet. Es wurden noch keine Daten übermittelt.');
-      return;
-    }
-    const result = await onReserve({ ...form, source_ref: sourceRef });
-    setMessage(result?.message || '');
+    setError('');
+    setSending(true);
+    const response = await onReserve({ ...form, name: form.name.trim(), email: form.email.trim() });
+    setSending(false);
+    if (response?.ok) setResult(response);
+    else setError(response?.message || 'Die Reservierung hat nicht geklappt. Bitte versuche es erneut.');
   };
+
+  if (result) {
+    return (
+      <div className="mt-4 rounded-xl bg-emerald-50 p-4 text-sm text-emerald-900" role="status" data-testid="box-reservation-success" data-status={result.status}>
+        <p className="flex gap-2 font-semibold"><CheckCircle className="mt-0.5 h-5 w-5 shrink-0" /><span>{result.message}</span></p>
+        {result.pay_url && (
+          <a
+            href={result.pay_url}
+            className="mt-4 flex w-full items-center justify-center rounded-full bg-primary px-6 py-3 text-base font-bold text-white hover:bg-orange-600"
+            data-testid="box-pay-now"
+          >
+            Jetzt mit TWINT oder Karte buchen
+          </a>
+        )}
+      </div>
+    );
+  }
 
   return (
     <form onSubmit={submit} className="mt-4 space-y-3" data-testid="box-reservation-form" data-source-ref={sourceRef} noValidate>
+      {waitlist && (
+        <p className="rounded-xl bg-amber-50 p-3 text-sm text-amber-900" data-testid="box-waitlist-hint">
+          Der Kurs ist ausgebucht. Trag dich kostenlos auf die Warteliste ein – wird ein Platz frei, melden wir uns.
+        </p>
+      )}
       <div>
         <label htmlFor="box-res-name" className="block text-sm font-semibold text-gray-700">Vor- und Nachname</label>
-        <input id="box-res-name" autoComplete="name" value={form.name} onChange={set('name')} className="mt-1 w-full rounded-xl border border-gray-300 px-3 py-2.5 focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/30" />
+        <input id="box-res-name" autoComplete="name" value={form.name} onChange={set('name')} className={INPUT_CLASS} />
       </div>
       <div>
         <label htmlFor="box-res-email" className="block text-sm font-semibold text-gray-700">E-Mail</label>
-        <input id="box-res-email" type="email" autoComplete="email" value={form.email} onChange={set('email')} className="mt-1 w-full rounded-xl border border-gray-300 px-3 py-2.5 focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/30" />
+        <input id="box-res-email" type="email" autoComplete="email" value={form.email} onChange={set('email')} className={INPUT_CLASS} />
+      </div>
+      <div>
+        <label htmlFor="box-res-phone" className="block text-sm font-semibold text-gray-700">Handynummer <span className="font-normal text-gray-500">(optional)</span></label>
+        <input id="box-res-phone" type="tel" autoComplete="tel" value={form.phone} onChange={set('phone')} className={INPUT_CLASS} />
       </div>
       <div>
         <label htmlFor="box-res-company" className="block text-sm font-semibold text-gray-700">Firma <span className="font-normal text-gray-500">(optional, für die Spesenquittung)</span></label>
-        <input id="box-res-company" autoComplete="organization" value={form.company} onChange={set('company')} className="mt-1 w-full rounded-xl border border-gray-300 px-3 py-2.5 focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/30" />
+        <input id="box-res-company" autoComplete="organization" value={form.company} onChange={set('company')} className={INPUT_CLASS} />
       </div>
-      <button type="submit" className="w-full rounded-full bg-primary px-6 py-3 font-bold text-white hover:bg-orange-600">
-        Kostenlos reservieren
+      {/* Honeypot gegen Bots — für Menschen unsichtbar */}
+      <div aria-hidden="true" className="absolute -left-[9999px] h-0 w-0 overflow-hidden">
+        <label htmlFor="box-res-website">Website</label>
+        <input id="box-res-website" tabIndex={-1} autoComplete="off" value={form.website} onChange={set('website')} />
+      </div>
+      <button type="submit" disabled={sending} className="w-full rounded-full bg-primary px-6 py-3 font-bold text-white hover:bg-orange-600 disabled:opacity-60">
+        {sending ? 'Wird gesendet…' : (waitlist ? 'Auf die Warteliste' : 'Kostenlos reservieren')}
       </button>
-      {message && <p className="rounded-xl bg-orange-50 p-3 text-sm text-orange-900" role="status">{message}</p>}
+      {error && <p className="rounded-xl bg-orange-50 p-3 text-sm text-orange-900" role="alert">{error}</p>}
     </form>
   );
 }
 
+const NOTICE_TONES = {
+  success: 'bg-emerald-50 text-emerald-900 border-emerald-200',
+  info: 'bg-blue-50 text-blue-950 border-blue-200',
+  warn: 'bg-amber-50 text-amber-900 border-amber-200',
+};
+
 export default function BoxCoursePage({ slug: slugProp, fetchImpl, onReserve }) {
   const slug = useMemo(() => slugProp || getBoxSlugFromPath(), [slugProp]);
   const [ref] = useState(() => (slug ? resolveBoxRef(slug) : null));
+  const [notice] = useState(() => getBoxPaymentNotice());
   const [state, setState] = useState(() => ({ status: slug ? 'loading' : 'not-found', data: null }));
   const [showForm, setShowForm] = useState(false);
+  const reserve = onReserve || ((form) => submitBoxReservation({ slug, ref, form }, fetchImpl || window.fetch.bind(window)));
 
   useEffect(() => {
     let active = true;
@@ -162,6 +205,11 @@ export default function BoxCoursePage({ slug: slugProp, fetchImpl, onReserve }) 
   if (state.status === 'not-found') {
     return (
       <div className="mx-auto max-w-xl px-4 py-20 text-center" data-testid="box-course-not-found">
+        {notice && (
+          <p className={`mb-6 rounded-xl border p-3 text-sm font-semibold ${NOTICE_TONES[notice.tone]}`} role="status" data-testid="box-payment-notice" data-notice={notice.key}>
+            {notice.text}
+          </p>
+        )}
         <h1 className="text-2xl font-bold text-dark">Kurs nicht gefunden</h1>
         <p className="mt-3 text-gray-600">Dieser Kurs ist nicht (mehr) verfügbar oder der Link ist unvollständig.</p>
         <a href="/search" className="mt-6 inline-flex rounded-full bg-primary px-6 py-3 font-bold text-white hover:bg-orange-600">Andere Kurse entdecken</a>
@@ -188,6 +236,11 @@ export default function BoxCoursePage({ slug: slugProp, fetchImpl, onReserve }) 
   return (
     <div className="bg-beige pb-16" data-testid="box-course-page">
       <div className="mx-auto max-w-5xl px-4 pt-6 sm:pt-10">
+        {notice && (
+          <p className={`mb-4 rounded-xl border p-3 text-sm font-semibold ${NOTICE_TONES[notice.tone]}`} role="status" data-testid="box-payment-notice" data-notice={notice.key}>
+            {notice.text}
+          </p>
+        )}
         <div className="flex flex-wrap items-center gap-2 text-xs font-semibold">
           <span className="inline-flex items-center gap-1 rounded-full bg-white px-3 py-1 text-gray-700 shadow-sm">
             {isOnline ? <Monitor className="h-3.5 w-3.5" /> : <MapPin className="h-3.5 w-3.5" />}
@@ -216,7 +269,7 @@ export default function BoxCoursePage({ slug: slugProp, fetchImpl, onReserve }) 
 
               <div className="mt-5"><ProgressBar progress={progress} /></div>
 
-              {bookable && !progress.full ? (
+              {bookable ? (
                 <>
                   {!showForm && (
                     <button
@@ -225,18 +278,18 @@ export default function BoxCoursePage({ slug: slugProp, fetchImpl, onReserve }) 
                       className="mt-5 w-full rounded-full bg-primary px-6 py-3.5 text-lg font-bold text-white shadow-sm hover:bg-orange-600"
                       data-testid="box-reserve-button"
                     >
-                      Platz kostenlos reservieren
+                      {progress.full ? 'Auf die Warteliste setzen' : 'Platz kostenlos reservieren'}
                     </button>
                   )}
-                  {showForm && <ReservationForm sourceRef={price.sourceRef} onReserve={onReserve} />}
+                  {showForm && <ReservationForm sourceRef={price.sourceRef} waitlist={progress.full} onReserve={reserve} />}
                   <p className="mt-3 flex gap-2 rounded-xl bg-emerald-50 p-3 text-sm text-emerald-900" data-testid="box-risk-promise">
                     <ShieldCheck className="mt-0.5 h-5 w-5 shrink-0" />
                     <span><strong>CHF 0 Risiko:</strong> Du reservierst kostenlos. Bezahlt wird mit TWINT oder Karte erst, sobald genug Teilnehmende dabei sind.</span>
                   </p>
                 </>
               ) : (
-                <p className="mt-5 rounded-xl bg-gray-100 p-3 text-sm text-gray-700">
-                  {progress.full ? 'Dieser Kurs ist ausgebucht.' : 'Für diesen Kurs sind keine Reservierungen mehr möglich.'}
+                <p className="mt-5 rounded-xl bg-gray-100 p-3 text-sm text-gray-700" data-testid="box-not-bookable">
+                  {course.status === 'cancelled' ? 'Dieser Kurs wurde abgesagt.' : 'Für diesen Kurs sind keine Reservierungen mehr möglich.'}
                 </p>
               )}
             </div>
