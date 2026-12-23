@@ -120,15 +120,24 @@ describe('Kursseite /k/<slug>', () => {
     expect(screen.getByTestId('box-reservation-form').getAttribute('data-source-ref')).toBe('byos');
   });
 
-  it('Reservierung sendet in Sprint 2 noch nichts und sagt das', async () => {
-    render(<BoxCoursePage slug="excel-abc12" fetchImpl={fetchReturning(toPublicBoxCourse(COURSE, TUTOR, {}))} />);
+  it('Reservierung geht an /api/box/reserve — ohne Preis, nur mit Daten und Code', async () => {
+    const coursePayload = toPublicBoxCourse(COURSE, TUTOR, {});
+    const fetchImpl = vi.fn(async (url) => (String(url).startsWith('/api/box/reserve')
+      ? { status: 201, ok: true, json: async () => ({ ok: true, status: 'reserved', pay_url: null, message: 'Dein Platz ist kostenlos reserviert.' }) }
+      : { status: 200, ok: true, json: async () => coursePayload }));
+    render(<BoxCoursePage slug="excel-abc12" fetchImpl={fetchImpl} />);
     await screen.findByTestId('box-course-page');
     fireEvent.click(screen.getByTestId('box-reserve-button'));
     expect(screen.getByTestId('box-reservation-form').getAttribute('data-source-ref')).toBe('marketplace');
     fireEvent.change(screen.getByLabelText('Vor- und Nachname'), { target: { value: 'Lea Test' } });
     fireEvent.change(screen.getByLabelText('E-Mail'), { target: { value: 'lea@example.ch' } });
     fireEvent.click(screen.getByText('Kostenlos reservieren'));
-    expect(await screen.findByRole('status')).toHaveTextContent('Es wurden noch keine Daten übermittelt');
+    expect(await screen.findByTestId('box-reservation-success')).toHaveTextContent('Dein Platz ist kostenlos reserviert.');
+    const [url, init] = fetchImpl.mock.calls.find(([u]) => u === '/api/box/reserve');
+    expect(url).toBe('/api/box/reserve');
+    const sent = JSON.parse(init.body);
+    expect(sent).toMatchObject({ slug: 'excel-abc12', name: 'Lea Test', email: 'lea@example.ch' });
+    for (const key of ['price', 'source_ref', 'applied_total_chf', 'amount']) expect(sent).not.toHaveProperty(key);
   });
 
   it('unbekannter Kurs: freundliche Meldung', async () => {

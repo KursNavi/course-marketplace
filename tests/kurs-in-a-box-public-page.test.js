@@ -230,6 +230,12 @@ describe('api/box-course', () => {
     expect(res.body).not.toContain('abc123def456');
   });
 
+  it('JSON: kein Edge-Cache, damit der Fortschritt direkt nach einer Reservation stimmt', async () => {
+    const res = mockRes();
+    await handler({ method: 'GET', query: { slug: COURSE.slug }, headers: {} }, res);
+    expect(res.headers['cache-control']).toBe('no-store');
+  });
+
   it('JSON: gültiger ?ref= ergibt den Direktpreis ohne Servicegebühr', async () => {
     const res = mockRes();
     await handler({ method: 'GET', query: { slug: COURSE.slug, ref: 'abc123def456' }, headers: {} }, res);
