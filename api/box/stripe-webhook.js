@@ -14,7 +14,7 @@
 import { isKursInABoxServerEnabled } from '../_lib/box-course-assist.js';
 import { getBaseUrl } from '../_lib/base-url.js';
 import { processBoxWebhookEvent } from '../_lib/box-booking.js';
-import { getBoxResend, getBoxServiceClient, sendJson } from '../_lib/box-runtime.js';
+import { getBoxResend, getBoxServiceClient, getBoxStripeKeyProblem, sendJson } from '../_lib/box-runtime.js';
 import { getStripeClient, logStripeError } from '../_lib/stripe.js';
 
 export const config = {
@@ -42,6 +42,12 @@ export default async function handler(req, res) {
   if (!secret || !supabase) {
     console.error('[box-webhook] STRIPE_BOX_WEBHOOK_SECRET oder Supabase nicht konfiguriert');
     return sendJson(res, 503, { error: 'not_configured' });
+  }
+
+  const keyProblem = getBoxStripeKeyProblem();
+  if (keyProblem) {
+    console.error('[box-webhook] Stripe-Konfiguration', keyProblem.code, keyProblem.message);
+    return sendJson(res, 503, { error: keyProblem.code });
   }
 
   const stripe = getStripeClient();

@@ -12,7 +12,7 @@ import { isKursInABoxServerEnabled } from '../_lib/box-course-assist.js';
 import { getBaseUrl } from '../_lib/base-url.js';
 import { startBoxCheckout } from '../_lib/box-booking.js';
 import { escapeHtml } from '../_lib/box-booking-emails.js';
-import { getBoxServiceClient } from '../_lib/box-runtime.js';
+import { getBoxServiceClient, getBoxStripeKeyProblem } from '../_lib/box-runtime.js';
 import { getStripeClient, logStripeError } from '../_lib/stripe.js';
 
 function sendPage(res, status, title, text) {
@@ -41,6 +41,12 @@ export default async function handler(req, res) {
 
   const supabase = getBoxServiceClient();
   if (!supabase) return sendPage(res, 503, 'Gerade nicht verfügbar', 'Die Zahlung ist im Moment nicht möglich. Bitte versuche es später erneut.');
+
+  const keyProblem = getBoxStripeKeyProblem();
+  if (keyProblem) {
+    console.error('[box-pay] Stripe-Konfiguration', keyProblem.code, keyProblem.message);
+    return sendPage(res, 503, 'Zahlung gerade nicht möglich', 'Die Zahlung ist in dieser Umgebung noch nicht eingerichtet. Dein Link bleibt gültig – bitte versuche es später erneut.');
+  }
 
   const token = Array.isArray(req.query?.token) ? req.query.token[0] : req.query?.token;
   try {

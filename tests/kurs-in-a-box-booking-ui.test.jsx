@@ -76,14 +76,21 @@ async function fillAndSubmit(buttonText) {
 }
 
 describe('Kursseite: Reservieren und bezahlen', () => {
-  it('bestätigter Kurs mit freiem Platz: zeigt «Jetzt mit TWINT oder Karte buchen»', async () => {
+  it('bestätigter Kurs mit freiem Platz: «Jetzt mit TWINT oder Karte buchen» → «Weiter zur Zahlung» → direkt zu Stripe', async () => {
     const fetchImpl = routedFetch({
       '/api/box-course': [200, toPublicBoxCourse(COURSE, TUTOR, { reservedCount: 2 })],
       '/api/box/reserve': [201, { ok: true, status: 'payment_sent', pay_url: '/api/box/pay?token=abc', message: 'Der Kurs findet statt!' }],
     });
-    render(<BoxCoursePage slug="excel-abc12" fetchImpl={fetchImpl} />);
-    fireEvent.click(await screen.findByTestId('box-reserve-button'));
-    await fillAndSubmit('Kostenlos reservieren');
+    const navigate = vi.fn();
+    render(<BoxCoursePage slug="excel-abc12" fetchImpl={fetchImpl} onNavigate={navigate} />);
+    const start = await screen.findByTestId('box-reserve-button');
+    expect(start.textContent).toBe('Jetzt mit TWINT oder Karte buchen');
+    expect(screen.getByTestId('box-risk-promise').textContent).toContain('Durchführung gesichert');
+    fireEvent.click(start);
+    expect(screen.queryByText('Kostenlos reservieren')).toBeNull();
+    await fillAndSubmit('Weiter zur Zahlung (TWINT / Karte)');
+    await waitFor(() => expect(navigate).toHaveBeenCalledWith('/api/box/pay?token=abc'));
+    // Fallback-Knopf, falls die Weiterleitung blockiert wird
     const pay = await screen.findByTestId('box-pay-now');
     expect(pay.textContent).toBe('Jetzt mit TWINT oder Karte buchen');
     expect(pay.getAttribute('href')).toBe('/api/box/pay?token=abc');
@@ -120,9 +127,9 @@ describe('Kursseite: Reservieren und bezahlen', () => {
     expect((await screen.findByTestId('box-reservation-success')).getAttribute('data-status')).toBe('waitlist');
   });
 
-  it('doppelte E-Mail: verständliche Fehlermeldung, Formular bleibt', async () => {
+  it('doppelte E-Mail: verständliche Fehlermeldung, Formular bleibt, Zähler bleibt', async () => {
     const fetchImpl = routedFetch({
-      '/api/box-course': [200, toPublicBoxCourse(COURSE, TUTOR, { reservedCount: 1 })],
+      '/api/box-course': [200, toPublicBoxCourse({ ...COURSE, status: 'gathering' }, TUTOR, { reservedCount: 1 })],
       '/api/box/reserve': [409, { error: 'Mit dieser E-Mail-Adresse besteht für diesen Kurs bereits eine Reservation.', code: 'already_reserved' }],
     });
     render(<BoxCoursePage slug="excel-abc12" fetchImpl={fetchImpl} />);
@@ -130,6 +137,40 @@ describe('Kursseite: Reservieren und bezahlen', () => {
     await fillAndSubmit('Kostenlos reservieren');
     expect(await screen.findByRole('alert')).toHaveTextContent('bereits eine Reservation');
     expect(screen.getByTestId('box-reservation-form')).toBeTruthy();
+    expect(screen.getByTestId('box-progress').textContent).toContain('1 von 2 reserviert');
+  });
+
+  it('nach der Reservation zählt der Fortschritt sofort hoch (0 von 2 → 1 von 2) und lädt frisch nach', async () => {
+    let served = 0;
+    const gathering = { ...COURSE, status: 'gathering' };
+    const fetchImpl = routedFetch({
+      '/api/box-course': () => [200, toPublicBoxCourse(gathering, TUTOR, { reservedCount: served++ === 0 ? 0 : 1 })],
+      '/api/box/reserve': [201, { ok: true, status: 'reserved', pay_url: null, message: 'Dein Platz ist kostenlos reserviert.' }],
+    });
+    render(<BoxCoursePage slug="excel-abc12" fetchImpl={fetchImpl} />);
+    await screen.findByTestId('box-course-page');
+    expect(screen.getByTestId('box-progress').textContent).toContain('0 von 2 reserviert');
+    fireEvent.click(screen.getByTestId('box-reserve-button'));
+    await fillAndSubmit('Kostenlos reservieren');
+    await screen.findByTestId('box-reservation-success');
+    expect(screen.getByTestId('box-progress').textContent).toContain('1 von 2 reserviert');
+    await waitFor(() => expect(fetchImpl.mock.calls.filter(([u]) => String(u).startsWith('/api/box-course'))).toHaveLength(2));
+    expect(screen.getByTestId('box-progress').textContent).toContain('1 von 2 reserviert');
+  });
+
+  it('Reservation erreicht die Mindestzahl: «Durchführung gesichert», Bezahl-Knopf, keine automatische Weiterleitung', async () => {
+    const gathering = { ...COURSE, status: 'gathering' };
+    const fetchImpl = routedFetch({
+      '/api/box-course': [200, toPublicBoxCourse(gathering, TUTOR, { reservedCount: 1 })],
+      '/api/box/reserve': [201, { ok: true, status: 'payment_sent', course_confirmed: true, pay_url: '/api/box/pay?token=xyz', message: 'Der Kurs findet statt!' }],
+    });
+    const navigate = vi.fn();
+    render(<BoxCoursePage slug="excel-abc12" fetchImpl={fetchImpl} onNavigate={navigate} />);
+    fireEvent.click(await screen.findByTestId('box-reserve-button'));
+    await fillAndSubmit('Kostenlos reservieren');
+    expect((await screen.findByTestId('box-pay-now')).getAttribute('href')).toBe('/api/box/pay?token=xyz');
+    expect(screen.getByTestId('box-progress').textContent).toContain('Durchführung gesichert');
+    expect(navigate).not.toHaveBeenCalled();
   });
 
   it('nach der Zahlung: Hinweis «Danke für deine Zahlung»', async () => {

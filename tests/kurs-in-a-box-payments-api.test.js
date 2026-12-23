@@ -96,6 +96,48 @@ beforeEach(() => {
 afterEach(() => {
   delete process.env.ENABLE_KURS_IN_A_BOX;
   delete process.env.STRIPE_BOX_CONNECT_WEBHOOK_SECRET;
+  delete process.env.VERCEL_ENV;
+});
+
+describe('Stripe-Schlüssel passend zur Umgebung', () => {
+  it('Preview mit Live-Schlüssel: keine Zahlung, klare Meldung im Log', async () => {
+    const { token, hash } = createPaymentToken();
+    seed([makeBooking({ id: 'bk-1', status: 'payment_sent', payment_token_hash: hash, payment_link_expires_at: '2099-01-01T00:00:00.000Z' })]);
+    process.env.VERCEL_ENV = 'preview';
+    process.env.STRIPE_SECRET_KEY = 'sk_live_abc';
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const res = makeRes();
+    await payHandler({ method: 'GET', headers: {}, query: { token } }, res);
+    expect(res.statusCode).toBe(503);
+    expect(res.body).toContain('Dein Link bleibt gültig');
+    expect(holder.stripe.state.sessions).toHaveLength(0);
+    expect(errors.mock.calls.flat().join(' ')).toContain('sk_test_');
+    errors.mockRestore();
+    process.env.STRIPE_SECRET_KEY = 'sk_test_x';
+  });
+
+  it('Kursleiter-Aktionen und Webhook ebenso', async () => {
+    process.env.VERCEL_ENV = 'preview';
+    process.env.STRIPE_SECRET_KEY = 'sk_live_abc';
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const tutorRes = makeRes();
+    await tutorHandler({ method: 'POST', headers: { authorization: 'Bearer token-tutor' }, body: { action: 'connect-onboarding' } }, tutorRes);
+    expect(tutorRes.statusCode).toBe(503);
+    expect(tutorRes.json_.code).toBe('stripe_live_key_outside_production');
+    const hookRes = makeRes();
+    await webhookHandler(rawRequest('{}', { 'stripe-signature': 'sig:whsec_box' }), hookRes);
+    expect(hookRes.statusCode).toBe(503);
+    expect(holder.stripe.state.accounts).toHaveLength(0);
+    errors.mockRestore();
+    process.env.STRIPE_SECRET_KEY = 'sk_test_x';
+  });
+
+  it('Production mit Live-Schlüssel ist erlaubt', async () => {
+    const { getBoxStripeKeyProblem } = await import('../api/_lib/box-runtime.js');
+    expect(getBoxStripeKeyProblem({ VERCEL_ENV: 'production', STRIPE_SECRET_KEY: 'sk_live_x' })).toBeNull();
+    expect(getBoxStripeKeyProblem({ VERCEL_ENV: 'preview', STRIPE_SECRET_KEY: 'sk_test_x' })).toBeNull();
+    expect(getBoxStripeKeyProblem({ VERCEL_ENV: 'preview', STRIPE_SECRET_KEY: '' }).code).toBe('stripe_key_missing');
+  });
 });
 
 describe('Schalter aus (Production)', () => {

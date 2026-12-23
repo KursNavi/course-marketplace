@@ -127,7 +127,9 @@ async function handleJson(res, supabase, slug, ref) {
       return;
     }
     res.statusCode = 200;
-    res.setHeader('Cache-Control', 'public, s-maxage=15, stale-while-revalidate=30');
+    // Kein Edge-Cache: Fortschritt und Status müssen direkt nach einer
+    // Reservation stimmen (sonst «0 von 2» statt «1 von 2»).
+    res.setHeader('Cache-Control', 'no-store');
     res.end(JSON.stringify(data));
   } catch (error) {
     console.warn('[box-course] json: Datenbankfehler', error?.code || error?.message || error);

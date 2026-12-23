@@ -10,6 +10,7 @@ import {
   boxFormatLabel,
   boxLocationLabel,
   buildBoxCoursePath,
+  buildBoxProgress,
   buildEmployerEmailTemplate,
   excerptText,
   formatBoxDateLong,
@@ -73,11 +74,21 @@ function ProgressBar({ progress }) {
 
 const INPUT_CLASS = 'mt-1 w-full rounded-xl border border-gray-300 px-3 py-2.5 focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/30';
 
+const SUBMIT_LABELS = {
+  reserve: 'Kostenlos reservieren',
+  pay: 'Weiter zur Zahlung (TWINT / Karte)',
+  waitlist: 'Auf die Warteliste',
+};
+
 /**
- * Reservierungsformular (CHF 0). Sendet an /api/box/reserve; der Server
- * rechnet den Preis und entscheidet über Warteliste und Bezahllink.
+ * Reservierungsformular. Sendet an /api/box/reserve; der Server rechnet den
+ * Preis und entscheidet über Warteliste und Bezahllink.
+ *  mode «reserve»: Kurs sammelt noch → kostenlos reservieren
+ *  mode «pay»:     Kurs findet statt → nach dem Absenden direkt zur Zahlung
+ *  mode «waitlist»: Kurs ist voll
  */
-function ReservationForm({ sourceRef, waitlist, onReserve }) {
+function ReservationForm({ sourceRef, mode, onReserve, onReserved, onNavigate }) {
+  const waitlist = mode === 'waitlist';
   const [form, setForm] = useState({ name: '', email: '', phone: '', company: '', website: '' });
   const [sending, setSending] = useState(false);
   const [error, setError] = useState('');
@@ -95,7 +106,12 @@ function ReservationForm({ sourceRef, waitlist, onReserve }) {
     setSending(true);
     const response = await onReserve({ ...form, name: form.name.trim(), email: form.email.trim() });
     setSending(false);
-    if (response?.ok) setResult(response);
+    if (response?.ok) {
+      setResult(response);
+      onReserved?.(response);
+      // Kurs findet schon statt: ohne Umweg weiter zu Stripe (TWINT/Karte).
+      if (mode === 'pay' && response.pay_url) (onNavigate || ((url) => window.location.assign(url)))(response.pay_url);
+    }
     else setError(response?.message || 'Die Reservierung hat nicht geklappt. Bitte versuche es erneut.');
   };
 
@@ -145,7 +161,7 @@ function ReservationForm({ sourceRef, waitlist, onReserve }) {
         <input id="box-res-website" tabIndex={-1} autoComplete="off" value={form.website} onChange={set('website')} />
       </div>
       <button type="submit" disabled={sending} className="w-full rounded-full bg-primary px-6 py-3 font-bold text-white hover:bg-orange-600 disabled:opacity-60">
-        {sending ? 'Wird gesendet…' : (waitlist ? 'Auf die Warteliste' : 'Kostenlos reservieren')}
+        {sending ? 'Wird gesendet…' : SUBMIT_LABELS[mode]}
       </button>
       {error && <p className="rounded-xl bg-orange-50 p-3 text-sm text-orange-900" role="alert">{error}</p>}
     </form>
@@ -158,13 +174,27 @@ const NOTICE_TONES = {
   warn: 'bg-amber-50 text-amber-900 border-amber-200',
 };
 
-export default function BoxCoursePage({ slug: slugProp, fetchImpl, onReserve }) {
+export default function BoxCoursePage({ slug: slugProp, fetchImpl, onReserve, onNavigate }) {
   const slug = useMemo(() => slugProp || getBoxSlugFromPath(), [slugProp]);
   const [ref] = useState(() => (slug ? resolveBoxRef(slug) : null));
   const [notice] = useState(() => getBoxPaymentNotice());
   const [state, setState] = useState(() => ({ status: slug ? 'loading' : 'not-found', data: null }));
   const [showForm, setShowForm] = useState(false);
+  const [reloadKey, setReloadKey] = useState(0);
   const reserve = onReserve || ((form) => submitBoxReservation({ slug, ref, form }, fetchImpl || window.fetch.bind(window)));
+
+  // Nach erfolgreicher Reservation: Fortschritt sofort lokal nachführen und
+  // danach die frischen Zahlen vom Server holen (kein Cache mehr).
+  const handleReserved = (result) => {
+    if (['reserved', 'payment_sent'].includes(result?.status)) {
+      setState((prev) => {
+        if (!prev.data) return prev;
+        const course = result.course_confirmed ? { ...prev.data.course, status: 'confirmed' } : prev.data.course;
+        return { ...prev, data: { ...prev.data, course, progress: buildBoxProgress(course, prev.data.progress.reserved + 1) } };
+      });
+    }
+    setReloadKey((k) => k + 1);
+  };
 
   useEffect(() => {
     let active = true;
@@ -186,7 +216,7 @@ export default function BoxCoursePage({ slug: slugProp, fetchImpl, onReserve }) 
       })
       .catch(() => { if (active) setState({ status: 'error', data: null }); });
     return () => { active = false; };
-  }, [slug, ref, fetchImpl]);
+  }, [slug, ref, fetchImpl, reloadKey]);
 
   const data = state.data;
 
@@ -228,6 +258,7 @@ export default function BoxCoursePage({ slug: slugProp, fetchImpl, onReserve }) 
   const { course, tutor, reviews, progress, price } = data;
   const isOnline = course.location_mode === 'online';
   const bookable = course.status === 'gathering' || course.status === 'confirmed';
+  const formMode = progress.full ? 'waitlist' : (course.status === 'confirmed' ? 'pay' : 'reserve');
   const pageUrl = `${BASE_URL}${buildBoxCoursePath(course.slug)}${data.via_ref && ref ? `?ref=${ref}` : ''}`;
   const employerTemplate = () => buildEmployerEmailTemplate(course, { priceLabel: price.label, url: pageUrl });
   const outcomes = (course.learning_outcomes || []).filter(Boolean);
@@ -278,13 +309,15 @@ export default function BoxCoursePage({ slug: slugProp, fetchImpl, onReserve }) 
                       className="mt-5 w-full rounded-full bg-primary px-6 py-3.5 text-lg font-bold text-white shadow-sm hover:bg-orange-600"
                       data-testid="box-reserve-button"
                     >
-                      {progress.full ? 'Auf die Warteliste setzen' : 'Platz kostenlos reservieren'}
+                      {{ waitlist: 'Auf die Warteliste setzen', pay: 'Jetzt mit TWINT oder Karte buchen', reserve: 'Platz kostenlos reservieren' }[formMode]}
                     </button>
                   )}
-                  {showForm && <ReservationForm sourceRef={price.sourceRef} waitlist={progress.full} onReserve={reserve} />}
+                  {showForm && <ReservationForm sourceRef={price.sourceRef} mode={formMode} onReserve={reserve} onReserved={handleReserved} onNavigate={onNavigate} />}
                   <p className="mt-3 flex gap-2 rounded-xl bg-emerald-50 p-3 text-sm text-emerald-900" data-testid="box-risk-promise">
                     <ShieldCheck className="mt-0.5 h-5 w-5 shrink-0" />
-                    <span><strong>CHF 0 Risiko:</strong> Du reservierst kostenlos. Bezahlt wird mit TWINT oder Karte erst, sobald genug Teilnehmende dabei sind.</span>
+                    {formMode === 'pay'
+                      ? <span><strong>Durchführung gesichert:</strong> Du bezahlst direkt mit TWINT oder Karte. Sagt die Kursleitung ab, erhältst du den vollen Betrag automatisch zurück.</span>
+                      : <span><strong>CHF 0 Risiko:</strong> Du reservierst kostenlos. Bezahlt wird mit TWINT oder Karte erst, sobald genug Teilnehmende dabei sind.</span>}
                   </p>
                 </>
               ) : (

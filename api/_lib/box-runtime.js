@@ -17,6 +17,26 @@ export function getBoxResend() {
   return key ? new Resend(key) : null;
 }
 
+/**
+ * Prüft den Stripe-Schlüssel, bevor Kurs-in-a-Box Geld bewegt.
+ * Ausserhalb von Production (Preview, lokal) ist ein Live-Schlüssel tabu:
+ * sonst würde eine Testbuchung echtes Geld abbuchen oder erstatten.
+ * @returns {null | { code: string, message: string }}
+ */
+export function getBoxStripeKeyProblem(env = process.env) {
+  const key = String(env.STRIPE_SECRET_KEY || '').trim();
+  if (!key) {
+    return { code: 'stripe_key_missing', message: 'STRIPE_SECRET_KEY ist für diese Umgebung nicht gesetzt.' };
+  }
+  if (env.VERCEL_ENV !== 'production' && key.startsWith('sk_live_')) {
+    return {
+      code: 'stripe_live_key_outside_production',
+      message: `In der Umgebung «${env.VERCEL_ENV || 'lokal'}» ist ein Stripe-Live-Schlüssel gesetzt. Bitte für Preview einen Test-Schlüssel (sk_test_…) hinterlegen.`,
+    };
+  }
+  return null;
+}
+
 export function sendJson(res, status, payload) {
   res.statusCode = status;
   res.setHeader('Content-Type', 'application/json; charset=utf-8');

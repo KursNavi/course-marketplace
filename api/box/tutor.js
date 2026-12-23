@@ -17,7 +17,14 @@ import {
   refreshBoxConnectStatus,
   startBoxConnectOnboarding,
 } from '../_lib/box-booking.js';
-import { authenticateBearer, getBoxResend, getBoxServiceClient, parseJsonBody, sendJson } from '../_lib/box-runtime.js';
+import {
+  authenticateBearer,
+  getBoxResend,
+  getBoxServiceClient,
+  getBoxStripeKeyProblem,
+  parseJsonBody,
+  sendJson,
+} from '../_lib/box-runtime.js';
 import { getStripeClient, logStripeError, toStripeClientMessage } from '../_lib/stripe.js';
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -48,6 +55,11 @@ export default async function handler(req, res) {
     const user = await authenticateBearer(req, supabase);
     if (!user) return sendJson(res, 401, { error: 'Bitte melde dich an.' });
     const body = parseJsonBody(req);
+    const keyProblem = getBoxStripeKeyProblem();
+    if (keyProblem) {
+      console.error('[box-tutor] Stripe-Konfiguration', keyProblem.code, keyProblem.message);
+      return sendJson(res, 503, { error: `Stripe ist in dieser Umgebung nicht richtig eingerichtet: ${keyProblem.message}`, code: keyProblem.code });
+    }
     const ctx = { supabase, stripe: getStripeClient(), resend: getBoxResend(), baseUrl: getBaseUrl(req) };
 
     if (body.action === 'connect-onboarding' || body.action === 'connect-status') {
