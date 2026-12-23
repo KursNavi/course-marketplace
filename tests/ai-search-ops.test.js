@@ -1001,11 +1001,14 @@ describe('Statisch: keine Nebenwirkungen des Cron-Endpunkts, keine Kosten in der
   // Startseite verlinkt. Endpunkt, Laufsperre und die ai_search_*-Tabellen
   // bleiben unverändert; zum Reaktivieren genügt der Eintrag
   // { path: '/api/cron-ai-ops', schedule: '*/15 * * * *' } in vercel.json.
-  it('Vercel-Crons: die zwei bestehenden unverändert, Betriebs-Cron der KI-Suche pausiert', () => {
+  // Seit Sprint 3B dazu: der tägliche Kurs-in-a-Box-Job. Er antwortet ohne
+  // Schalter (Production) sofort mit «feature_disabled» — ohne Datenbank.
+  it('Vercel-Crons: die zwei bestehenden unverändert, Kurs-in-a-Box-Job dazu, Betriebs-Cron der KI-Suche pausiert', () => {
     const vercel = JSON.parse(readFileSync(path.join(ROOT, 'vercel.json'), 'utf8'));
     expect(vercel.crons).toEqual([
       { path: '/api/cron', schedule: '0 12 * * *' },
       { path: '/api/cron-lead-scoring', schedule: '0 2 1 * *' },
+      { path: '/api/box/cron-lifecycle', schedule: '0 7 * * *' },
     ]);
     // Der alte Endpunkt ohne Laufsperre bekommt keinen Zeitplan.
     expect(JSON.stringify(vercel.crons)).not.toMatch(/cron-ai-search/);

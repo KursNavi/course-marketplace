@@ -37,6 +37,18 @@ export function getBoxStripeKeyProblem(env = process.env) {
   return null;
 }
 
+/**
+ * Basis-URL für Links in Mails des täglichen Jobs. Vercel ruft Crons über die
+ * interne *.vercel.app-Adresse auf; in Production sollen Links aber immer auf
+ * die echte Domain zeigen.
+ */
+export function getBoxCronBaseUrl(req, getBaseUrl, env = process.env) {
+  if (env.VERCEL_ENV === 'production') {
+    return String(env.VITE_SITE_URL || env.SITE_URL || 'https://kursnavi.ch').trim().replace(/\/+$/, '');
+  }
+  return getBaseUrl(req);
+}
+
 export function sendJson(res, status, payload) {
   res.statusCode = status;
   res.setHeader('Content-Type', 'application/json; charset=utf-8');

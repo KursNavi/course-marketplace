@@ -3,14 +3,16 @@ import { ArrowLeft, ShieldCheck, Scale, FileText, Undo2, BadgeCheck } from 'luci
 import { LEGAL_CONTENT } from '../lib/legalText';
 import { BASE_URL } from '../lib/siteConfig';
 import { isKursInABoxEnabled } from '../lib/kursInABox';
-import { buildAgbWithKursInABox } from '../lib/legalTextKursInABox';
+import { resolveLegalPage } from '../lib/legalTextKursInABox';
 
 const LegalPage = ({ pageKey, lang = 'de', setView }) => {
   const langData = LEGAL_CONTENT[lang] || LEGAL_CONTENT['de'];
-  // Kurs-in-a-Box (nur mit Schalter): AGB gegliedert in Teil A und Teil B.
-  const content = pageKey === 'agb' && isKursInABoxEnabled() && langData === LEGAL_CONTENT.de
-    ? buildAgbWithKursInABox(langData.agb)
-    : langData[pageKey];
+  // Kurs-in-a-Box (nur mit Schalter): AGB gegliedert in Teil A und Teil B,
+  // AGB und «Widerruf & Stornierung» in allen Sprachen ohne Plattform-Guthaben.
+  const content = resolveLegalPage(pageKey, langData, {
+    enabled: isKursInABoxEnabled(),
+    isGerman: langData === LEGAL_CONTENT.de,
+  });
 
   useEffect(() => {
     if (!content) return;

@@ -8,6 +8,7 @@
  *
  * Events: checkout.session.completed, checkout.session.async_payment_succeeded
  * (TWINT/asynchrone Zahlarten), checkout.session.async_payment_failed,
+ * charge.dispute.created/closed (Streitfall hält die Auszahlung zurück),
  * account.updated (Stripe-Connect-Onboarding der Kursleitung).
  * Idempotent: wiederholte Events ändern nichts und senden keine zweite Mail.
  */

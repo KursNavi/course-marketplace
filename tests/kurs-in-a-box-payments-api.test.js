@@ -30,7 +30,7 @@ const { default: reserveHandler } = await import('../api/box/reserve.js');
 const { default: payHandler } = await import('../api/box/pay.js');
 const { default: webhookHandler } = await import('../api/box/stripe-webhook.js');
 const { default: tutorHandler } = await import('../api/box/tutor.js');
-const { default: cronHandler } = await import('../api/box/cron.js');
+const { default: cronHandler } = await import('../api/box/cron-lifecycle.js');
 
 const COURSE = {
   id: 'course-1', tutor_id: 'tutor-1', slug: 'excel-abc12', title: 'Excel im Büro', location_mode: 'online',

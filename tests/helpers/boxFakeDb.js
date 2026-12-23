@@ -9,7 +9,11 @@ const nextId = (prefix) => `${prefix}-${String(++idCounter).padStart(4, '0')}`;
 
 const SEAT = ['reserved', 'payment_sent', 'paid'];
 const ACTIVE = ['reserved', 'payment_sent', 'paid', 'waitlist'];
-const UNIQUE = { box_bookings: ['stripe_payment_intent_id', 'payment_token_hash', 'certificate_hash', 'stripe_refund_id'] };
+const UNIQUE = {
+  box_bookings: ['stripe_payment_intent_id', 'payment_token_hash', 'certificate_hash', 'stripe_refund_id', 'review_token_hash'],
+  box_reviews: ['booking_id'],
+  box_courses: ['stripe_transfer_id'],
+};
 
 export function createBoxFakeDb(seed = {}) {
   const tables = {
@@ -17,9 +21,10 @@ export function createBoxFakeDb(seed = {}) {
     box_bookings: [],
     tutor_profiles: [],
     profiles: [],
+    box_reviews: [],
     ...Object.fromEntries(Object.entries(seed).filter(([k]) => !k.startsWith('__')).map(([k, v]) => [k, v.map((row) => ({ ...row }))])),
   };
-  const log = { updates: [], rpc: [] };
+  const log = { updates: [], rpc: [], inserts: [] };
   const users = seed.__users || {};
 
   function query(table) {
@@ -29,9 +34,24 @@ export function createBoxFakeDb(seed = {}) {
     let head = false;
     let returning = false;
     let single = false;
+    let limitTo = null;
+    let sortBy = null;
 
     const run = async () => {
-      const rows = (tables[table] || []).filter((row) => filters.every((f) => f(row)));
+      if (mode === 'insert') {
+        for (const column of UNIQUE[table] || []) {
+          if (values[column] != null && tables[table].some((other) => other[column] === values[column])) {
+            return { data: null, error: { code: '23505', message: `duplicate ${column}` } };
+          }
+        }
+        const row = { id: nextId(table), created_at: new Date().toISOString(), ...values };
+        tables[table].push(row);
+        log.inserts.push({ table, row });
+        return { data: returning ? { ...row } : null, error: null };
+      }
+      let rows = (tables[table] || []).filter((row) => filters.every((f) => f(row)));
+      if (sortBy && mode === 'select') rows = [...rows].sort((a, b) => (String(a[sortBy.c]) < String(b[sortBy.c]) ? -sortBy.dir : String(a[sortBy.c]) > String(b[sortBy.c]) ? sortBy.dir : 0));
+      if (limitTo != null && mode === 'select') rows = rows.slice(0, limitTo);
       if (mode === 'update') {
         for (const column of UNIQUE[table] || []) {
           if (values[column] == null) continue;
@@ -54,14 +74,17 @@ export function createBoxFakeDb(seed = {}) {
         return api;
       },
       update(v) { mode = 'update'; values = v; return api; },
+      insert(v) { mode = 'insert'; values = v; return api; },
+      is(c, v) { filters.push((r) => (v === null ? r[c] == null : r[c] === v)); return api; },
+      gte(c, v) { filters.push((r) => r[c] != null && r[c] >= v); return api; },
       eq(c, v) { filters.push((r) => r[c] === v); return api; },
       neq(c, v) { filters.push((r) => r[c] !== v); return api; },
       in(c, list) { filters.push((r) => list.includes(r[c])); return api; },
       lt(c, v) { filters.push((r) => r[c] != null && r[c] < v); return api; },
       gt(c, v) { filters.push((r) => r[c] != null && r[c] > v); return api; },
       lte(c, v) { filters.push((r) => r[c] != null && r[c] <= v); return api; },
-      order() { return api; },
-      limit() { return api; },
+      order(c, { ascending = true } = {}) { sortBy = { c, dir: ascending ? 1 : -1 }; return api; },
+      limit(n) { limitTo = n; return api; },
       maybeSingle() { single = true; return run(); },
       then(resolve, reject) { return run().then(resolve, reject); },
     };
@@ -82,7 +105,8 @@ export function createBoxFakeDb(seed = {}) {
     if (existing) {
       return { data: [{ out_booking_id: existing.id, out_status: existing.status, out_active_count: active, out_course_status: course.status, out_duplicate: true }], error: null };
     }
-    const status = active >= course.max_participants ? 'waitlist' : 'reserved';
+    const hasWaitlist = bookings.some((b) => b.status === 'waitlist');
+    const status = active >= course.max_participants || hasWaitlist ? 'waitlist' : 'reserved';
     const row = {
       id: nextId('bk'),
       course_id: course.id,
@@ -159,7 +183,7 @@ export function makeBooking(overrides = {}) {
 
 /** Stripe-Ersatz mit Protokoll. */
 export function createStripeFake() {
-  const state = { sessions: [], refunds: [], accounts: [], accountLinks: [], retrieved: {}, refundError: null };
+  const state = { sessions: [], refunds: [], accounts: [], accountLinks: [], retrieved: {}, refundError: null, transfers: [], existingTransfers: [], transferError: null };
   const stripe = {
     state,
     checkout: {
@@ -186,6 +210,16 @@ export function createStripeFake() {
     accounts: {
       create: async (params) => { state.accounts.push(params); return { id: 'acct_new' }; },
       retrieve: async (id) => state.retrieved[id] || { id, details_submitted: false, payouts_enabled: false },
+    },
+    transfers: {
+      create: async (params, options) => {
+        if (state.transferError) throw state.transferError;
+        const transfer = { id: `tr_${state.transfers.length + 1}`, ...params, reversed: false };
+        state.transfers.push({ params, options });
+        state.existingTransfers.push(transfer);
+        return transfer;
+      },
+      list: async ({ transfer_group }) => ({ data: state.existingTransfers.filter((t) => t.transfer_group === transfer_group) }),
     },
     accountLinks: {
       create: async (params) => { state.accountLinks.push(params); return { url: 'https://connect.stripe.test/onboarding' }; },

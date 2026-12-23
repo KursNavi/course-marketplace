@@ -32,10 +32,13 @@ import {
   sendBoxEmail,
 } from './box-booking-emails.js';
 import { formatBoxDateLong, normalizeBoxRef, normalizeBoxSlug } from '../../src/lib/boxCoursePublic.js';
+import { buildBoxReceiptPdf, receiptNumber } from './box-documents.js';
 
 export const BOX_PRODUCT_TYPE = 'kurs_in_a_box';
 export const BOX_PAYMENT_LINK_HOURS = 48;
 export const BOX_CONFIRM_WINDOW_DAYS = 30;
+/** Erinnerung mit Zugang: bis 48h vor Kursbeginn. */
+export const BOX_REMINDER_WINDOW_HOURS = 48;
 
 const MINUTE = 60 * 1000;
 const HOUR = 60 * MINUTE;
@@ -45,6 +48,7 @@ const COURSE_COLUMNS = [
   'id', 'tutor_id', 'slug', 'title', 'location_mode', 'location_text', 'canton', 'start_at',
   'duration_minutes', 'confirm_deadline', 'min_participants', 'max_participants', 'tutor_price_chf',
   'buyer_service_fee_pct', 'display_price_chf', 'tutor_fee_pct', 'byos_fee_pct', 'byos_ref_code', 'status',
+  'learning_outcomes',
 ].join(', ');
 
 const BOOKING_COLUMNS = [
@@ -52,6 +56,7 @@ const BOOKING_COLUMNS = [
   'applied_total_chf', 'tutor_payout_chf', 'platform_fee_chf', 'buyer_fee_chf',
   'stripe_checkout_session_id', 'stripe_payment_intent_id', 'stripe_transfer_id', 'stripe_refund_id',
   'payment_link_expires_at', 'paid_at', 'certificate_hash',
+  'reminder_sent_at', 'followup_sent_at', 'disputed_at', 'created_at',
 ].join(', ');
 
 const nowOf = (ctx) => (ctx.now ? ctx.now() : new Date());
@@ -185,10 +190,10 @@ async function loadBooking(supabase, column, value) {
   return data || null;
 }
 
-async function loadTutorContact(supabase, tutorId) {
+export async function loadTutorContact(supabase, tutorId) {
   const { data } = await supabase
     .from('tutor_profiles')
-    .select('id, user_id, display_name')
+    .select('id, user_id, display_name, address_line, postal_code, city, stripe_connect_account_id, stripe_onboarding_complete')
     .eq('id', tutorId)
     .maybeSingle();
   if (!data) return null;
@@ -206,7 +211,7 @@ async function loadTutorContact(supabase, tutorId) {
  * Bedingtes Update (nur wenn noch «reserved») → nie doppelt.
  * @returns {Promise<Record<string,string>>} booking_id → Bezahllink
  */
-export async function issueBoxPaymentLinks(ctx, course, { onlyBookingId } = {}) {
+export async function issueBoxPaymentLinks(ctx, course, { onlyBookingId, variant } = {}) {
   const { supabase, resend, baseUrl } = ctx;
   let query = supabase.from('box_bookings').select(BOOKING_COLUMNS).eq('course_id', course.id).eq('status', 'reserved');
   if (onlyBookingId) query = query.eq('id', onlyBookingId);
@@ -237,13 +242,13 @@ export async function issueBoxPaymentLinks(ctx, course, { onlyBookingId } = {}) 
 
     const payUrl = buildBoxPayUrl(baseUrl, token);
     links[booking.id] = payUrl;
-    await sendBoxEmail(resend, 'box-payment-link', booking.buyer_email, buildPaymentLinkEmail({ booking, course, payUrl, expiresAt }));
+    await sendBoxEmail(resend, 'box-payment-link', booking.buyer_email, buildPaymentLinkEmail({ booking, course, payUrl, expiresAt, variant }));
   }
   return links;
 }
 
 /** gathering → confirmed (bedingt). true, wenn DIESER Aufruf umgeschaltet hat. */
-async function markCourseConfirmed(supabase, courseId) {
+export async function markCourseConfirmed(supabase, courseId) {
   const { data, error } = await supabase
     .from('box_courses')
     .update({ status: 'confirmed' })
@@ -569,9 +574,31 @@ export async function processBoxPaidSession(ctx, session) {
   }
 
   if (course) {
-    await sendBoxEmail(resend, 'box-payment-confirmation', booking.buyer_email, buildPaymentConfirmationEmail({
-      booking, course, courseUrl: buildBoxCourseUrl(baseUrl, course.slug),
-    }));
+    const paidBooking = { ...booking, status: 'paid', paid_at: now.toISOString() };
+    const tutor = await loadTutorContact(supabase, course.tutor_id).catch(() => null);
+    let attachments = [];
+    try {
+      const pdf = await buildBoxReceiptPdf({ booking: paidBooking, course, tutor });
+      attachments = [{ filename: `Quittung-KursNavi-${receiptNumber(paidBooking)}.pdf`, content: pdf }];
+    } catch (pdfError) {
+      console.error('[box-webhook] Quittung konnte nicht erstellt werden', booking.id, pdfError?.message || pdfError);
+    }
+    // Zahlung kurz vor Kursbeginn: Zugang gleich mitschicken (die Erinnerung
+    // des täglichen Jobs käme sonst womöglich zu spät).
+    let access = null;
+    const msUntilStart = Date.parse(course.start_at) - now.getTime();
+    if (msUntilStart > 0 && msUntilStart <= BOX_REMINDER_WINDOW_HOURS * HOUR) {
+      access = await loadBoxCourseAccess(supabase, course.id).catch(() => null);
+    }
+    const sent = await sendBoxEmail(resend, 'box-payment-confirmation', booking.buyer_email, {
+      ...buildPaymentConfirmationEmail({
+        booking: paidBooking, course, courseUrl: buildBoxCourseUrl(baseUrl, course.slug), access, receiptAttached: attachments.length > 0,
+      }),
+      attachments,
+    });
+    if (sent && access) {
+      await supabase.from('box_bookings').update({ reminder_sent_at: now.toISOString() }).eq('id', booking.id).is('reminder_sent_at', null);
+    }
   }
   return { status: 200, body: { received: true, paid: true } };
 }
@@ -600,6 +627,18 @@ export async function processBoxWebhookEvent(ctx, event) {
     return { status: 200, body: { received: true, failed: true } };
   }
 
+  // Streitfall (Chargeback): Auszahlung für den Kurs zurückhalten.
+  if ((type === 'charge.dispute.created' || type === 'charge.dispute.closed') && object?.payment_intent) {
+    const paymentIntentId = typeof object.payment_intent === 'string' ? object.payment_intent : object.payment_intent.id;
+    const open = type === 'charge.dispute.created' || object.status !== 'won';
+    const { error } = await ctx.supabase
+      .from('box_bookings')
+      .update({ disputed_at: open ? nowOf(ctx).toISOString() : null })
+      .eq('stripe_payment_intent_id', paymentIntentId);
+    if (error) throw error;
+    return { status: 200, body: { received: true, dispute: open ? 'open' : 'resolved' } };
+  }
+
   if (type === 'account.updated' && object?.id) {
     const { error } = await ctx.supabase
       .from('tutor_profiles')
@@ -622,7 +661,7 @@ export async function processBoxWebhookEvent(ctx, event) {
  * aktiven Buchungen werden storniert, alle erhalten eine Absage-Mail.
  * Mehrfach aufrufbar: Ein zweiter Aufruf holt fehlgeschlagene Erstattungen nach.
  */
-export async function cancelBoxCourse(ctx, course) {
+export async function cancelBoxCourse(ctx, course, { reason } = {}) {
   const { supabase, stripe, resend, baseUrl } = ctx;
   if (!['gathering', 'confirmed', 'cancelled'].includes(course.status)) {
     return { status: 409, body: { error: 'Dieser Kurs kann nicht mehr abgesagt werden.' } };
@@ -663,7 +702,7 @@ export async function cancelBoxCourse(ctx, course) {
         }).eq('id', booking.id).eq('status', 'paid');
         if (updateError) throw updateError;
         result.refunded += 1;
-        await sendBoxEmail(resend, 'box-cancel-refund', booking.buyer_email, buildCancellationEmail({ booking, course, refunded: true, searchUrl }));
+        await sendBoxEmail(resend, 'box-cancel-refund', booking.buyer_email, buildCancellationEmail({ booking, course, refunded: true, searchUrl, reason }));
       } catch (refundError) {
         console.error('[box-cancel] Rückerstattung fehlgeschlagen', booking.id, refundError?.message || refundError);
         result.failed.push({ id: booking.id, name: booking.buyer_name, reason: 'Rückerstattung fehlgeschlagen' });
@@ -680,7 +719,7 @@ export async function cancelBoxCourse(ctx, course) {
       continue;
     }
     result.cancelled += 1;
-    await sendBoxEmail(resend, 'box-cancel', booking.buyer_email, buildCancellationEmail({ booking, course, refunded: false, searchUrl }));
+    await sendBoxEmail(resend, 'box-cancel', booking.buyer_email, buildCancellationEmail({ booking, course, refunded: false, searchUrl, reason }));
   }
 
   return { status: result.failed.length ? 207 : 200, body: { ok: result.failed.length === 0, ...result } };
@@ -734,64 +773,22 @@ export async function refreshBoxConnectStatus(ctx, { tutor }) {
   return { connected: true, onboardingComplete: complete };
 }
 
-// ---------------------------------------------------------------------------
-// 5. Täglicher Job: Kurse ins 30-Tage-Fenster, abgelaufene Links
-// ---------------------------------------------------------------------------
-
-/**
- * Kurse, deren Mindestzahl schon früher erreicht war, rutschen irgendwann ins
- * 30-Tage-Fenster — auch ohne neue Reservation. Der Job bestätigt sie und
- * verschickt die Bezahllinks. Abgelaufene 48h-Links werden «expired».
- */
-export async function runBoxDailyJobs(ctx) {
-  const { supabase } = ctx;
-  const now = nowOf(ctx);
-  const windowEnd = new Date(now.getTime() + BOX_CONFIRM_WINDOW_DAYS * DAY).toISOString();
-  const summary = { confirmed: 0, linksSent: 0, expired: 0 };
-
-  const { data: expired, error: expireError } = await supabase
-    .from('box_bookings')
-    .update({ status: 'expired' })
-    .eq('status', 'payment_sent')
-    .lt('payment_link_expires_at', now.toISOString())
-    .select('id');
-  if (expireError) throw expireError;
-  summary.expired = expired?.length || 0;
-
-  const { data: courses, error } = await supabase
+/** Zugang zum Kurs (Meeting-Link bzw. Ort) — nur für bezahlte Personen verwenden. */
+export async function loadBoxCourseAccess(supabase, courseId) {
+  const { data, error } = await supabase
     .from('box_courses')
-    .select(COURSE_COLUMNS)
-    .eq('status', 'gathering')
-    .gt('start_at', now.toISOString())
-    .lte('start_at', windowEnd);
+    .select('meeting_link_hidden, location_text')
+    .eq('id', courseId)
+    .maybeSingle();
   if (error) throw error;
-
-  for (const course of courses || []) {
-    const { count, error: countError } = await supabase
-      .from('box_bookings')
-      .select('id', { count: 'exact', head: true })
-      .eq('course_id', course.id)
-      .in('status', ['reserved', 'payment_sent', 'paid']);
-    if (countError) throw countError;
-    if (!shouldConfirmBoxCourse(course, count || 0, now)) continue;
-    if (!(await markCourseConfirmed(supabase, course.id))) continue;
-    summary.confirmed += 1;
-    const links = await issueBoxPaymentLinks(ctx, { ...course, status: 'confirmed' });
-    summary.linksSent += Object.keys(links).length;
-  }
-
-  // Nachholen: «reserved» in bereits bestätigten Kursen hat noch keinen Link.
-  const { data: confirmedCourses, error: confirmedError } = await supabase
-    .from('box_courses')
-    .select(COURSE_COLUMNS)
-    .eq('status', 'confirmed')
-    .gt('start_at', now.toISOString());
-  if (confirmedError) throw confirmedError;
-  for (const course of confirmedCourses || []) {
-    const links = await issueBoxPaymentLinks(ctx, course);
-    summary.linksSent += Object.keys(links).length;
-  }
-  return summary;
+  return { meetingLink: data?.meeting_link_hidden || null, locationText: data?.location_text || null };
 }
 
-export { COURSE_COLUMNS as BOX_SERVER_COURSE_COLUMNS, loadCourseBy as loadBoxCourseBy };
+export {
+  BOOKING_COLUMNS as BOX_SERVER_BOOKING_COLUMNS,
+  COURSE_COLUMNS as BOX_SERVER_COURSE_COLUMNS,
+  loadBooking as loadBoxBookingBy,
+  loadCourseBy as loadBoxCourseBy,
+  nowOf as boxNowOf,
+  refundPayment as refundBoxPayment,
+};

@@ -20,13 +20,13 @@ import {
   refreshBoxConnectStatus,
   reserveBoxBooking,
   resolveBoxSourceRef,
-  runBoxDailyJobs,
   shouldConfirmBoxCourse,
   startBoxCheckout,
   startBoxConnectOnboarding,
   validateReservationInput,
 } from '../api/_lib/box-booking.js';
 import { createBoxFakeDb, createStripeFake, makeBooking } from './helpers/boxFakeDb.js';
+import { runBoxLifecycle } from '../api/_lib/box-lifecycle.js';
 
 const NOW = new Date('2027-01-10T10:00:00.000Z');
 const BASE = 'https://preview.kursnavi.test';
@@ -251,7 +251,7 @@ describe('Mindestzahl-Trigger und 48h-Bezahllinks', () => {
     expect(result.body).toMatchObject({ status: 'reserved', pay_url: null });
     db.from = originalFrom;
     mails.length = 0;
-    expect((await runBoxDailyJobs(ctx)).linksSent).toBe(1);
+    expect((await runBoxLifecycle(ctx)).summary.confirmReady.linksSent).toBe(1);
     expect(bookingsOf()[0].status).toBe('payment_sent');
     expect(mails[0].subject).toContain('jetzt bezahlen');
   });
@@ -271,13 +271,16 @@ describe('Mindestzahl-Trigger und 48h-Bezahllinks', () => {
         makeBooking({ course_id: 'other', buyer_email: 'x@example.ch', status: 'payment_sent', payment_link_expires_at: '2027-01-09T10:00:00.000Z' }),
       ],
     });
-    const summary = await runBoxDailyJobs(ctx);
-    expect(summary).toEqual({ confirmed: 1, linksSent: 3, expired: 1 });
+    const { summary } = await runBoxLifecycle(ctx);
+    expect(summary.confirmReady).toEqual({ confirmed: 1, linksSent: 3 });
+    expect(summary.expireAndPromote).toEqual({ expired: 1, promoted: 0 });
     expect(courseRow().status).toBe('confirmed');
     expect(bookingsOf().find((b) => b.buyer_email === 'x@example.ch').status).toBe('expired');
     // Zweiter Lauf: nichts doppelt
     mails.length = 0;
-    expect(await runBoxDailyJobs(ctx)).toEqual({ confirmed: 0, linksSent: 0, expired: 0 });
+    const again = (await runBoxLifecycle(ctx)).summary;
+    expect(again.confirmReady).toEqual({ confirmed: 0, linksSent: 0 });
+    expect(again.expireAndPromote).toEqual({ expired: 0, promoted: 0 });
     expect(mails).toHaveLength(0);
   });
 });
