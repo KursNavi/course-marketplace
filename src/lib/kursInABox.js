@@ -288,5 +288,10 @@ export function buildBoxCourseRow(course, { tutorId, status = 'gathering', slug 
   };
 }
 
-/** Öffentliche Spalten von box_courses (meeting_link_hidden ist bewusst NICHT dabei). */
-export const BOX_COURSE_PUBLIC_COLUMNS = 'id, slug, title, status, start_at, display_price_chf, tutor_price_chf, byos_ref_code, min_participants, max_participants, description, learning_outcomes, duration_minutes, location_mode, location_text';
+/**
+ * Öffentliche Spalten von box_courses. Bewusst NICHT dabei:
+ *  - meeting_link_hidden (nie öffentlich)
+ *  - byos_ref_code (seit 20261223130000 nicht mehr lesbar; die eigenen Codes
+ *    liefert fetchMyBoxRefCodes / RPC get_my_box_course_ref_codes)
+ */
+export const BOX_COURSE_PUBLIC_COLUMNS = 'id, slug, title, status, start_at, display_price_chf, tutor_price_chf, min_participants, max_participants, description, learning_outcomes, duration_minutes, location_mode, location_text';

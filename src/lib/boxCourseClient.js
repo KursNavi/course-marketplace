@@ -1,8 +1,19 @@
 /**
  * Kurs-in-a-Box: Browser-Helfer für die Kursseite /k/<slug>.
  */
+import { supabase } from './supabase';
 import { readSession, writeSession } from './safeStorage';
 import { BOX_REF_STORAGE_PREFIX, normalizeBoxRef } from './boxCoursePublic';
+
+/**
+ * Empfehlungscodes der EIGENEN Kurse (RPC, nur angemeldete Kursleitung).
+ * @returns {Promise<Record<string, string>>} course_id → byos_ref_code
+ */
+export async function fetchMyBoxRefCodes() {
+  const { data, error } = await supabase.rpc('get_my_box_course_ref_codes');
+  if (error) throw error;
+  return Object.fromEntries((data || []).map((row) => [row.course_id, row.byos_ref_code]));
+}
 
 /** Slug aus /k/<slug> lesen. */
 export function getBoxSlugFromPath(pathname = window.location.pathname) {

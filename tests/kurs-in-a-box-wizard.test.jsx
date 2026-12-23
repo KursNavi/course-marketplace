@@ -48,7 +48,7 @@ const tutorRow = {
 };
 const courseRow = {
   id: 'c1', slug: 'excel-abc12', title: 'Excel im Büro', status: 'gathering', start_at: '2027-02-01T17:00:00Z',
-  display_price_chf: 214, tutor_price_chf: 200, byos_ref_code: 'abc', min_participants: 4, max_participants: 10,
+  display_price_chf: 214, tutor_price_chf: 200, min_participants: 4, max_participants: 10,
 };
 
 describe('Wizard /kurs-erstellen', () => {

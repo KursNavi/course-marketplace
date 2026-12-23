@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Download, ExternalLink, Link2, Linkedin, Loader, MessageCircle, QrCode } from 'lucide-react';
 import { supabase } from '../lib/supabase';
 import { BASE_URL } from '../lib/siteConfig';
@@ -9,6 +9,7 @@ import {
   buildBoxWhatsAppMessage,
 } from '../lib/boxCoursePublic';
 import { BOX_FEES } from '../lib/kursInABox';
+import { fetchMyBoxRefCodes } from '../lib/boxCourseClient';
 import BoxCopyButton from './BoxCopyButton';
 
 /** Flyer als PDF vom Server holen und herunterladen (nur eigene Kurse). */
@@ -46,14 +47,30 @@ function ShareBlock({ icon: Icon, title, children }) {
 
 /**
  * Werbe-Paket: persönlicher Link, LinkedIn-Post, WhatsApp-Nachricht, QR-Flyer.
- * `course` braucht slug, title, description, learning_outcomes, start_at,
- * duration_minutes, location_mode, location_text, tutor_price_chf, byos_ref_code.
+ * `course` braucht id, slug, title, description, learning_outcomes, start_at,
+ * duration_minutes, location_mode, location_text, tutor_price_chf.
+ * Der Empfehlungscode ist nicht öffentlich lesbar und wird über
+ * get_my_box_course_ref_codes geholt (nur eigene Kurse).
  */
 export default function BoxShareKit({ course, baseUrl = BASE_URL }) {
   const [flyerState, setFlyerState] = useState({ loading: null, error: '' });
-  const link = buildBoxTrackingLink(baseUrl, course.slug, course.byos_ref_code);
-  const linkedInPost = buildBoxLinkedInPost(course, link);
-  const whatsApp = buildBoxWhatsAppMessage(course, link);
+  const [refState, setRefState] = useState({ status: 'loading', code: null });
+
+  useEffect(() => {
+    let active = true;
+    fetchMyBoxRefCodes()
+      .then((codes) => {
+        if (!active) return;
+        const code = codes[course.id];
+        setRefState(code ? { status: 'ready', code } : { status: 'error', code: null });
+      })
+      .catch(() => { if (active) setRefState({ status: 'error', code: null }); });
+    return () => { active = false; };
+  }, [course.id]);
+
+  const link = refState.code ? buildBoxTrackingLink(baseUrl, course.slug, refState.code) : '';
+  const linkedInPost = link ? buildBoxLinkedInPost(course, link) : '';
+  const whatsApp = link ? buildBoxWhatsAppMessage(course, link) : '';
 
   const onFlyer = async (size) => {
     setFlyerState({ loading: size, error: '' });
@@ -75,6 +92,15 @@ export default function BoxShareKit({ course, baseUrl = BASE_URL }) {
       </p>
 
       <div className="mt-4 grid gap-3">
+        {refState.status === 'loading' && (
+          <p className="flex items-center gap-2 text-sm text-gray-600" data-testid="box-share-loading"><Loader className="h-4 w-4 animate-spin" /> Dein persönlicher Link wird geladen …</p>
+        )}
+        {refState.status === 'error' && (
+          <p className="rounded-xl bg-red-50 p-3 text-sm text-red-700" role="alert" data-testid="box-share-error">
+            Dein persönlicher Link konnte gerade nicht geladen werden. Bitte lade die Seite neu. Der QR-Flyer funktioniert trotzdem.
+          </p>
+        )}
+        {refState.status === 'ready' && (<>
         <ShareBlock icon={Link2} title="Dein persönlicher Link">
           <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
             <input readOnly value={link} onFocus={(e) => e.target.select()} className="min-w-0 flex-1 rounded-lg border border-gray-200 bg-gray-50 px-3 py-2 font-mono text-xs text-gray-800" data-testid="box-share-link" aria-label="Persönlicher Link" />
@@ -99,6 +125,7 @@ export default function BoxShareKit({ course, baseUrl = BASE_URL }) {
             </a>
           </div>
         </ShareBlock>
+        </>)}
 
         <ShareBlock icon={QrCode} title="QR-Flyer für Coworking, Café oder Quartierladen">
           <p className="text-xs text-gray-600">PDF mit Kurstitel, Datum, Preis, Kurzbeschreibung und grossem QR-Code auf deinen persönlichen Link.</p>
