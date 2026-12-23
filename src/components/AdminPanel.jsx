@@ -5,6 +5,8 @@ import { PLANS } from '../lib/plans';
 import { formatPriceCHF } from '../lib/formatPrice';
 import AdminCategoryManager from './AdminCategoryManager';
 import AdminLeadAnalytics from './admin/AdminLeadAnalytics';
+import AdminBoxTutors from './admin/AdminBoxTutors';
+import { isKursInABoxEnabled } from '../lib/kursInABox';
 
 const AdminPanel = ({ t, courses, showNotification, fetchCourses, setView, user, onImpersonate, handleEditCourse }) => {
     const isAuthenticated = user?.role === 'admin';
@@ -105,7 +107,7 @@ const AdminPanel = ({ t, courses, showNotification, fetchCourses, setView, user,
         // Die Lead-Analyse lädt ihre Daten selbst über die eigene Admin-API.
         // Ohne diese Bedingung würde beim Öffnen des Tabs zusätzlich die
         // komplette Profilliste geladen, die dort gar nicht angezeigt wird.
-        if (isAuthenticated && activeTab !== 'lead-analytics') {
+        if (isAuthenticated && activeTab !== 'lead-analytics' && activeTab !== 'box-tutors') {
             fetchProfiles();
         }
     }, [isAuthenticated, fetchProfiles, activeTab]);
@@ -363,6 +365,11 @@ const AdminPanel = ({ t, courses, showNotification, fetchCourses, setView, user,
                     <button onClick={() => setActiveTab('lead-analytics')} className={`px-6 py-2 rounded-full font-bold transition flex items-center gap-2 ${activeTab === 'lead-analytics' ? 'bg-blue-600 text-white' : 'bg-white text-gray-600 shadow-sm'}`}>
                         <BarChart3 className="w-4 h-4" /> Lead-Analyse
                     </button>
+                    {isKursInABoxEnabled() && (
+                        <button onClick={() => setActiveTab('box-tutors')} data-testid="admin-tab-box-tutors" className={`px-6 py-2 rounded-full font-bold transition flex items-center gap-2 ${activeTab === 'box-tutors' ? 'bg-emerald-600 text-white' : 'bg-white text-gray-600 shadow-sm'}`}>
+                            <UserCheck className="w-4 h-4" /> Kurs-in-a-Box Tutoren
+                        </button>
+                    )}
                     <button onClick={() => setView('admin-blog')} className="px-6 py-2 rounded-full font-bold transition flex items-center gap-2 bg-orange-100 text-orange-800 border border-orange-200 shadow-sm hover:bg-orange-200">
                         <FileText className="w-4 h-4" /> Blog Manager
                     </button>
@@ -382,6 +389,10 @@ const AdminPanel = ({ t, courses, showNotification, fetchCourses, setView, user,
                     nicht mit Kennzahlen überladen wird. */}
                 {activeTab === 'lead-analytics' && (
                     <AdminLeadAnalytics showNotification={showNotification} />
+                )}
+
+                {activeTab === 'box-tutors' && isKursInABoxEnabled() && (
+                    <AdminBoxTutors showNotification={showNotification} />
                 )}
 
                 {/* Search & Page Size Controls (for teachers and students tabs) */}
@@ -414,7 +425,7 @@ const AdminPanel = ({ t, courses, showNotification, fetchCourses, setView, user,
                 )}
 
                 {/* Other Tabs - Table View */}
-                {activeTab !== 'categories' && activeTab !== 'lead-analytics' && (<>
+                {activeTab !== 'categories' && activeTab !== 'lead-analytics' && activeTab !== 'box-tutors' && (<>
                 <div className="bg-white rounded-xl shadow-sm border border-gray-200 overflow-hidden">
                     {(activeTab === 'courses' ? coursesLoading : loading) ? (
                         <div className="p-12 text-center"><Loader className="animate-spin mx-auto w-8 h-8 text-blue-600" /></div>

@@ -7,6 +7,7 @@
  */
 
 import { writeStored } from './safeStorage';
+import { formatChf } from './boxCoursePublic.js';
 
 /** Browser-Schalter. */
 export function isKursInABoxEnabled(env = import.meta.env) {
@@ -91,16 +92,8 @@ export function calculateBoxPricing(tutorPriceChf, fees = BOX_FEES) {
   };
 }
 
-/** "CHF 214" bzw. "CHF 192.50" (Schweizer Tausendertrennung). */
-export function formatChf(value) {
-  const num = Number(value);
-  if (!Number.isFinite(num)) return 'CHF –';
-  const hasCents = Math.round(num * 100) % 100 !== 0;
-  return `CHF ${num.toLocaleString('de-CH', {
-    minimumFractionDigits: hasCents ? 2 : 0,
-    maximumFractionDigits: 2,
-  })}`;
-}
+// formatChf liegt in boxCoursePublic.js (auch vom Server nutzbar).
+export { formatChf };
 
 /** KI-Preisvorschlag auf den fairen Bereich CHF 190–250 begrenzen, in 10er-Schritten. */
 export function clampSuggestedPrice(value) {
@@ -295,5 +288,10 @@ export function buildBoxCourseRow(course, { tutorId, status = 'gathering', slug 
   };
 }
 
-/** Öffentliche Spalten von box_courses (meeting_link_hidden ist bewusst NICHT dabei). */
-export const BOX_COURSE_PUBLIC_COLUMNS = 'id, slug, title, status, start_at, display_price_chf, tutor_price_chf, byos_ref_code, min_participants, max_participants';
+/**
+ * Öffentliche Spalten von box_courses. Bewusst NICHT dabei:
+ *  - meeting_link_hidden (nie öffentlich)
+ *  - byos_ref_code (seit 20261223130000 nicht mehr lesbar; die eigenen Codes
+ *    liefert fetchMyBoxRefCodes / RPC get_my_box_course_ref_codes)
+ */
+export const BOX_COURSE_PUBLIC_COLUMNS = 'id, slug, title, status, start_at, display_price_chf, tutor_price_chf, min_participants, max_participants, description, learning_outcomes, duration_minutes, location_mode, location_text';
