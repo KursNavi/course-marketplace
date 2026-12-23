@@ -130,6 +130,7 @@ const TeacherHub = lazyWithRetry(() => import('./components/TeacherHub'));
 const KursAnbietenPage = lazyWithRetry(() => import('./components/KursAnbietenPage'));
 const MerkblattKursleiterPage = lazyWithRetry(() => import('./components/MerkblattKursleiterPage'));
 const KursInABoxWizard = lazyWithRetry(() => import('./components/KursInABoxWizard'));
+const BoxCoursePage = lazyWithRetry(() => import('./components/BoxCoursePage'));
 const TeacherProfileView = lazyWithRetry(() => import('./components/TeacherProfileView'));
 const Dashboard = lazyWithRetry(() => import('./components/Dashboard'));
 const TeacherForm = lazyWithRetry(() => import('./components/TeacherForm'));
@@ -338,6 +339,10 @@ export default function KursNaviPro() {  // 1. Initial State Logic
       };
       if (kursInABoxRoutes[path]) {
           return isKursInABoxEnabled() ? kursInABoxRoutes[path] : 'not-found';
+      }
+      // Öffentliche Kurs-in-a-Box-Kursseite /k/<slug>
+      if (/^\/k\/[^/]+\/?$/.test(path)) {
+          return isKursInABoxEnabled() ? 'box-course' : 'not-found';
       }
 
       // KI-SUCHE (Preview): ausserhalb von Vorschauadressen wie eine unbekannte Seite
@@ -2869,6 +2874,7 @@ useEffect(() => {
       {view === 'kurs-anbieten' && <KursAnbietenPage user={user} />}
       {view === 'merkblatt-kursleiter' && <MerkblattKursleiterPage />}
       {view === 'box-wizard' && <KursInABoxWizard user={user} showNotification={showNotification} />}
+      {view === 'box-course' && <BoxCoursePage key={routePath.split('?')[0]} />}
       {view === 'teacher-profile' && selectedTeacher && ( <TeacherProfileView teacher={selectedTeacher} courses={publishedCourses} setView={setView} setSelectedCourse={setSelectedCourse} t={t} getCatLabel={getCatLabel} /> )}
       {view === 'how-it-works' && <HowItWorksPage t={t} setView={setView} />}
       {view === 'ai-search' && <AiSearchView user={user} setView={setView} />}

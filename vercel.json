@@ -50,6 +50,9 @@
     "api/course-redirect.js": {
       "includeFiles": "dist/index.html"
     },
+    "api/box-course.js": {
+      "includeFiles": "dist/index.html"
+    },
     "api/ai-search.js": {
       "maxDuration": 90
     },
@@ -76,6 +79,10 @@
     {
       "source": "/api/(.*)",
       "destination": "/api/$1"
+    },
+    {
+      "source": "/k/:slug",
+      "destination": "/api/box-course?format=html&slug=:slug"
     },
     {
       "source": "/thema/:segment/:slug",

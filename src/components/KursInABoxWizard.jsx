@@ -1,9 +1,11 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
-  ArrowLeft, ArrowRight, CheckCircle, FileText, Loader, Sparkles, Upload,
+  ArrowLeft, ArrowRight, Camera, CheckCircle, ExternalLink, FileText, Loader, Sparkles, Upload,
 } from 'lucide-react';
 import { supabase } from '../lib/supabase';
 import BoxPriceCalculator from './BoxPriceCalculator';
+import BoxShareKit from './BoxShareKit';
+import { buildBoxCoursePath } from '../lib/boxCoursePublic';
 import {
   BOX_COURSE_PUBLIC_COLUMNS,
   BOX_DEFAULTS,
@@ -44,6 +46,29 @@ function formatDuration(minutes) {
   const h = Math.floor(m / 60);
   const rest = m % 60;
   return rest ? `${h} Std. ${rest} Min.` : `${h} Std.`;
+}
+
+/** Foto verkleinern und über den Server hochladen (öffentlich auf /k/<slug>). */
+async function uploadTutorPhoto(file) {
+  if (!/^image\/(jpeg|png|webp)$/.test(file.type)) throw new Error('Bitte ein Foto als JPG, PNG oder WebP wählen.');
+  const { default: imageCompression } = await import('browser-image-compression');
+  const small = await imageCompression(file, { maxSizeMB: 0.4, maxWidthOrHeight: 600, useWebWorker: true });
+  const imageBase64 = await new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result));
+    reader.onerror = () => reject(new Error('Das Foto konnte nicht gelesen werden.'));
+    reader.readAsDataURL(small);
+  });
+  const { data: { session } } = await supabase.auth.getSession();
+  const ext = file.type === 'image/png' ? 'png' : file.type === 'image/webp' ? 'webp' : 'jpg';
+  const response = await fetch('/api/box-course', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${session?.access_token || ''}` },
+    body: JSON.stringify({ action: 'tutor-photo', imageBase64, fileName: `foto.${ext}` }),
+  });
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(data?.error || 'Das Foto konnte nicht hochgeladen werden.');
+  return data.photo_url;
 }
 
 const FieldError = ({ message }) => (message ? <p className="mt-1 text-sm text-red-600">{message}</p> : null);
@@ -91,6 +116,7 @@ const KursInABoxWizard = ({ user, showNotification }) => {
     legal_accepted: false,
   });
   const [cvFile, setCvFile] = useState(null);
+  const [photoFile, setPhotoFile] = useState(null);
   const [profileErrors, setProfileErrors] = useState({});
   const [idea, setIdea] = useState({ topic: '', audience: '' });
   const [course, setCourse] = useState(emptyCourse);
@@ -193,6 +219,15 @@ const KursInABoxWizard = ({ user, showNotification }) => {
       if (error) throw new Error('Dein Profil konnte nicht gespeichert werden. Bitte prüfe die Angaben.');
       setTutor(data);
       setCvFile(null);
+      if (photoFile) {
+        // Ein Foto-Fehler soll das Weitergehen nicht blockieren.
+        try {
+          await uploadTutorPhoto(photoFile);
+          setPhotoFile(null);
+        } catch (photoError) {
+          showNotification?.(`Profil gespeichert, aber: ${photoError.message}`);
+        }
+      }
       setStep(2);
       window.scrollTo(0, 0);
     } catch (err) {
@@ -338,9 +373,12 @@ const KursInABoxWizard = ({ user, showNotification }) => {
           </p>
           <div className="mx-auto mt-6 max-w-md rounded-xl bg-gray-50 p-4 text-left text-sm text-gray-700">
             <p>Endpreis auf dem Marktplatz: <strong>{formatChf(published.display_price_chf)}</strong></p>
-            <p className="mt-1">Dein persönlicher Empfehlungscode: <strong className="font-mono">{published.byos_ref_code}</strong></p>
-            <p className="mt-2 text-xs text-gray-500">Dein teilbarer Link mit 0&nbsp;% Servicegebühr wird zusammen mit der öffentlichen Kursseite freigeschaltet.</p>
+            <p className="mt-1">Über deinen persönlichen Link: <strong>{formatChf(published.tutor_price_chf)}</strong> (0&nbsp;% Servicegebühr)</p>
+            <a href={buildBoxCoursePath(published.slug)} target="_blank" rel="noopener noreferrer" className="mt-2 inline-flex items-center gap-1 font-semibold text-primary hover:underline" data-testid="box-wizard-public-link">
+              Öffentliche Kursseite ansehen <ExternalLink className="h-4 w-4" />
+            </a>
           </div>
+          <div className="mt-6"><BoxShareKit course={published} /></div>
           <div className="mt-8 flex flex-col justify-center gap-3 sm:flex-row">
             <button type="button" onClick={() => { setPublished(null); setCourse(emptyCourse()); setIdea({ topic: '', audience: '' }); setStep(2); }} className="rounded-full border border-gray-300 px-6 py-3 font-semibold text-gray-700 hover:bg-gray-50">
               Weiteren Kurs erstellen
@@ -427,6 +465,15 @@ const KursInABoxWizard = ({ user, showNotification }) => {
               </label>
               <p className="mt-1 text-xs text-gray-500">Nur für unsere Prüfung, nicht öffentlich.</p>
             </div>
+          </div>
+          <div>
+            <span className={labelClass}>Foto (optional, öffentlich auf deiner Kursseite)</span>
+            <label className="flex cursor-pointer items-center gap-2 rounded-lg border border-dashed border-gray-300 px-4 py-2.5 text-sm text-gray-600 hover:border-primary md:max-w-sm">
+              <Camera className={`h-4 w-4 ${photoFile ? 'text-emerald-600' : ''}`} />
+              <span className="truncate">{photoFile ? photoFile.name : 'Porträtfoto auswählen (JPG, PNG)'}</span>
+              <input type="file" accept="image/jpeg,image/png,image/webp" className="hidden" data-testid="box-photo-input" onChange={(e) => setPhotoFile(e.target.files?.[0] || null)} />
+            </label>
+            <p className="mt-1 text-xs text-gray-500">Ein freundliches Foto schafft Vertrauen und bringt mehr Buchungen.</p>
           </div>
           <label className={`flex items-start gap-3 rounded-xl border p-4 ${profileErrors.legal_accepted ? 'border-red-300 bg-red-50' : 'border-gray-200 bg-gray-50'}`}>
             <input

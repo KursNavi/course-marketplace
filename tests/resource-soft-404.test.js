@@ -120,14 +120,17 @@ describe('vercel.json — 404-Fallback der Ressourcenfamilien', () => {
 
   it('bündelt für den 404-Handler bewusst keine SPA-Shell ein', () => {
     // Die Fehlerseite ist eigenständiges Markup — kein dist/index.html nötig.
-    // Nur diese beiden Funktionen bündeln Dateien ein; weitere Einträge (z. B.
+    // Nur diese Funktionen bündeln Dateien ein; weitere Einträge (z. B.
     // maxDuration der KI-Suche) dürfen keine includeFiles setzen.
+    // api/box-course.js (Kurs-in-a-Box /k/<slug>) liefert die SPA-Shell mit
+    // OpenGraph-Tags aus und braucht deshalb dist/index.html.
     const bundling = Object.entries(vercelConfig.functions)
       .filter(([, config]) => config.includeFiles)
       .map(([name]) => name);
     expect(bundling).toEqual([
       'api/thema-redirect.js',
       'api/course-redirect.js',
+      'api/box-course.js',
     ]);
   });
 
