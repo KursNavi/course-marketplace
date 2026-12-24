@@ -1,5 +1,5 @@
 import React, { useEffect } from 'react';
-import { AlertTriangle, Briefcase, Calculator, Landmark, Printer, UserCheck } from 'lucide-react';
+import { AlertTriangle, Briefcase, Building, Calculator, Landmark, Printer, UserCheck, Wallet } from 'lucide-react';
 import { BASE_URL } from '../lib/siteConfig';
 import { KURS_IN_A_BOX_PATHS } from '../lib/kursInABox';
 
@@ -66,6 +66,31 @@ const rules = [
   },
 ];
 
+/** Praxis-Tipps unter den Grundregeln (unabhängige Orientierung, keine Partnerschaften). */
+const tips = [
+  {
+    icon: Building,
+    title: 'Kursraum finden (für Präsenzkurse)',
+    testId: 'merkblatt-tip-raum',
+    points: [
+      'Viele Räume lassen sich stundenweise mieten: Coworking-Spaces, Gemeindesäle und Quartiertreffs, lokale Studios (z. B. Yoga- oder Tanzstudios) oder Buchungsportale wie Spacebase.',
+      'Frag bei der Gemeinde oder im Quartierverein nach – Säle für Kurse sind dort oft günstig zu haben.',
+      'Rechne die Raummiete in deinen Kurspreis ein; sie ist als Kosten abziehbar (siehe «Steuern»).',
+      'Tipp: Online-Live-Kurse (z. B. mit Zoom oder Teams) kannst du ganz ohne Raummiete starten.',
+    ],
+  },
+  {
+    icon: Wallet,
+    title: 'Abrechnen ohne eigene Firma (Payroll-Agenturen)',
+    testId: 'merkblatt-tip-payroll',
+    points: [
+      'Wer nicht selbst als selbständig erwerbend abrechnen möchte, kann in der Schweiz über eine spezialisierte Payroll-Agentur abrechnen, z. B. PayrollPlus oder Smart Genossenschaft Schweiz.',
+      'Die Agentur stellt dich für deine Kurse an und übernimmt AHV, Unfallversicherung und Lohnausweis – gegen eine kleine prozentuale Gebühr.',
+      'Vergleiche Gebühren und Bedingungen selbst. Die Nennung ist eine unabhängige Orientierung: Es besteht keine Partnerschaft mit KursNavi, und sie ersetzt keine Steuer- oder Rechtsberatung.',
+    ],
+  },
+];
+
 const MerkblattKursleiterPage = () => {
   useEffect(() => {
     document.title = 'Merkblatt für Kursleitende: AHV, Steuern, RAV | KursNavi';
@@ -121,6 +146,22 @@ const MerkblattKursleiterPage = () => {
                   <p className="mt-2 text-xs text-gray-600">{benefits.note}</p>
                 </div>
               )}
+            </section>
+          ))}
+        </div>
+
+        <h2 className="mt-8 text-xl font-bold text-dark">Praxis-Tipps</h2>
+        <div className="mt-4 grid gap-5 md:grid-cols-2">
+          {tips.map(({ icon: Icon, title, points, testId }) => (
+            <section key={title} data-testid={testId} className="rounded-xl border border-orange-100 bg-orange-50/40 p-5 print:break-inside-avoid">
+              <h3 className="flex items-center gap-2 text-lg font-bold text-dark">
+                <Icon className="h-5 w-5 text-primary" /> {title}
+              </h3>
+              <ul className="mt-3 space-y-2 text-sm leading-relaxed text-gray-700">
+                {points.map((point) => (
+                  <li key={point} className="flex gap-2"><span className="text-primary">•</span><span>{point}</span></li>
+                ))}
+              </ul>
             </section>
           ))}
         </div>

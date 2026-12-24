@@ -11,12 +11,18 @@ import {
   BOX_LISTED_STATUSES,
   boxTopicSegments,
   buildBoxCourseJsonLd,
-  filterBoxCardsForSearch,
+  BOX_VERIFIED_BADGE,
+  boxTopicAreaSlugs,
+  filterBoxCardsForUnifiedSearch,
+  toBoxSearchItem,
   isBoxCourseListable,
   toBoxCourseCard,
   toPublicBoxCourse,
 } from '../src/lib/boxCoursePublic.js';
 import { buildEmailButtonHtml, generateEmailHtml } from '../api/_lib/email-template.js';
+import { getSearchAreaSlugs } from '../src/lib/searchAreaAliases.js';
+import LIVE_TAXONOMY from './fixtures/taxonomy-level2-live.json';
+import { BOX_TOPIC_VALUES } from '../src/lib/kursInABox.js';
 import { buildReservationEmail, missingPeopleText } from '../api/_lib/box-booking-emails.js';
 
 const NOW = new Date('2027-01-10T08:00:00Z');
@@ -72,46 +78,97 @@ describe('Kurskarte', () => {
     expect(json).not.toContain('linkedin');
   });
 
-  it('Abzeichen-Text', () => {
-    expect(BOX_CARD_BADGE).toBe('Unabhängiger Praktiker · Direkt buchbar (TWINT)');
+  it('Abzeichen-Texte', () => {
+    expect(BOX_CARD_BADGE).toBe('Direkt buchbar (TWINT)');
+    expect(BOX_VERIFIED_BADGE).toBe('Geprüfter Praktiker');
   });
 });
 
-describe('Suche: passende Kurs-in-a-Box-Karten', () => {
+describe('Suche: Kurs-in-a-Box gleichwertig in der Trefferliste', () => {
   const online = toBoxCourseCard(COURSE, TUTOR);
-  const zh = toBoxCourseCard({ ...COURSE, id: 'c2', slug: 'toepfern-zh', title: 'Töpfern für Einsteiger', description: 'Drehscheibe ausprobieren.', topic_area: 'kreativ_handwerk', location_mode: 'own_space', location_text: 'Werkstatt, Zürich', canton: 'ZH' }, TUTOR);
+  const zh = toBoxCourseCard({ ...COURSE, id: 'c2', slug: 'toepfern-zh', title: 'Töpfern für Einsteiger', description: 'Drehscheibe ausprobieren.', topic_area: 'kreativ_handwerk', location_mode: 'own_space', location_text: 'Werkstatt, Zürich', canton: 'ZH', display_price_chf: 120 }, { ...TUTOR, verification_status: 'pending' });
   const cards = [online, zh];
-  const slugs = (list) => list.map((c) => c.slug);
+  const run = (f) => filterBoxCardsForUnifiedSearch(cards, f).map((c) => c.slug);
 
   it('ohne Filter: alle', () => {
-    expect(slugs(filterBoxCardsForSearch(cards))).toEqual(['ki-im-alltag-abc12', 'toepfern-zh']);
+    expect(run({})).toEqual(['ki-im-alltag-abc12', 'toepfern-zh']);
   });
 
-  it('Freitext: alle Wörter, ohne Gross-/Kleinschreibung und Umlaut-Akzente', () => {
-    expect(slugs(filterBoxCardsForSearch(cards, { query: 'ki büro' }))).toEqual(['ki-im-alltag-abc12']);
-    expect(slugs(filterBoxCardsForSearch(cards, { query: 'TÖPFERN' }))).toEqual(['toepfern-zh']);
-    expect(filterBoxCardsForSearch(cards, { query: 'yoga' })).toEqual([]);
+  it('Freitext wie die bestehende Suche: alle Wörter (AND), Alternativen mit OR, ohne Akzente', () => {
+    expect(run({ query: 'ki büro' })).toEqual(['ki-im-alltag-abc12']);
+    expect(run({ query: 'TÖPFERN' })).toEqual(['toepfern-zh']);
+    expect(run({ query: 'yoga' })).toEqual([]);
+    expect(run({ query: 'yoga OR töpfern' })).toEqual(['toepfern-zh']);
+    expect(run({ query: 'Anna' })).toEqual(['ki-im-alltag-abc12', 'toepfern-zh']);
   });
 
-  it('Bereich: Beruf vs. Privat, Kinder & Jugend ohne Treffer', () => {
+  it('Bereich und Kategorie: Themen passen zur Taxonomie der Suche', () => {
     expect(boxTopicSegments('ki_praxis')).toEqual(['beruflich']);
-    expect(slugs(filterBoxCardsForSearch(cards, { type: 'beruflich' }))).toEqual(['ki-im-alltag-abc12']);
-    expect(slugs(filterBoxCardsForSearch(cards, { type: 'privat_hobby' }))).toEqual(['toepfern-zh']);
-    expect(filterBoxCardsForSearch(cards, { type: 'kinder_jugend' })).toEqual([]);
+    expect(run({ type: 'beruflich' })).toEqual(['ki-im-alltag-abc12']);
+    expect(run({ type: 'professionell' })).toEqual(['ki-im-alltag-abc12']);
+    expect(run({ type: 'privat_hobby' })).toEqual(['toepfern-zh']);
+    expect(run({ type: 'kinder_jugend' })).toEqual([]);
+    expect(boxTopicAreaSlugs('ki_praxis')).toContain('it_digitales');
+    expect(run({ type: 'beruflich', areaSlugs: getSearchAreaSlugs('it_digitales') })).toEqual(['ki-im-alltag-abc12']);
+    // Gemeldet: /search?type=beruflich&area=it_digitales&q=ChatGPT zeigte den KI-Kurs nicht
+    expect(run({ type: 'beruflich', areaSlugs: getSearchAreaSlugs('it_digitales'), query: 'ChatGPT' })).toEqual(['ki-im-alltag-abc12']);
+    expect(run({ areaSlugs: getSearchAreaSlugs('kunst') })).toEqual(['toepfern-zh']);
+    expect(run({ areaSlugs: getSearchAreaSlugs('kunst_kreativ') })).toEqual(['toepfern-zh']);
+    expect(run({ areaSlugs: ['musik'] })).toEqual([]);
+    // Fachrichtung, Fokus, Säule oder Kursart gewählt: Kurs-in-a-Box passt nicht
+    expect(run({ areaSlugs: ['it_digitales'], narrowCategory: true })).toEqual([]);
   });
 
-  it('gewählte Kategorie ohne Freitext: keine Karten (passen nicht in die Taxonomie)', () => {
-    expect(filterBoxCardsForSearch(cards, { type: 'beruflich', area: 'informatik' })).toEqual([]);
-    expect(slugs(filterBoxCardsForSearch(cards, { area: 'informatik', query: 'KI' }))).toEqual(['ki-im-alltag-abc12']);
+  it('Ort und Format: Online passt zu jedem Kanton, Ausland nie', () => {
+    expect(run({ locations: ['BE'] })).toEqual(['ki-im-alltag-abc12']);
+    expect(run({ locations: ['ZH'] })).toEqual(['ki-im-alltag-abc12', 'toepfern-zh']);
+    expect(run({ locations: ['Online'] })).toEqual(['ki-im-alltag-abc12']);
+    expect(run({ locations: ['Ausland'] })).toEqual([]);
+    expect(run({ deliveryTypes: ['online_live'] })).toEqual(['ki-im-alltag-abc12']);
+    expect(run({ deliveryTypes: ['presence'] })).toEqual(['toepfern-zh']);
+    expect(run({ deliveryTypes: ['self_study'] })).toEqual([]);
   });
 
-  it('Format und Ort: Online passt zu jedem Kanton (wie die bestehende Suche)', () => {
-    expect(slugs(filterBoxCardsForSearch(cards, { deliveryTypes: ['online_live'] }))).toEqual(['ki-im-alltag-abc12']);
-    expect(slugs(filterBoxCardsForSearch(cards, { deliveryTypes: ['presence'] }))).toEqual(['toepfern-zh']);
-    expect(filterBoxCardsForSearch(cards, { deliveryTypes: ['self_study'] })).toEqual([]);
-    expect(slugs(filterBoxCardsForSearch(cards, { cantonCodes: ['BE'] }))).toEqual(['ki-im-alltag-abc12']);
-    expect(slugs(filterBoxCardsForSearch(cards, { cantonCodes: ['ZH'] }))).toEqual(['ki-im-alltag-abc12', 'toepfern-zh']);
-    expect(slugs(filterBoxCardsForSearch(cards, { onlineOnly: true }))).toEqual(['ki-im-alltag-abc12']);
+  it('Preis (Endpreis), Datum, Verifiziert, Sprache, Niveau und Umkreis', () => {
+    expect(run({ priceMax: 150 })).toEqual(['toepfern-zh']);
+    expect(run({ priceMax: '214' })).toEqual(['ki-im-alltag-abc12', 'toepfern-zh']);
+    expect(run({ dateFrom: '2027-02-06', dateTo: '2027-02-06' })).toEqual(['ki-im-alltag-abc12', 'toepfern-zh']);
+    expect(run({ dateFrom: '2027-03-01' })).toEqual([]);
+    expect(run({ proOnly: true })).toEqual(['ki-im-alltag-abc12']);
+    expect(run({ languages: ['Deutsch', 'Englisch'] })).toEqual(['ki-im-alltag-abc12', 'toepfern-zh']);
+    expect(run({ languages: ['Französisch'] })).toEqual([]);
+    expect(run({ levelSet: true })).toEqual([]);
+    expect(run({ radiusActive: true })).toEqual([]);
+  });
+
+  it('alle 9 Themen zeigen nur auf ECHTE Bereiche der Live-Taxonomie im passenden Bereich (Beruf/Privat)', () => {
+    const bySlug = new Map(LIVE_TAXONOMY.areas.map((a) => [a.slug, a]));
+    expect(BOX_TOPIC_VALUES).toHaveLength(9);
+    for (const topic of BOX_TOPIC_VALUES) {
+      const slugs = boxTopicAreaSlugs(topic);
+      if (topic === 'sonstiges') {
+        expect(slugs).toEqual([]);
+        continue;
+      }
+      expect(slugs.length, topic).toBeGreaterThan(0);
+      for (const slug of slugs) {
+        expect(bySlug.has(slug), `${topic} → ${slug} fehlt in der Live-Taxonomie`).toBe(true);
+        // mindestens erreichbar: Bereich gehört zu einem Segment, in dem das Thema vorkommt
+        expect(['beruflich', 'privat_hobby']).toContain(bySlug.get(slug).segment);
+      }
+      // mindestens ein Bereich liegt in einem Segment des Themas (sonst nie gemeinsam mit «Bereich» wählbar)
+      expect(slugs.some((slug) => boxTopicSegments(topic).includes(bySlug.get(slug).segment)), topic).toBe(true);
+    }
+    // die gemeldeten Fälle konkret
+    expect(boxTopicAreaSlugs('ki_praxis')).toContain('it_digitales');
+    expect(boxTopicAreaSlugs('excel_office')).toContain('it_digitales');
+    expect(boxTopicAreaSlugs('ki_praxis')).not.toContain('it_digital');
+  });
+
+  it('Listeneintrag: Link-Karte, kein Hervorhebungs-Bonus', () => {
+    const item = toBoxSearchItem(online);
+    expect(item).toMatchObject({ id: 'box:c1', title: 'KI im Büroalltag', is_prio: false, booking_factor: 1, price: 214, instructor_name: 'Anna Muster' });
+    expect(item.__box.path).toBe('/k/ki-im-alltag-abc12');
   });
 });
 

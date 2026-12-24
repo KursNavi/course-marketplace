@@ -1,0 +1,180 @@
+{
+  "_quelle": "Live-Taxonomie taxonomy_level2 (is_active=true) von kursnavi.ch, abgerufen am 27.12.2026",
+  "areas": [
+    {
+      "slug": "teamentwicklung_zusammenarbeit",
+      "label": "Teamentwicklung & Zusammenarbeit",
+      "segment": "beruflich"
+    },
+    {
+      "slug": "kunst_gestaltung",
+      "label": "Kunst & Gestaltung",
+      "segment": "beruflich"
+    },
+    {
+      "slug": "tierberufe",
+      "label": "Tiergesundheit & Tierberufe",
+      "segment": "beruflich"
+    },
+    {
+      "slug": "wirtschaft_management",
+      "label": "Wirtschaft & Management",
+      "segment": "beruflich"
+    },
+    {
+      "slug": "finanzen_recht",
+      "label": "Finanzen & Recht",
+      "segment": "beruflich"
+    },
+    {
+      "slug": "bildung_soziales",
+      "label": "Bildung & Soziales",
+      "segment": "beruflich"
+    },
+    {
+      "slug": "it_digitales",
+      "label": "IT & Digitales",
+      "segment": "beruflich"
+    },
+    {
+      "slug": "berufssprachen",
+      "label": "Berufssprachen",
+      "segment": "beruflich"
+    },
+    {
+      "slug": "technik_bau",
+      "label": "Technik & Bau",
+      "segment": "beruflich"
+    },
+    {
+      "slug": "landwirtschaft",
+      "label": "Landwirtschaft",
+      "segment": "beruflich"
+    },
+    {
+      "slug": "sport_fitness_beruf",
+      "label": "Sport & Fitness (Berufsausbildung)",
+      "segment": "beruflich"
+    },
+    {
+      "slug": "soft_skills_prof",
+      "label": "Soft Skills",
+      "segment": "beruflich"
+    },
+    {
+      "slug": "gesundheit_resilienz",
+      "label": "Gesundheit & Resilienz",
+      "segment": "beruflich"
+    },
+    {
+      "slug": "nachhaltigkeit_alltag",
+      "label": "Nachhaltigkeit & Alltag",
+      "segment": "privat_hobby"
+    },
+    {
+      "slug": "sport_fitness",
+      "label": "Sport & Fitness",
+      "segment": "privat_hobby"
+    },
+    {
+      "slug": "technik_digitales",
+      "label": "Technik & Digitales",
+      "segment": "privat_hobby"
+    },
+    {
+      "slug": "gesundheit",
+      "label": "Gesundheit & Resilienz",
+      "segment": "privat_hobby"
+    },
+    {
+      "slug": "sprachen",
+      "label": "Sprachen",
+      "segment": "privat_hobby"
+    },
+    {
+      "slug": "yoga_achtsamkeit",
+      "label": "Yoga & Achtsamkeit",
+      "segment": "privat_hobby"
+    },
+    {
+      "slug": "freizeit_natur",
+      "label": "Tiere & Natur",
+      "segment": "privat_hobby"
+    },
+    {
+      "slug": "kochen_backen",
+      "label": "Kochen & Backen",
+      "segment": "privat_hobby"
+    },
+    {
+      "slug": "musik",
+      "label": "Musik",
+      "segment": "privat_hobby"
+    },
+    {
+      "slug": "kunst",
+      "label": "Kunst & Kreativität",
+      "segment": "privat_hobby"
+    },
+    {
+      "slug": "soft_skills",
+      "label": "Soft Skills",
+      "segment": "privat_hobby"
+    },
+    {
+      "slug": "allgemeinbildung",
+      "label": "Allgemeinbildung",
+      "segment": "privat_hobby"
+    },
+    {
+      "slug": "ernaehrung",
+      "label": "Ernährung & Kochen",
+      "segment": "kinder_jugend"
+    },
+    {
+      "slug": "religion",
+      "label": "Religion",
+      "segment": "kinder_jugend"
+    },
+    {
+      "slug": "persoenliche_entwicklung",
+      "label": "Persönliche Entwicklung",
+      "segment": "kinder_jugend"
+    },
+    {
+      "slug": "kreativitaet",
+      "label": "Kreativität",
+      "segment": "kinder_jugend"
+    },
+    {
+      "slug": "sport",
+      "label": "Sport & Bewegung",
+      "segment": "kinder_jugend"
+    },
+    {
+      "slug": "technik_medien",
+      "label": "Technik & Medien",
+      "segment": "kinder_jugend"
+    },
+    {
+      "slug": "schule_bildung",
+      "label": "Schule & Bildung",
+      "segment": "kinder_jugend"
+    },
+    {
+      "slug": "musik_kinder",
+      "label": "Musik",
+      "segment": "kinder_jugend"
+    },
+    {
+      "slug": "outdoor_pfadi",
+      "label": "Natur & Abenteuer",
+      "segment": "kinder_jugend"
+    },
+    {
+      "slug": "events_ferien",
+      "label": "Events & Ferien",
+      "segment": "kinder_jugend"
+    }
+  ]
+}

@@ -294,7 +294,7 @@ const TeacherHub = ({ user, showNotification }) => {
 
           {isKursInABoxEnabled() && (
             <div data-testid="teacher-hub-direct-booking-hint" className="mx-auto mt-4 max-w-2xl rounded-2xl border border-white/15 bg-white/[0.06] px-6 py-4 text-center text-sm leading-relaxed text-gray-200">
-              Die Jahrespakete regeln Sichtbarkeit, Profilfunktionen und Anfragen. <strong className="text-white">Direkt buchbare Kurse</strong> können auch bestehende Schulen und Ateliers freiwillig pro Kurs über das einheitliche Direktbuchungs-Modell anbieten – ohne Fixkosten, mit {BOX_FEES.tutorFeePct}&nbsp;% Vermittlungsgebühr bei neuen Kundinnen und Kunden bzw. {BOX_FEES.byosFeePct}&nbsp;% Pauschale über den eigenen Link.{' '}
+              Die Jahrespakete regeln Sichtbarkeit, Profilfunktionen und Anfragen. <strong className="text-white">Direkt buchbare Kurse</strong> können auch bestehende Schulen &amp; Kursanbieter freiwillig pro Kurs über das einheitliche Direktbuchungs-Modell anbieten – ohne Fixkosten, mit {BOX_FEES.tutorFeePct}&nbsp;% Vermittlungsgebühr bei neuen Kundinnen und Kunden bzw. {BOX_FEES.byosFeePct}&nbsp;% Pauschale über den eigenen Link.{' '}
               <a
                 href={KURS_IN_A_BOX_PATHS.offer}
                 onClick={(e) => { e.preventDefault(); window.scrollTo(0, 0); window.history.pushState({ view: 'kurs-anbieten' }, '', KURS_IN_A_BOX_PATHS.offer); }}
