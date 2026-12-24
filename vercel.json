@@ -59,6 +59,9 @@
     "api/provider.js": {
       "maxDuration": 30
     },
+    "api/box/wish.js": {
+      "maxDuration": 30
+    },
     "api/cron-ai-ops.js": {
       "maxDuration": 300
     }

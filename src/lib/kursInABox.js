@@ -33,11 +33,24 @@ export const KURS_IN_A_BOX_PATHS = Object.freeze({
 /** Merker: nach dem Login zurück in den Wizard (siehe AuthView). */
 export const POST_LOGIN_KURS_IN_A_BOX_KEY = 'postLoginKursInABox';
 
-/** «Ersten Kurs erstellen»: eingeloggt direkt zum Wizard, sonst erst zum Login. */
-export function startKursInABox(user) {
+/**
+ * Wohin nach dem Login? Nur Pfade des Wizards (z. B. «/kurs-erstellen?wunsch=…»)
+ * werden übernommen, alles andere führt auf den Wizard selbst.
+ */
+export function resolvePostLoginKursInABoxPath(stored) {
+  const value = String(stored ?? '');
+  return /^\/kurs-erstellen(\?[A-Za-z0-9_=&%.-]*)?$/.test(value) ? value : KURS_IN_A_BOX_PATHS.wizard;
+}
+
+/**
+ * «Ersten Kurs erstellen»: eingeloggt direkt zum Wizard, sonst erst zum Login.
+ * returnTo: Wizard-Adresse inkl. ?wunsch=… (bleibt über den Login erhalten).
+ */
+export function startKursInABox(user, { returnTo } = {}) {
   window.scrollTo(0, 0);
   if (!user) {
-    writeStored(POST_LOGIN_KURS_IN_A_BOX_KEY, '1');
+    const target = returnTo ? resolvePostLoginKursInABoxPath(returnTo) : KURS_IN_A_BOX_PATHS.wizard;
+    writeStored(POST_LOGIN_KURS_IN_A_BOX_KEY, target === KURS_IN_A_BOX_PATHS.wizard ? '1' : target);
     window.history.pushState({ view: 'login' }, '', '/login');
     return;
   }

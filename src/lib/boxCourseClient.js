@@ -39,7 +39,7 @@ export async function submitBoxReservation({ slug, ref, form }, fetchImpl = wind
     if (!response.ok) {
       return { ok: false, code: data?.code || null, message: data?.error || 'Die Reservierung hat nicht geklappt. Bitte versuche es erneut.' };
     }
-    return { ok: true, status: data.status, pay_url: data.pay_url || null, message: data.message || '' };
+    return { ok: true, status: data.status, pay_url: data.pay_url || null, course_confirmed: Boolean(data.course_confirmed), message: data.message || '' };
   } catch {
     return { ok: false, message: 'Keine Verbindung. Bitte prüfe dein Internet und versuche es erneut.' };
   }

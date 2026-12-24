@@ -33,6 +33,7 @@ import {
 } from './box-booking-emails.js';
 import { formatBoxDateLong, normalizeBoxRef, normalizeBoxSlug } from '../../src/lib/boxCoursePublic.js';
 import { buildBoxReceiptPdf, receiptNumber } from './box-documents.js';
+import { BOX_WISH_GRACE_HOURS } from '../../src/lib/courseWish.js';
 
 export const BOX_PRODUCT_TYPE = 'kurs_in_a_box';
 export const BOX_PAYMENT_LINK_HOURS = 48;
@@ -259,6 +260,27 @@ export async function markCourseConfirmed(supabase, courseId) {
   return Array.isArray(data) && data.length > 0;
 }
 
+/**
+ * «Kurs wünschen»: Wurde der Kurs gerade erst über einen Wunsch übernommen,
+ * bekommen die Vorab-Reservierten Bedenkzeit (BOX_WISH_GRACE_HOURS). So lange
+ * wird der Kurs nicht automatisch bestätigt und es gehen keine Bezahllinks
+ * raus. Fehlt die Tabelle (Migration noch nicht eingespielt) → keine Bedenkzeit.
+ */
+export async function isBoxWishGraceActive(supabase, courseId, now = new Date()) {
+  try {
+    const { data, error } = await supabase
+      .from('box_course_requests')
+      .select('fulfilled_at')
+      .eq('fulfilled_course_id', courseId)
+      .eq('status', 'fulfilled')
+      .gt('fulfilled_at', new Date(now.getTime() - BOX_WISH_GRACE_HOURS * HOUR).toISOString());
+    if (error) return false;
+    return Array.isArray(data) && data.length > 0;
+  } catch {
+    return false;
+  }
+}
+
 async function readCourseStatus(supabase, courseId) {
   const { data, error } = await supabase.from('box_courses').select('status').eq('id', courseId).maybeSingle();
   if (error) throw error;
@@ -285,7 +307,9 @@ async function confirmAndIssueLinks(ctx, course, booking, courseStatusAtInsert, 
   let courseStatus = courseStatusAtInsert;
   let payUrl = null;
   let courseConfirmed = false;
-  if (courseStatus === 'gathering' && shouldConfirmBoxCourse({ ...course, status: 'gathering' }, booking.active_count, now)) {
+  if (courseStatus === 'gathering'
+    && shouldConfirmBoxCourse({ ...course, status: 'gathering' }, booking.active_count, now)
+    && !(await isBoxWishGraceActive(supabase, course.id, now))) {
     const flipped = await markCourseConfirmed(supabase, course.id);
     if (flipped) {
       courseConfirmed = true;

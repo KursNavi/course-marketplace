@@ -22,6 +22,8 @@ import BoxCourseCard from './BoxCourseCard';
 import { filterBoxCardsForUnifiedSearch, toBoxSearchItem } from '../lib/boxCoursePublic';
 import { useBoxCourseCards } from '../lib/useBoxCourseCards';
 import { isKursInABoxEnabled } from '../lib/kursInABox';
+import CourseWishPrompt from './CourseWishPrompt';
+import { wishPromptVariant } from '../lib/courseWish';
 import { sortCoursesByRelevance, stableSeed } from '../lib/searchRelevance';
 import { SectionMarker } from './SectionMarker';
 import { SEGMENT_VISUALS, SEG_BORDER_60 } from '../lib/segmentVisuals';
@@ -164,6 +166,8 @@ const SearchPageView = ({
         [directoryFilteredCourses, boxSearchItems],
     );
     const showProviderBadges = isKursInABoxEnabled();
+    // «Kurs wünschen» gehört zu Kurs-in-a-Box (Übergabe in den Kurs-Assistenten).
+    const showWishPrompt = showProviderBadges;
 
     // Ref used as the scroll-margin anchor for the results column (no auto-scroll-into-view
     // happens anymore — users stay put while refining filters and scroll down themselves once
@@ -1774,6 +1778,11 @@ const SearchPageView = ({
                         {SEARCH_STRINGS.btn_scroll_newsletter} <ArrowDown className="w-4 h-4" />
                     </button>
                   </div>
+                )}
+
+                {/* --- «Kurs wünschen»: Karte bei 0–3 Treffern, sonst dezenter Balken am Listenende --- */}
+                {showWishPrompt && !loading && !fetchError && (filteredCourses.length === 0 || !mapView) && (
+                  <CourseWishPrompt query={searchQuery} variant={wishPromptVariant(filteredCourses.length)} />
                 )}
                     </main>
                 </div>

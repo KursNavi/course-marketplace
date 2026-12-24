@@ -14,6 +14,7 @@ import { buildCanonicalCoursePath, hasStableCanonicalTopic } from '../src/lib/co
 import { attachPrimaryCategories, fetchCourseCategoryRows } from './_lib/course-categories.js';
 import { buildCategoryLocationRoutes } from '../src/lib/categoryLocation.js';
 import { TOPIC_HUB_PAGES } from '../src/lib/topicHubPages.js';
+import { COURSE_WISH_PATH } from '../src/lib/courseWish.js';
 import { TEAM_EVENT_LANDING_PATH } from '../src/lib/teamEventLanding.js';
 import { isKursInABoxServerEnabled } from './_lib/box-course-assist.js';
 // Bewusst NICHT box-course-public.js (zieht pdfkit/qrcode in die Sitemap).
@@ -367,7 +368,7 @@ export default async function handler(req, res) {
     //      die restliche Sitemap unberührt.
     let boxUrls = '';
     if (isKursInABoxServerEnabled()) {
-      for (const page of ['/kurs-anbieten', BOX_OVERVIEW_PATH]) {
+      for (const page of ['/kurs-anbieten', '/merkblatt-kursleiter', BOX_OVERVIEW_PATH, COURSE_WISH_PATH]) {
         boxUrls += `
       <url>
           <loc>${baseUrl}${page}</loc>

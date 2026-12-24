@@ -1,6 +1,6 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  ArrowLeft, ArrowRight, Camera, CheckCircle, ExternalLink, FileText, Loader, Sparkles, Upload,
+  ArrowLeft, ArrowRight, Camera, CheckCircle, ExternalLink, FileText, Heart, Loader, Sparkles, Upload,
 } from 'lucide-react';
 import { supabase } from '../lib/supabase';
 import BoxPriceCalculator from './BoxPriceCalculator';
@@ -34,6 +34,18 @@ import {
   validateBoxCourse,
   validateTutorProfile,
 } from '../lib/kursInABox';
+import {
+  formatInterestCount,
+  wishBudgetLabel,
+  wishDraftToCourseFields,
+  wishLocationLabel,
+} from '../lib/courseWish';
+import {
+  fetchHandoverPreview,
+  forgetWishToken,
+  fulfillCourseWish,
+  readWishToken,
+} from '../lib/courseWishClient';
 
 const PROFILE_COLUMNS = 'id, display_name, headline, bio, linkedin_url, cv_file_path, address_line, postal_code, city, legal_self_responsibility_accepted_at, verification_status, photo_url';
 
@@ -144,6 +156,41 @@ function emptyCourse() {
   };
 }
 
+const wishTotal = (r) => Number(r?.reserved || 0) + Number(r?.waitlist || 0) + Number(r?.existing || 0);
+
+/** «Kurs-Wunsch übernehmen»: Info-Banner oben im Assistenten. */
+function WishBanner({ wish, onDiscard }) {
+  if (!wish || wish.state === 'loading') return null;
+  if (wish.state !== 'ready') {
+    return (
+      <p className="mb-4 rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900" data-testid="box-wish-banner-error">
+        {wish.error}
+      </p>
+    );
+  }
+  const { preview } = wish;
+  return (
+    <div className="mb-6 rounded-2xl border-2 border-orange-200 bg-orange-50 p-5" data-testid="box-wish-banner">
+      <p className="flex items-start gap-2 text-base text-dark">
+        <Heart className="mt-1 h-5 w-5 shrink-0 text-primary" aria-hidden="true" />
+        <span>
+          <strong>Kurs-Wunsch übernehmen: {formatInterestCount(preview.supporter_count)} {Number(preview.supporter_count) === 1 ? 'wartet' : 'warten'} bereits auf diesen Kurs!</strong>{' '}
+          Alle Angaben sind vorausgefüllt – passe bei Bedarf an und wähle dein Datum.
+        </span>
+      </p>
+      <p className="mt-2 pl-7 text-sm text-gray-700">
+        Wunsch: «{preview.title_wish}» · {wishLocationLabel(preview)} · Budget {wishBudgetLabel(preview.budget_band)}.
+        {' '}Beim Veröffentlichen erhalten alle Interessierten automatisch eine kostenlose, unverbindliche Vorab-Reservation.
+      </p>
+      {onDiscard && (
+        <button type="button" onClick={onDiscard} className="mt-2 pl-7 text-xs font-semibold text-gray-500 underline hover:text-gray-800" data-testid="box-wish-discard">
+          Ohne Kurs-Wunsch weitermachen
+        </button>
+      )}
+    </div>
+  );
+}
+
 const KursInABoxWizard = ({ user, showNotification }) => {
   const [step, setStep] = useState(1);
   const [loading, setLoading] = useState(true);
@@ -175,8 +222,57 @@ const KursInABoxWizard = ({ user, showNotification }) => {
   const [aiLoading, setAiLoading] = useState(false);
   const [aiMessage, setAiMessage] = useState('');
   const [published, setPublished] = useState(null);
+  // «Kurs wünschen»: /kurs-erstellen?wunsch=<token> (bleibt über Login erhalten).
+  const [wishToken, setWishToken] = useState(() => (readEditId() ? null : readWishToken()));
+  const [wish, setWish] = useState(() => (wishToken ? { state: 'loading' } : null));
+  const [wishResult, setWishResult] = useState(null);
+  const wishAppliedRef = useRef(false);
   // Beim Neuladen ist `user` kurz leer, bis die Sitzung wiederhergestellt ist.
   const [sessionState, setSessionState] = useState(user ? 'yes' : 'checking');
+
+  useEffect(() => {
+    if (!wishToken) return undefined;
+    let active = true;
+    fetchHandoverPreview(wishToken).then((result) => {
+      if (!active) return;
+      if (result.ok && result.data?.wish) {
+        setWish({ state: 'ready', preview: result.data.wish, draft: result.data.draft || {} });
+        return;
+      }
+      forgetWishToken();
+      setWishToken(null);
+      setWish({
+        state: 'error',
+        error: result.status === 410
+          ? 'Dieser Kurs-Wunsch wurde bereits übernommen. Du kannst trotzdem einen eigenen Kurs erstellen.'
+          : result.status === 0
+            ? 'Der Kurs-Wunsch konnte gerade nicht geladen werden. Bitte lade die Seite neu.'
+            : 'Dieser Übergabe-Link ist ungültig oder nicht mehr aktiv. Du kannst trotzdem einen eigenen Kurs erstellen.',
+      });
+    });
+    return () => { active = false; };
+  }, [wishToken]);
+
+  // Entwurf einmal ins Formular übernehmen (Schritt 2 & 3), sobald das Profil geladen ist.
+  useEffect(() => {
+    if (wish?.state !== 'ready' || loading || wishAppliedRef.current || editId) return;
+    wishAppliedRef.current = true;
+    const fields = wishDraftToCourseFields(wish.draft, wish.preview);
+    setIdea({ topic: wish.preview.title_wish || '', audience: String(wish.draft?.target_audience || '') });
+    // Preis bewusst nicht erneut begrenzen: der Entwurf berücksichtigt schon das Budget der Interessierten.
+    setCourse((prev) => ({ ...prev, ...fields }));
+    // Profil vollständig → direkt zur Prüfung (Datum wählen, veröffentlichen).
+    setStep((current) => (current === 2 ? 3 : current));
+  }, [wish, loading, editId]);
+
+  const discardWish = () => {
+    forgetWishToken();
+    setWishToken(null);
+    setWish(null);
+    if (typeof window !== 'undefined' && window.location.search.includes('wunsch=')) {
+      window.history.replaceState(window.history.state, '', window.location.pathname);
+    }
+  };
 
   useEffect(() => {
     if (user) {
@@ -342,7 +438,8 @@ const KursInABoxWizard = ({ user, showNotification }) => {
           showNotification?.(`Profil gespeichert, aber: ${photoError.message}`);
         }
       }
-      setStep(2);
+      // Kurs-Wunsch: Entwurf ist schon fertig → direkt zur Prüfung.
+      setStep(wishAppliedRef.current && wish?.state === 'ready' ? 3 : 2);
       window.scrollTo(0, 0);
     } catch (err) {
       showNotification?.(err.message);
@@ -410,6 +507,18 @@ const KursInABoxWizard = ({ user, showNotification }) => {
   // ------------------------------------------------------------------
   // Schritt 3: Veröffentlichen
   // ------------------------------------------------------------------
+  /** Kurs mit dem Wunsch verknüpfen: Vorab-Reservationen + Mails (serverseitig, atomar). */
+  const linkWish = async (courseId) => {
+    setWishResult({ state: 'loading' });
+    const result = await fulfillCourseWish(wishToken, courseId);
+    if (result.ok) {
+      forgetWishToken();
+      setWishResult({ state: 'done', ...result.data });
+      return;
+    }
+    setWishResult({ state: 'error', courseId, error: result.data?.error || 'Die Interessierten konnten noch nicht informiert werden.' });
+  };
+
   const publish = async () => {
     const locked = Boolean(editing?.locked);
     const errors = validateBoxCourse(course, new Date(), { lockedSchedule: locked });
@@ -459,6 +568,7 @@ const KursInABoxWizard = ({ user, showNotification }) => {
           : 'Der Kurs konnte nicht veröffentlicht werden. Bitte prüfe die Angaben.');
       }
       setPublished(data);
+      if (wishToken && wish?.state === 'ready') await linkWish(data.id);
       window.scrollTo(0, 0);
     } catch (err) {
       setCourseErrors((prev) => ({ ...prev, form: err.message }));
@@ -478,11 +588,12 @@ const KursInABoxWizard = ({ user, showNotification }) => {
   if (!user) {
     return (
       <div className="mx-auto max-w-xl px-4 py-16 text-center">
-        <h1 className="text-3xl font-bold text-dark">Ersten Kurs erstellen</h1>
+        <div className="text-left"><WishBanner wish={wish} /></div>
+        <h1 className="text-3xl font-bold text-dark">{wish?.state === 'ready' ? 'Kurs-Wunsch übernehmen' : 'Ersten Kurs erstellen'}</h1>
         <p className="mt-3 text-gray-600">Bitte melde dich an oder erstelle ein kostenloses Konto. Danach geht es direkt weiter.</p>
         <button
           type="button"
-          onClick={() => startKursInABox(null)}
+          onClick={() => startKursInABox(null, { returnTo: wishToken ? `/kurs-erstellen?wunsch=${encodeURIComponent(wishToken)}` : undefined })}
           className="mt-6 inline-flex items-center rounded-full bg-primary px-8 py-3 font-bold text-white hover:bg-orange-600"
         >
           Anmelden / Konto erstellen <ArrowRight className="ml-2 h-5 w-5" />
@@ -527,6 +638,26 @@ const KursInABoxWizard = ({ user, showNotification }) => {
           <h1 className="mt-4 text-3xl font-bold text-dark">Dein Kurs ist veröffentlicht!</h1>
           <p className="mt-2 text-lg font-semibold text-dark">«{published.title}»</p>
           <span className="mt-3 inline-flex rounded-full bg-orange-100 px-3 py-1 text-sm font-semibold text-orange-800">{BOX_STATUS_LABELS[published.status]}</span>
+          {wishResult?.state === 'done' && (
+            <p className="mx-auto mt-5 max-w-md rounded-xl bg-emerald-50 p-4 text-sm text-emerald-900" data-testid="box-wish-fulfilled">
+              {wishTotal(wishResult) > 0
+                ? `${formatInterestCount(wishTotal(wishResult))} aus dem Kurs-Wunsch ${wishTotal(wishResult) === 1 ? 'hat' : 'haben'} jetzt einen kostenlos vorgemerkten Platz. ${wishResult.notified === 1 ? '1 E-Mail' : `${wishResult.notified} E-Mails`} mit Datum, Preis und 1-Klick-Storno-Link verschickt.`
+                : 'Der Kurs-Wunsch ist mit deinem Kurs verknüpft.'}
+              {wishResult.waitlist > 0 ? ` ${wishResult.waitlist} davon auf der Warteliste (Kurs voll).` : ''}
+              {' '}Bezahlt wird erst, wenn genug Teilnehmende dabei sind.
+            </p>
+          )}
+          {wishResult?.state === 'loading' && (
+            <p className="mx-auto mt-5 flex max-w-md items-center justify-center gap-2 text-sm text-gray-600"><Loader className="h-4 w-4 animate-spin" /> Interessierte werden informiert …</p>
+          )}
+          {wishResult?.state === 'error' && (
+            <div className="mx-auto mt-5 max-w-md rounded-xl bg-amber-50 p-4 text-sm text-amber-900" data-testid="box-wish-fulfil-error">
+              <p>Dein Kurs ist online, aber: {wishResult.error}</p>
+              <button type="button" onClick={() => linkWish(wishResult.courseId)} className="mt-2 font-semibold text-primary hover:underline">
+                Erneut versuchen
+              </button>
+            </div>
+          )}
           <p className="mx-auto mt-5 max-w-md text-gray-600">
             Interessierte können jetzt einen Platz reservieren. Bezahlt wird erst, wenn mindestens {course.min_participants} Personen dabei sind.
           </p>
@@ -539,7 +670,7 @@ const KursInABoxWizard = ({ user, showNotification }) => {
           </div>
           <div className="mt-6"><BoxShareKit course={published} /></div>
           <div className="mt-8 flex flex-col justify-center gap-3 sm:flex-row">
-            <button type="button" onClick={() => { setPublished(null); setCourse(emptyCourse()); setIdea({ topic: '', audience: '' }); setStep(2); }} className="rounded-full border border-gray-300 px-6 py-3 font-semibold text-gray-700 hover:bg-gray-50">
+            <button type="button" onClick={() => { setPublished(null); setWishResult(null); setWish(null); setWishToken(null); setCourse(emptyCourse()); setIdea({ topic: '', audience: '' }); setStep(2); }} className="rounded-full border border-gray-300 px-6 py-3 font-semibold text-gray-700 hover:bg-gray-50">
               Weiteren Kurs erstellen
             </button>
             <button type="button" onClick={() => go('/dashboard', 'dashboard')} className="rounded-full bg-primary px-6 py-3 font-bold text-white hover:bg-orange-600">
@@ -557,6 +688,7 @@ const KursInABoxWizard = ({ user, showNotification }) => {
         <ArrowLeft className="h-4 w-4" /> Zum Dashboard
       </button>
       <h1 className="text-3xl font-bold text-dark">{isEdit ? 'Kurs bearbeiten' : 'Kurs-in-a-Box: Kurs in 5 Minuten erstellen'}</h1>
+      {!isEdit && wish && <div className="mt-4"><WishBanner wish={wish} onDiscard={wish.state === 'ready' ? discardWish : null} /></div>}
 
       {/* Fortschritt (erledigte Schritte sind anklickbar, z. B. «Dein Profil» ändern) */}
       {!isEdit && (

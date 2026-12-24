@@ -74,11 +74,20 @@ describe('Fortschrittsbalken', () => {
     expect(buildBoxProgress(COURSE, 3).headline).toBe('Noch 1 Platz bis der Kurs sicher stattfindet');
   });
 
-  it('Minimum erreicht und ausgebucht', () => {
-    const p = buildBoxProgress(COURSE, 5);
+  it('Minimum erreicht, aber noch «Sammelt Teilnehmende»: Bestätigung folgt (z. B. 48 h Bedenkzeit)', () => {
+    const p = buildBoxProgress({ ...COURSE, status: 'gathering' }, 5);
+    expect(p.headline).toBe('Mindestzahl erreicht – Bestätigung folgt in Kürze');
+    expect(p.detail).toBe('5 von 8 reserviert');
+    expect(p.awaitingConfirmation).toBe(true);
+    expect(p.headline).not.toContain('gesichert');
+  });
+
+  it('Minimum erreicht und bestätigt bzw. ausgebucht', () => {
+    const p = buildBoxProgress({ ...COURSE, status: 'confirmed' }, 5);
     expect(p.headline).toBe('Durchführung gesichert');
     expect(p.detail).toBe('noch 3 Plätze frei · max. 8 Plätze');
-    const full = buildBoxProgress(COURSE, 8);
+    expect(p.awaitingConfirmation).toBe(false);
+    const full = buildBoxProgress({ ...COURSE, status: 'confirmed' }, 8);
     expect(full.full).toBe(true);
     expect(full.detail).toBe('Ausgebucht');
   });
