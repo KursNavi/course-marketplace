@@ -41,6 +41,16 @@ function formatDeadline(iso) {
   }).format(date);
 }
 
+/** Alle Kurs-in-a-Box-Mails: Knopf als Tabelle (Outlook-/Webmail-sicher). */
+const boxEmailHtml = (title, bodyHtml, ctaText, ctaLink) => generateEmailHtml(
+  title, bodyHtml, ctaText, ctaLink, { tableButton: true },
+);
+
+/** «Es fehlt noch 1 Person» / «Es fehlen noch 3 Personen». */
+export function missingPeopleText(missing) {
+  return missing === 1 ? 'Es fehlt noch 1 Person' : `Es fehlen noch ${missing} Personen`;
+}
+
 const SMALL = (text) => `<br><br><small style="color:#6B7280;">${text}</small>`;
 
 /** Bestätigung der kostenlosen Reservation (Kurs sammelt noch). */
@@ -48,14 +58,14 @@ export function buildReservationEmail({ booking, course, courseUrl }) {
   const missing = Math.max(0, Number(course.min_participants || 0) - Number(booking.active_count || 0));
   return {
     subject: `Reservation bestätigt: ${course.title}`,
-    html: generateEmailHtml(
+    html: boxEmailHtml(
       'Dein Platz ist reserviert 🎉',
       `Hallo ${firstName(booking.buyer_name)}<br><br>`
         + `Du hast kostenlos einen Platz reserviert für:<br>${whenWhere(course)}<br><br>`
         + '<strong>Du bezahlst jetzt noch nichts.</strong> '
         + (missing > 0
           ? 'Sobald genug Teilnehmende dabei sind, schicken wir dir einen persönlichen Bezahllink (TWINT oder Karte), der 48 Stunden gültig ist.'
-            + `<br><br>Es fehlen noch ${missing} ${missing === 1 ? 'Person' : 'Personen'} – teile den Kurs gerne mit Kolleginnen und Kollegen.`
+            + `<br><br>${missingPeopleText(missing)} – teile den Kurs gerne mit Kolleginnen und Kollegen.`
           : 'Die Mindestzahl ist erreicht. Deinen persönlichen Bezahllink (TWINT oder Karte, 48 Stunden gültig) erhältst du rund 30 Tage vor Kursbeginn.')
         + SMALL('Findet der Kurs nicht statt, entstehen dir keinerlei Kosten.'),
       'Zur Kursseite',
@@ -68,7 +78,7 @@ export function buildReservationEmail({ booking, course, courseUrl }) {
 export function buildWaitlistEmail({ booking, course, courseUrl }) {
   return {
     subject: `Warteliste: ${course.title}`,
-    html: generateEmailHtml(
+    html: boxEmailHtml(
       'Du bist auf der Warteliste',
       `Hallo ${firstName(booking.buyer_name)}<br><br>`
         + `Der Kurs ist im Moment ausgebucht:<br>${whenWhere(course)}<br><br>`
@@ -86,7 +96,7 @@ export function buildTutorReservationEmail({ booking, course, dashboardUrl }) {
   const statusText = booking.status === 'waitlist' ? 'auf die Warteliste gesetzt' : 'einen Platz reserviert';
   return {
     subject: `Neue Reservation: ${course.title}`,
-    html: generateEmailHtml(
+    html: boxEmailHtml(
       'Neue Reservation 🚀',
       `<strong>${escapeHtml(booking.buyer_name)}</strong> hat sich ${origin} ${statusText}:<br>${whenWhere(course)}<br><br>`
         + `Aktueller Stand: <strong>${Number(booking.active_count || 0)} von mindestens ${Number(course.min_participants)}</strong> Plätzen reserviert.`
@@ -104,7 +114,7 @@ export function buildPaymentLinkEmail({ booking, course, payUrl, expiresAt, vari
     subject: fromWaitlist
       ? `Ein Platz ist frei – jetzt bezahlen: ${course.title}`
       : `Dein Kurs findet statt – jetzt bezahlen: ${course.title}`,
-    html: generateEmailHtml(
+    html: boxEmailHtml(
       fromWaitlist ? 'Ein Platz ist für dich frei geworden! 🎉' : 'Dein Kurs findet statt! ✅',
       `Hallo ${firstName(booking.buyer_name)}<br><br>`
         + (fromWaitlist
@@ -124,7 +134,7 @@ export function buildPaymentConfirmationEmail({ booking, course, courseUrl, acce
   const online = course.location_mode === 'online';
   return {
     subject: `Zahlung erhalten – du bist dabei: ${course.title}`,
-    html: generateEmailHtml(
+    html: boxEmailHtml(
       'Zahlung erhalten – du bist dabei! 🎉',
       `Hallo ${firstName(booking.buyer_name)}<br><br>`
         + `Wir haben deine Zahlung von <strong>${formatChf(booking.applied_total_chf)}</strong> erhalten. Dein Platz ist fix:<br>${whenWhere(course)}<br><br>`
@@ -146,7 +156,7 @@ export function buildCancellationEmail({ booking, course, refunded, searchUrl, r
     : 'Du hattest noch nichts bezahlt – es entstehen dir keinerlei Kosten. Ein bereits erhaltener Bezahllink ist nicht mehr gültig.';
   return {
     subject: `Kurs abgesagt: ${course.title}`,
-    html: generateEmailHtml(
+    html: boxEmailHtml(
       'Der Kurs wurde leider abgesagt',
       `Hallo ${firstName(booking.buyer_name)}<br><br>`
         + (missedMinimum
@@ -174,7 +184,7 @@ export function accessBlock(course, access) {
 export function buildWaitlistPromotedEmail({ booking, course, courseUrl }) {
   return {
     subject: `Ein Platz ist frei – du bist reserviert: ${course.title}`,
-    html: generateEmailHtml(
+    html: boxEmailHtml(
       'Du bist von der Warteliste nachgerückt',
       `Hallo ${firstName(booking.buyer_name)}<br><br>`
         + `Ein Platz ist frei geworden – er ist jetzt kostenlos für dich reserviert:<br>${whenWhere(course)}<br><br>`
@@ -189,7 +199,7 @@ export function buildWaitlistPromotedEmail({ booking, course, courseUrl }) {
 export function buildReminderEmail({ booking, course, access, courseUrl }) {
   return {
     subject: `Bald geht's los: ${course.title}`,
-    html: generateEmailHtml(
+    html: boxEmailHtml(
       'Dein Kurs beginnt bald ⏰',
       `Hallo ${firstName(booking.buyer_name)}<br><br>`
         + `Kurze Erinnerung an deinen Kurs:<br>${whenWhere(course)}<br><br>`
@@ -205,7 +215,7 @@ export function buildReminderEmail({ booking, course, access, courseUrl }) {
 export function buildFollowupEmail({ booking, course, reviewUrl, certificateUrl }) {
   return {
     subject: `Danke für deine Teilnahme: ${course.title}`,
-    html: generateEmailHtml(
+    html: boxEmailHtml(
       'Danke, dass du dabei warst! 🙏',
       `Hallo ${firstName(booking.buyer_name)}<br><br>`
         + `Wir hoffen, «${escapeHtml(course.title)}» hat sich gelohnt.<br><br>`
@@ -221,7 +231,7 @@ export function buildFollowupEmail({ booking, course, reviewUrl, certificateUrl 
 export function buildTutorPayoutEmail({ course, totalChf, paidCount, dashboardUrl }) {
   return {
     subject: `Auszahlung unterwegs: ${course.title}`,
-    html: generateEmailHtml(
+    html: boxEmailHtml(
       'Deine Auszahlung ist unterwegs 💸',
       `Dein Kurs <strong>${escapeHtml(course.title)}</strong> ist abgeschlossen.<br><br>`
         + `Wir haben <strong>${formatChf(totalChf)}</strong> für ${paidCount} bezahlte ${paidCount === 1 ? 'Buchung' : 'Buchungen'} an dein Stripe-Auszahlungskonto überwiesen. `
@@ -237,7 +247,7 @@ export function buildTutorPayoutEmail({ course, totalChf, paidCount, dashboardUr
 export function buildTutorConnectReminderEmail({ course, totalChf, dashboardUrl }) {
   return {
     subject: `Bitte Auszahlungskonto verbinden: ${course.title}`,
-    html: generateEmailHtml(
+    html: boxEmailHtml(
       'Deine Auszahlung wartet auf dich',
       `Für deinen Kurs <strong>${escapeHtml(course.title)}</strong> liegen <strong>${formatChf(totalChf)}</strong> zur Auszahlung bereit.<br><br>`
         + 'Damit wir überweisen können, verbinde bitte im Dashboard unter «Deine Kurs-in-a-Box-Kurse» einmalig dein Stripe-Auszahlungskonto. '
@@ -252,7 +262,7 @@ export function buildTutorConnectReminderEmail({ course, totalChf, dashboardUrl 
 export function buildTutorMinNotReachedEmail({ course, reservedCount, dashboardUrl }) {
   return {
     subject: `Kurs nicht zustande gekommen: ${course.title}`,
-    html: generateEmailHtml(
+    html: boxEmailHtml(
       'Dein Kurs findet leider nicht statt',
       `Bis zum Stichtag haben sich für <strong>${escapeHtml(course.title)}</strong> ${reservedCount} von mindestens ${Number(course.min_participants)} Personen angemeldet.<br><br>`
         + 'Wir haben den Kurs darum automatisch abgesagt und alle Reservierten informiert. Es wurde nichts bezahlt – für dich und die Teilnehmenden entstehen keine Kosten.<br><br>'
@@ -272,7 +282,7 @@ export function buildAdminPayoutAlertEmail({ course, tutorName, totalChf, reason
   };
   return {
     subject: `[Kurs-in-a-Box] Auszahlung offen: ${course.title}`,
-    html: generateEmailHtml(
+    html: boxEmailHtml(
       'Auszahlung braucht Aufmerksamkeit',
       `Kurs: <strong>${escapeHtml(course.title)}</strong> (${escapeHtml(course.id)})<br>`
         + `Kursleitung: ${escapeHtml(tutorName || '–')}<br>`

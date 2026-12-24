@@ -15,6 +15,14 @@ import { attachPrimaryCategories, fetchCourseCategoryRows } from './_lib/course-
 import { buildCategoryLocationRoutes } from '../src/lib/categoryLocation.js';
 import { TOPIC_HUB_PAGES } from '../src/lib/topicHubPages.js';
 import { TEAM_EVENT_LANDING_PATH } from '../src/lib/teamEventLanding.js';
+import { isKursInABoxServerEnabled } from './_lib/box-course-assist.js';
+// Bewusst NICHT box-course-public.js (zieht pdfkit/qrcode in die Sitemap).
+import {
+  BOX_LISTED_STATUSES,
+  BOX_OVERVIEW_PATH,
+  buildBoxCoursePath,
+  normalizeBoxSlug,
+} from '../src/lib/boxCoursePublic.js';
 
 /** Gleiches Slug-Format wie Prerender und api/provider.js (validate-slug). */
 const SAFE_PROVIDER_SLUG = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
@@ -352,6 +360,45 @@ export default async function handler(req, res) {
       </url>`;
     }
 
+    // 10b. Kurs-in-a-Box (nur mit ENABLE_KURS_IN_A_BOX=true). Wird ANGEHÄNGT:
+    //      keine bestehende URL wird verändert oder entfernt. Nur aktive Kurse
+    //      (sammelt / findet statt, Start in der Zukunft) — durchgeführte oder
+    //      abgesagte Kurse gehören nicht in die Sitemap. Ein Fehler hier lässt
+    //      die restliche Sitemap unberührt.
+    let boxUrls = '';
+    if (isKursInABoxServerEnabled()) {
+      for (const page of ['/kurs-anbieten', BOX_OVERVIEW_PATH]) {
+        boxUrls += `
+      <url>
+          <loc>${baseUrl}${page}</loc>
+          <changefreq>weekly</changefreq>
+          <priority>0.7</priority>
+      </url>`;
+      }
+      const { data: boxCourses, error: boxError } = await supabase
+        .from('box_courses')
+        .select('slug')
+        .in('status', BOX_LISTED_STATUSES)
+        .gt('start_at', new Date().toISOString())
+        .order('start_at', { ascending: true })
+        .limit(1000)
+        .then((result) => result, (thrown) => ({ data: null, error: thrown }));
+      if (boxError) {
+        console.warn('[sitemap] Kurs-in-a-Box-Kurse konnten nicht geladen werden:', boxError.message || boxError);
+      } else {
+        for (const row of boxCourses || []) {
+          const slug = normalizeBoxSlug(row.slug);
+          if (!slug) continue;
+          boxUrls += `
+      <url>
+          <loc>${escapeXml(`${baseUrl}${buildBoxCoursePath(slug)}`)}</loc>
+          <changefreq>daily</changefreq>
+          <priority>0.6</priority>
+      </url>`;
+        }
+      }
+    }
+
     // 11. Construct Final XML
     const sitemap = `<?xml version="1.0" encoding="UTF-8"?>
     <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
@@ -363,6 +410,7 @@ export default async function handler(req, res) {
       ${ratgeberUrls}
       ${bereichUrls}
       ${themaUrls}
+      ${boxUrls}
     </urlset>`;
 
     // 6. Send Response

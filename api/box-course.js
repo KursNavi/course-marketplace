@@ -7,6 +7,8 @@
  * GET  ?slug=…[&ref=…]       Öffentliche Kursdaten als JSON (ohne Meeting-Link,
  *                            ohne Empfehlungscode; Preis je nach gültigem ?ref=).
  * GET  ?slug=…&format=og     Vorschaubild 1200×630 (PNG, @vercel/og).
+ * GET  ?format=list          Aktive Kurse als Karten (Suche, Startseite,
+ *                            /live-praxiskurse) — ohne Schalter leere Liste.
  * POST action=flyer          QR-Flyer als PDF (A4/A5) — nur die eigene Kursleitung.
  * POST action=tutor-photo    Foto der Kursleitung hochladen (Bearer-Token).
  *
@@ -27,10 +29,16 @@ import {
   buildBoxFlyerPdf,
   buildBoxHeadMeta,
   buildBoxOgImageElement,
+  loadBoxCourseCards,
   loadBoxCoursePublic,
   loadBoxCourseRow,
 } from './_lib/box-course-public.js';
-import { buildBoxTrackingLink, normalizeBoxRef, normalizeBoxSlug } from '../src/lib/boxCoursePublic.js';
+import {
+  buildBoxCourseJsonLd,
+  buildBoxTrackingLink,
+  normalizeBoxRef,
+  normalizeBoxSlug,
+} from '../src/lib/boxCoursePublic.js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 
@@ -93,12 +101,16 @@ async function handleHtml(req, res, supabase, slug, ref) {
       sendShell(res, 404, notFoundShell(shell));
       return;
     }
-    const meta = buildBoxHeadMeta(data, { baseUrl: getBaseUrl(req), ref });
+    const baseUrl = getBaseUrl(req);
+    const meta = buildBoxHeadMeta(data, { baseUrl, ref });
     // ogImage/canonical werden von injectHeadMeta roh eingesetzt → hier escapen.
     sendShell(res, 200, injectHeadMeta(shell, {
       ...meta,
       canonical: escapeHtmlAttr(meta.canonical),
       ogImage: escapeHtmlAttr(meta.ogImage),
+      // Google: Veranstaltung mit Endpreis in CHF (immer der Marktplatz-Preis
+      // der kanonischen URL, auch wenn die Seite über ?ref= aufgerufen wird).
+      jsonLd: [buildBoxCourseJsonLd(data, { baseUrl })],
     }));
   } catch (error) {
     console.warn('[box-course] html: Datenbankfehler', error?.code || error?.message || error);
@@ -136,6 +148,30 @@ async function handleJson(res, supabase, slug, ref) {
     res.statusCode = 503;
     res.setHeader('Cache-Control', 'no-store');
     res.end(JSON.stringify({ error: 'unavailable' }));
+  }
+}
+
+async function handleList(res, supabase) {
+  res.setHeader('Content-Type', 'application/json; charset=utf-8');
+  // Ohne Schalter: leere Liste statt Fehler — Startseite und Suche blenden
+  // den Bereich dann einfach aus.
+  if (!isKursInABoxServerEnabled() || !supabase) {
+    res.statusCode = 200;
+    res.setHeader('Cache-Control', 'no-store');
+    res.end(JSON.stringify({ courses: [] }));
+    return;
+  }
+  try {
+    const courses = await loadBoxCourseCards(supabase);
+    res.statusCode = 200;
+    // Kurz cachen: Fortschritt auf Karten darf eine Minute hinterherhinken.
+    res.setHeader('Cache-Control', 'public, s-maxage=60, stale-while-revalidate=300');
+    res.end(JSON.stringify({ courses }));
+  } catch (error) {
+    console.warn('[box-course] list: Datenbankfehler', error?.code || error?.message || error);
+    res.statusCode = 200;
+    res.setHeader('Cache-Control', 'no-store');
+    res.end(JSON.stringify({ courses: [], error: 'unavailable' }));
   }
 }
 
@@ -300,6 +336,7 @@ export default async function handler(req, res) {
   const ref = normalizeBoxRef(first(req.query?.ref));
   const format = String(first(req.query?.format) || 'json');
 
+  if (format === 'list') return handleList(res, supabase);
   if (format === 'html') return handleHtml(req, res, supabase, slug, ref);
   if (format === 'og') return handleOgImage(res, supabase, slug, ref);
   return handleJson(res, supabase, slug, ref);

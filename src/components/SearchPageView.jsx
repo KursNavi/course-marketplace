@@ -18,6 +18,7 @@ import { getSearchHeader } from '../lib/searchHeaderConfig';
 import { getSearchAreaSlugs } from '../lib/searchAreaAliases';
 import { getTopicHubPageForSearchState } from '../lib/topicHubPages';
 import TeamEventBanner from './TeamEventBanner';
+import BoxSearchResults from './BoxSearchResults';
 import { sortCoursesByRelevance, stableSeed } from '../lib/searchRelevance';
 import { SectionMarker } from './SectionMarker';
 import { SEGMENT_VISUALS, SEG_BORDER_60 } from '../lib/segmentVisuals';
@@ -1323,6 +1324,18 @@ const SearchPageView = ({
                                 </div>
                             );
                         })()}
+
+                        {/* Kurs-in-a-Box (nur mit Schalter): eigener Block, die Trefferliste
+                            darunter bleibt in Inhalt und Reihenfolge unverändert. */}
+                        {!mapView && (
+                            <BoxSearchResults
+                                searchQuery={searchQuery}
+                                searchType={searchType}
+                                searchArea={searchArea}
+                                selectedDeliveryTypes={selectedDeliveryTypes}
+                                selectedLocations={selectedLocations}
+                            />
+                        )}
 
                         {/* --- RESULTS HEADER (counter + aria-live + Ansichtswechsel) --- */}
                 <div className="mb-6 flex items-center justify-between gap-3 flex-wrap">

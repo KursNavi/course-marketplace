@@ -3,7 +3,8 @@ import { Menu, X, Globe, LogOut, LayoutDashboard, ChevronDown, Mail, ArrowRight,
 import { SEGMENT_CONFIG } from '../lib/constants';
 import { CareerIcon, PrivateHobbyIcon, ChildrenYouthIcon } from '../lib/segmentIcons';
 import { shouldHandleClientNavigation } from '../lib/navigation';
-import { getOfferPath } from '../lib/kursInABox';
+import { getOfferPath, isKursInABoxEnabled } from '../lib/kursInABox';
+import { BOX_OVERVIEW_PATH } from '../lib/boxCoursePublic';
 import { trackNewsletterSignup } from '../lib/analytics';
 import { trackContentsquareNewsletterSuccess } from '../lib/contentsquare';
 import { subscribeToNewsletter, suppressNewsletterPopupForever } from '../lib/newsletter';
@@ -66,7 +67,7 @@ export const Navbar = ({ t, user, lang = 'de', setLang, setView, handleLogout, s
 
   // «Kurse entdecken»: drei Segmente plus Teamevents. Das Segment führt direkt
   // in die Kurssuche, «Übersicht» auf die bestehende Segment-Landingpage.
-  // (Sprint 4: «Live-Praxiskurse» kommt als 5. Hauptpunkt per Feature-Flag dazu.)
+  // Sprint 4: «Live-Praxiskurse» steht mit Schalter als 2. Hauptpunkt daneben.
   const discoverItems = [
     { key: 'beruflich', label: t.nav_professional, Icon: CareerIcon, config: SEGMENT_CONFIG.beruflich, href: '/search?type=beruflich', overviewHref: '/professional' },
     { key: 'privat_hobby', label: t.nav_private, Icon: PrivateHobbyIcon, config: SEGMENT_CONFIG.privat_hobby, href: '/search?type=privat_hobby', overviewHref: '/private' },
@@ -79,6 +80,8 @@ export const Navbar = ({ t, user, lang = 'de', setLang, setView, handleLogout, s
   // Kurs-in-a-Box (nur mit Schalter): «Kurs anbieten» führt zur Anbieter-Weiche.
   const offerPath = getOfferPath();
   const offerView = offerPath === '/teacher-hub' ? 'teacher-hub' : 'kurs-anbieten';
+  const showLivePraxis = isKursInABoxEnabled();
+  const isLivePraxisActive = activePath === BOX_OVERVIEW_PATH || activePath.startsWith('/k/');
 
   // Using text codes instead of flags for Windows compatibility
   const languages = [
@@ -204,7 +207,19 @@ export const Navbar = ({ t, user, lang = 'de', setLang, setView, handleLogout, s
                 )}
               </div>
 
-              {/* 2) Anbieter */}
+              {/* 2) Live-Praxiskurse (nur mit Kurs-in-a-Box-Schalter) */}
+              {showLivePraxis && (
+                <a
+                  href={BOX_OVERVIEW_PATH}
+                  data-testid="nav-live-praxiskurse"
+                  onClick={(e) => navToHref(e, BOX_OVERVIEW_PATH, { view: 'live-praxiskurse' })}
+                  className={`text-sm transition-colors font-sans whitespace-nowrap ${isLivePraxisActive ? 'text-primary font-semibold' : 'text-gray-700 font-semibold hover:text-primary'}`}
+                >
+                  Live-Praxiskurse
+                </a>
+              )}
+
+              {/* 3) Anbieter */}
               <a
                 href="/search?tab=anbieter"
                 data-testid="nav-anbieter"
@@ -214,7 +229,7 @@ export const Navbar = ({ t, user, lang = 'de', setLang, setView, handleLogout, s
                 Anbieter
               </a>
 
-              {/* 3) Kurs anbieten (ab Sprint 1: /kurs-anbieten) */}
+              {/* 4) Kurs anbieten (ab Sprint 1: /kurs-anbieten) */}
               <a
                 href={offerPath}
                 data-testid="nav-kurs-anbieten"
@@ -304,6 +319,16 @@ export const Navbar = ({ t, user, lang = 'de', setLang, setView, handleLogout, s
               ))}
             </div>
             <div className="px-2 space-y-1 mt-2 border-t border-gray-100 pt-2">
+              {showLivePraxis && (
+                <a
+                  href={BOX_OVERVIEW_PATH}
+                  data-testid="mobile-nav-live-praxiskurse"
+                  onClick={(e) => navToHref(e, BOX_OVERVIEW_PATH, { view: 'live-praxiskurse' })}
+                  className={`block w-full text-left px-3 py-2.5 rounded-md text-base font-sans ${isLivePraxisActive ? 'font-bold text-primary' : 'font-medium text-gray-700 hover:bg-primaryLight hover:text-primary'}`}
+                >
+                  Live-Praxiskurse
+                </a>
+              )}
               <a
                 href="/search?tab=anbieter"
                 onClick={(e) => navToHref(e, '/search?tab=anbieter', { view: 'search' })}
