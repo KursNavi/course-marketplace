@@ -88,6 +88,7 @@ describe('Sitemap mit Kurs-in-a-Box', () => {
     expect(locs).not.toContain('https://kursnavi.ch/live-praxiskurse');
     expect(locs).not.toContain('https://kursnavi.ch/kurs-anbieten');
     expect(locs).not.toContain('https://kursnavi.ch/kurs-wuenschen');
+    expect(locs).not.toContain('https://kursnavi.ch/merkblatt-kursleiter');
   });
 
   it('mit Schalter: bestehende URLs unverändert in gleicher Reihenfolge, neue nur am Ende', async () => {
@@ -97,6 +98,7 @@ describe('Sitemap mit Kurs-in-a-Box', () => {
     expect(after.locs.slice(0, before.locs.length)).toEqual(before.locs);
     expect(after.locs.slice(before.locs.length)).toEqual([
       'https://kursnavi.ch/kurs-anbieten',
+      'https://kursnavi.ch/merkblatt-kursleiter',
       'https://kursnavi.ch/live-praxiskurse',
       'https://kursnavi.ch/kurs-wuenschen',
       'https://kursnavi.ch/k/ki-im-buero-abc12',
@@ -108,6 +110,6 @@ describe('Sitemap mit Kurs-in-a-Box', () => {
     const before = await renderSitemap({ enabled: false });
     const after = await renderSitemap({ enabled: true, tables: { ...TABLES, box_courses: { error: { message: 'kaputt' } } } });
     expect(after.res._status).toBe(200);
-    expect(after.locs).toEqual([...before.locs, 'https://kursnavi.ch/kurs-anbieten', 'https://kursnavi.ch/live-praxiskurse', 'https://kursnavi.ch/kurs-wuenschen']);
+    expect(after.locs).toEqual([...before.locs, 'https://kursnavi.ch/kurs-anbieten', 'https://kursnavi.ch/merkblatt-kursleiter', 'https://kursnavi.ch/live-praxiskurse', 'https://kursnavi.ch/kurs-wuenschen']);
   });
 });

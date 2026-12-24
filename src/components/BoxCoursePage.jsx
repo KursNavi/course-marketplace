@@ -192,7 +192,9 @@ export default function BoxCoursePage({ slug: slugProp, fetchImpl, onReserve, on
     if (['reserved', 'payment_sent'].includes(result?.status)) {
       setState((prev) => {
         if (!prev.data) return prev;
-        const course = result.course_confirmed ? { ...prev.data.course, status: 'confirmed' } : prev.data.course;
+        // Bezahllink gibt es nur für bestätigte Kurse → dann stimmt «Durchführung gesichert».
+        const confirmed = result.course_confirmed || result.status === 'payment_sent';
+        const course = confirmed ? { ...prev.data.course, status: 'confirmed' } : prev.data.course;
         return { ...prev, data: { ...prev.data, course, progress: buildBoxProgress(course, prev.data.progress.reserved + 1) } };
       });
     }

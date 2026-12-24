@@ -102,6 +102,9 @@ export function buildBoxProgress(course, reservedCount) {
   const missing = Math.max(0, min - reserved);
   const free = Math.max(0, max - reserved);
   const secured = reserved >= min;
+  // Mindestzahl erreicht, aber noch nicht bestätigt (z. B. 48 h Bedenkzeit nach
+  // einem Kurs-Wunsch oder vor dem 30-Tage-Fenster): Text passt zum Status.
+  const awaitingConfirmation = secured && course?.status === 'gathering';
 
   return {
     reserved,
@@ -110,15 +113,20 @@ export function buildBoxProgress(course, reservedCount) {
     missing,
     free,
     secured,
+    awaitingConfirmation,
     full: free === 0,
     percentOfMax: Math.min(100, Math.round((reserved / max) * 100)),
     minMarkerPercent: Math.min(100, Math.round((min / max) * 100)),
-    headline: secured
-      ? 'Durchführung gesichert'
-      : `Noch ${missing} ${plaetze(missing)} bis der Kurs sicher stattfindet`,
-    detail: secured
-      ? (free === 0 ? 'Ausgebucht' : `noch ${free} ${plaetze(free)} frei · max. ${max} Plätze`)
-      : `${reserved} von ${min} reserviert · max. ${max} Plätze`,
+    headline: awaitingConfirmation
+      ? 'Mindestzahl erreicht – Bestätigung folgt in Kürze'
+      : secured
+        ? 'Durchführung gesichert'
+        : `Noch ${missing} ${plaetze(missing)} bis der Kurs sicher stattfindet`,
+    detail: awaitingConfirmation
+      ? `${reserved} von ${max} reserviert`
+      : secured
+        ? (free === 0 ? 'Ausgebucht' : `noch ${free} ${plaetze(free)} frei · max. ${max} Plätze`)
+        : `${reserved} von ${min} reserviert · max. ${max} Plätze`,
   };
 }
 

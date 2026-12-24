@@ -117,7 +117,10 @@ describe('Kursseite /k/<slug>', () => {
     expect(fetchImpl).toHaveBeenCalledWith('/api/box-course?slug=excel-abc12&ref=abc123def456');
     expect(screen.getByTestId('box-price').textContent).toBe('CHF 200');
     expect(screen.getByTestId('box-price-note').textContent).toBe('0 % Servicegebühr über persönlichen Empfehlungslink');
-    expect(screen.getByTestId('box-progress').textContent).toContain('Durchführung gesichert');
+    // Mindestzahl erreicht, Kurs aber noch «Sammelt Teilnehmende» → noch nicht «gesichert»
+    expect(screen.getByTestId('box-progress').textContent).toContain('Mindestzahl erreicht – Bestätigung folgt in Kürze');
+    expect(screen.getByTestId('box-progress').textContent).toContain('(5 von 8 reserviert)');
+    expect(screen.getByTestId('box-progress').textContent).not.toContain('Durchführung gesichert');
     fireEvent.click(screen.getByTestId('box-reserve-button'));
     expect(screen.getByTestId('box-reservation-form').getAttribute('data-source-ref')).toBe('byos');
   });

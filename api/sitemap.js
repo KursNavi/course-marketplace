@@ -368,7 +368,7 @@ export default async function handler(req, res) {
     //      die restliche Sitemap unberührt.
     let boxUrls = '';
     if (isKursInABoxServerEnabled()) {
-      for (const page of ['/kurs-anbieten', BOX_OVERVIEW_PATH, COURSE_WISH_PATH]) {
+      for (const page of ['/kurs-anbieten', '/merkblatt-kursleiter', BOX_OVERVIEW_PATH, COURSE_WISH_PATH]) {
         boxUrls += `
       <url>
           <loc>${baseUrl}${page}</loc>
