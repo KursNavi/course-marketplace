@@ -27,6 +27,7 @@ import { getRobotsPolicy } from '../lib/seoUtils';
 import { getRelatedCourses } from '../lib/courseRecommendations';
 import { buildLeadConfirmationPath } from '../lib/leadConfirmation';
 import CourseLocationMap from './CourseLocationMap';
+import LivePraxisHintBanner from './LivePraxisHintBanner';
 import { isRelevantEvent } from '../lib/eventDates';
 import { writeStored, readSession, removeSession } from '../lib/safeStorage';
 import { shouldCountCourseDetailView } from '../lib/courseViewTracking';
@@ -723,6 +724,8 @@ const DetailView = ({ course, courses, setView, t, setSelectedTeacher, user, set
     // Logik ausgelagert in src/lib/courseRecommendations.js
     const currentPrimaryCat = Array.isArray(course.all_categories) && (course.all_categories.find(c => c.is_primary) || course.all_categories[0]);
     const isKinderCourse = (currentPrimaryCat?.category_type || course.category_type) === 'kinder';
+    // Berufs-Kurse (IT, KI, Management …): dezenter Hinweis auf Live-Praxiskurse.
+    const isProfessionalCourse = ['professionell', 'beruflich'].includes(currentPrimaryCat?.category_type || course.category_type);
     const relatedCourses = getRelatedCourses(course, courses, { maxResults: 4 });
 
     const fallbackImage = DEFAULT_COURSE_IMAGE;
@@ -780,6 +783,7 @@ const DetailView = ({ course, courses, setView, t, setSelectedTeacher, user, set
             </div>
 
             <div className="order-3 lg:order-none lg:col-span-2 lg:col-start-1 lg:row-start-2 space-y-8">
+                {isProfessionalCourse && <LivePraxisHintBanner />}
                 <div className="bg-white p-8 rounded-2xl shadow-sm border border-gray-100">
                     <div className="prose max-w-none text-gray-600 custom-rich-text">
                         <h3 className="text-xl font-bold text-dark mb-4">{t.lbl_description}</h3>

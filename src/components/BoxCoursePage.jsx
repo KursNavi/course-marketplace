@@ -9,6 +9,7 @@ import {
   BOX_REF_STORAGE_PREFIX,
   boxFormatLabel,
   boxLocationLabel,
+  buildBoxCourseJsonLd,
   buildBoxCoursePath,
   buildBoxProgress,
   buildEmployerEmailTemplate,
@@ -227,6 +228,24 @@ export default function BoxCoursePage({ slug: slugProp, fetchImpl, onReserve, on
       description: excerptText(`${formatBoxDateLong(data.course.start_at)} · ${data.price.label}. ${data.course.description}`, 300),
       canonical: `${CANONICAL_BASE_URL}${buildBoxCoursePath(data.course.slug)}`,
     });
+  }, [data]);
+
+  // Strukturierte Daten (EducationEvent mit Endpreis CHF). Der Server setzt
+  // denselben Block bereits ins HTML; hier ersetzen statt verdoppeln und beim
+  // Verlassen der Seite wieder entfernen.
+  useEffect(() => {
+    const schema = data?.course ? buildBoxCourseJsonLd(data, { baseUrl: CANONICAL_BASE_URL }) : null;
+    if (!schema) return undefined;
+    document
+      .querySelectorAll('script[type="application/ld+json"][data-prerender-jsonld], script[type="application/ld+json"][data-box-jsonld]')
+      .forEach((node) => node.remove());
+    const script = document.createElement('script');
+    script.type = 'application/ld+json';
+    script.setAttribute('data-box-jsonld', '');
+    // textContent wird nicht als HTML gelesen — kein Escaping nötig.
+    script.textContent = JSON.stringify(schema);
+    document.head.appendChild(script);
+    return () => { script.remove(); };
   }, [data]);
 
   if (state.status === 'loading') {

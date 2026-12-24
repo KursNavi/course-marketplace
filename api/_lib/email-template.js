@@ -29,12 +29,44 @@ export const COLORS = {
 };
 
 /**
+ * «Bulletproof»-Knopf: Tabelle mit Inline-Styles statt CSS-Klasse. Outlook
+ * und viele Webmail-Programme entfernen <style>-Regeln — dann bliebe vom
+ * Knopf nur ein Textlink ohne Innenabstand übrig. Die Farbe sitzt deshalb
+ * zusätzlich als bgcolor auf der Zelle.
+ */
+export function buildEmailButtonHtml(ctaText, ctaLink) {
+  const linkStyle = [
+    'display:inline-block',
+    `background-color:${COLORS.primary}`,
+    `color:${COLORS.white}`,
+    'padding:12px 24px',
+    'border-radius:8px',
+    "font-family:'Helvetica Neue',Helvetica,Arial,sans-serif",
+    'font-size:16px',
+    'font-weight:bold',
+    'line-height:20px',
+    'text-decoration:none',
+  ].join(';');
+  return `<table role="presentation" border="0" cellspacing="0" cellpadding="0" align="center" style="margin:0 auto;border-collapse:separate;">
+            <tr>
+              <td align="center" bgcolor="${COLORS.primary}" style="border-radius:8px;background-color:${COLORS.primary};">
+                <a href="${ctaLink}" target="_blank" style="${linkStyle}">${ctaText}</a>
+              </td>
+            </tr>
+          </table>`;
+}
+
+/**
  * @param {string} title     Ueberschrift im Inhaltsbereich
  * @param {string} bodyHtml  Bereits aufbereitetes HTML des Fliesstexts
  * @param {string} ctaText   Beschriftung des Knopfs
  * @param {string} [ctaLink] Ziel des Knopfs; ohne Angabe das Dashboard
+ * @param {object} [options]
+ * @param {boolean} [options.tableButton] Knopf als Tabelle mit Inline-Styles
+ *        (Outlook-/Webmail-sicher). Bisher nur für Kurs-in-a-Box-Mails; die
+ *        übrigen Mails bleiben unverändert.
  */
-export function generateEmailHtml(title, bodyHtml, ctaText, ctaLink = `${getBaseUrl()}/dashboard`) {
+export function generateEmailHtml(title, bodyHtml, ctaText, ctaLink = `${getBaseUrl()}/dashboard`, { tableButton = false } = {}) {
   return `
 <!DOCTYPE html>
 <html>
@@ -61,7 +93,7 @@ export function generateEmailHtml(title, bodyHtml, ctaText, ctaLink = `${getBase
         <h2 style="margin-top: 0; color: ${COLORS.text};">${title}</h2>
         <div style="color: #4B5563;">${bodyHtml}</div>
         <div class="btn-container">
-          <a href="${ctaLink}" class="btn">${ctaText}</a>
+          ${tableButton ? buildEmailButtonHtml(ctaText, ctaLink) : `<a href="${ctaLink}" class="btn">${ctaText}</a>`}
         </div>
       </div>
       <div class="footer">

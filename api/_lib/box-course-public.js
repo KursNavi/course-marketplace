@@ -14,6 +14,7 @@ import PDFDocument from 'pdfkit';
 import QRCode from 'qrcode';
 import {
   BOX_ACTIVE_BOOKING_STATUSES,
+  BOX_LISTED_STATUSES,
   BOX_PUBLIC_STATUSES,
   boxLocationLabel,
   buildBoxCoursePath,
@@ -23,6 +24,7 @@ import {
   formatBoxDuration,
   formatBoxTimeRange,
   resolveBoxPrice,
+  toBoxCourseCard,
   toPublicBoxCourse,
 } from '../../src/lib/boxCoursePublic.js';
 
@@ -96,6 +98,60 @@ export async function loadBoxCoursePublic(supabase, slug, ref) {
     reviews: reviews.error ? [] : reviews.data,
     viaRef,
   });
+}
+
+// ---------------------------------------------------------------------------
+// Listen: Suche, Startseite, /live-praxiskurse, Sitemap (Sprint 4)
+// ---------------------------------------------------------------------------
+
+/** Höchstzahl Karten pro Abfrage — reicht für Übersicht und Startseite. */
+export const BOX_CARDS_LIMIT = 60;
+
+/**
+ * Aktive Kurse (sammelt / findet statt, Start in der Zukunft), nach Datum.
+ * Nur Spalten aus COURSE_COLUMNS ohne Empfehlungscode.
+ */
+export async function loadActiveBoxCourseRows(supabase, { now = new Date(), limit = BOX_CARDS_LIMIT, columns } = {}) {
+  const { data, error } = await supabase
+    .from('box_courses')
+    .select(columns || COURSE_COLUMNS.replace(', byos_ref_code', ''))
+    .in('status', BOX_LISTED_STATUSES)
+    .gt('start_at', now.toISOString())
+    .order('start_at', { ascending: true })
+    .limit(limit);
+  if (error) throw error;
+  return data || [];
+}
+
+/**
+ * Kurskarten inkl. Kursleitung und belegter Plätze.
+ * @returns {Promise<object[]>} Wirft bei Datenbankfehlern der Kursabfrage.
+ */
+export async function loadBoxCourseCards(supabase, { now = new Date(), limit = BOX_CARDS_LIMIT } = {}) {
+  const courses = await loadActiveBoxCourseRows(supabase, { now, limit });
+  if (courses.length === 0) return [];
+  const courseIds = courses.map((c) => c.id);
+  const tutorIds = [...new Set(courses.map((c) => c.tutor_id).filter(Boolean))];
+
+  const loadTutors = async () => {
+    const withPhoto = await supabase.from('tutor_profiles').select('id, display_name, verification_status, photo_url').in('id', tutorIds);
+    if (!withPhoto.error) return withPhoto.data || [];
+    const fallback = await supabase.from('tutor_profiles').select('id, display_name, verification_status').in('id', tutorIds);
+    return fallback.error ? [] : (fallback.data || []);
+  };
+
+  const [tutors, bookings] = await Promise.all([
+    tutorIds.length ? loadTutors() : [],
+    supabase.from('box_bookings').select('course_id').in('course_id', courseIds).in('status', BOX_ACTIVE_BOOKING_STATUSES),
+  ]);
+  const tutorById = new Map(tutors.map((t) => [t.id, t]));
+  const countByCourse = new Map();
+  for (const row of (bookings.error ? [] : bookings.data || [])) {
+    countByCourse.set(row.course_id, (countByCourse.get(row.course_id) || 0) + 1);
+  }
+  return courses.map((course) => toBoxCourseCard(course, tutorById.get(course.tutor_id) || null, {
+    reservedCount: countByCourse.get(course.id) || 0,
+  }));
 }
 
 // ---------------------------------------------------------------------------

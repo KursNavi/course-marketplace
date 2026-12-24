@@ -350,3 +350,198 @@ export function buildEmployerEmailTemplate(course, { priceLabel, url }) {
   );
   return lines.join('\n');
 }
+
+// ---------------------------------------------------------------------------
+// Sprint 4: Kurskarten für Suche, Startseite und /live-praxiskurse
+// ---------------------------------------------------------------------------
+
+/**
+ * Status, in denen ein Kurs in Listen (Suche, Startseite, Übersicht, Sitemap)
+ * erscheint. Bewusst enger als BOX_PUBLIC_STATUSES: durchgeführte Kurse
+ * bleiben über ihren Link erreichbar, werden aber nicht mehr beworben.
+ */
+export const BOX_LISTED_STATUSES = Object.freeze(['gathering', 'confirmed']);
+
+export const BOX_OVERVIEW_PATH = '/live-praxiskurse';
+
+/** Abzeichen auf jeder Kurs-in-a-Box-Karte. */
+export const BOX_CARD_BADGE = 'Unabhängiger Praktiker · Direkt buchbar (TWINT)';
+
+/** Läuft der Kurs noch und darf beworben werden? */
+export function isBoxCourseListable(course, now = new Date()) {
+  if (!course || !BOX_LISTED_STATUSES.includes(course.status)) return false;
+  const start = toDate(course.start_at);
+  return Boolean(start) && start.getTime() > now.getTime();
+}
+
+/**
+ * Themen → Bereich der bestehenden Suche (Beruf / Privat). «sprachen» und
+ * «sonstiges» passen zu beiden; Kinder & Jugend hat (noch) keine Themen.
+ */
+const BOX_TOPIC_SEGMENTS = Object.freeze({
+  ki_praxis: ['beruflich'],
+  excel_office: ['beruflich'],
+  digital_marketing: ['beruflich'],
+  finanzen_recht: ['beruflich', 'privat_hobby'],
+  sprachen: ['beruflich', 'privat_hobby'],
+  fotografie: ['privat_hobby'],
+  kreativ_handwerk: ['privat_hobby'],
+  gesundheit_bewegung: ['privat_hobby'],
+  sonstiges: ['beruflich', 'privat_hobby'],
+});
+
+export function boxTopicSegments(topicArea) {
+  return BOX_TOPIC_SEGMENTS[topicArea] || ['beruflich', 'privat_hobby'];
+}
+
+/**
+ * Öffentliche Kartenform (Whitelist). Preis immer der Marktplatz-Endpreis,
+ * weil Listen nie über einen persönlichen Empfehlungslink aufgerufen werden.
+ */
+export function toBoxCourseCard(course, tutor, { reservedCount = 0 } = {}) {
+  const price = resolveBoxPrice(course);
+  const progress = buildBoxProgress(course, reservedCount);
+  return {
+    id: course.id,
+    slug: course.slug,
+    path: buildBoxCoursePath(course.slug),
+    title: course.title,
+    excerpt: excerptText(course.description, 160),
+    topic_area: course.topic_area || null,
+    location_mode: course.location_mode,
+    location_label: boxLocationLabel(course),
+    canton: course.location_mode === 'online' ? null : (course.canton || null),
+    start_at: course.start_at,
+    duration_minutes: course.duration_minutes,
+    image_url: course.image_url || null,
+    status: course.status,
+    price_chf: price.amount,
+    price_label: price.label,
+    progress: {
+      secured: progress.secured,
+      full: progress.full,
+      headline: progress.headline,
+      detail: progress.detail,
+    },
+    tutor: tutor ? {
+      display_name: tutor.display_name,
+      photo_url: tutor.photo_url || null,
+      verified: tutor.verification_status === 'verified',
+    } : null,
+  };
+}
+
+function normalizeSearchText(value) {
+  return String(value ?? '')
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[̀-ͯ]/g, '');
+}
+
+/**
+ * Karten passend zur laufenden Suche. Ändert nichts an den bestehenden
+ * Treffern — die Karten erscheinen in einem eigenen Block.
+ *
+ * @param {object[]} cards
+ * @param {object} filters
+ * @param {string} [filters.query] Freitext (alle Wörter müssen vorkommen)
+ * @param {string} [filters.type] 'beruflich' | 'privat_hobby' | 'kinder_jugend'
+ * @param {string} [filters.area] gewählte Kategorie (ohne Freitext → keine Karten)
+ * @param {string[]} [filters.deliveryTypes] 'presence' | 'online_live' | 'self_study'
+ * @param {string[]} [filters.cantonCodes] gewählte Kantone als Kürzel (ZH, BE …)
+ * @param {boolean} [filters.onlineOnly] nur «Online» als Ort gewählt
+ */
+export function filterBoxCardsForSearch(cards, filters = {}) {
+  const list = Array.isArray(cards) ? cards : [];
+  const words = normalizeSearchText(filters.query).split(/\s+/).filter((w) => w.length > 1);
+  if (filters.area && words.length === 0) return [];
+  if (filters.type === 'kinder_jugend') return [];
+  const delivery = Array.isArray(filters.deliveryTypes) ? filters.deliveryTypes : [];
+  const cantons = Array.isArray(filters.cantonCodes) ? filters.cantonCodes : [];
+
+  return list.filter((card) => {
+    if (filters.type && !boxTopicSegments(card.topic_area).includes(filters.type)) return false;
+    const online = card.location_mode === 'online';
+    if (delivery.length > 0 && !delivery.includes(online ? 'online_live' : 'presence')) return false;
+    if (filters.onlineOnly && !online) return false;
+    // Wie die bestehende Suche: Online-Kurse passen zu jedem Kanton.
+    if (cantons.length > 0 && !online && !cantons.includes(card.canton)) return false;
+    if (words.length > 0) {
+      const haystack = normalizeSearchText([card.title, card.excerpt, card.tutor?.display_name].join(' '));
+      if (!words.every((w) => haystack.includes(w))) return false;
+    }
+    return true;
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Strukturierte Daten (JSON-LD) für /k/<slug>
+// ---------------------------------------------------------------------------
+
+const toIsoOrNull = (value) => {
+  const date = toDate(value);
+  return date ? date.toISOString() : null;
+};
+
+/**
+ * schema.org EducationEvent (ein Event-Untertyp, den Google als Veranstaltung
+ * auswertet) mit Endpreis in CHF. Gleiche Daten für Server-HTML und Browser.
+ */
+export function buildBoxCourseJsonLd(data, { baseUrl = 'https://kursnavi.ch' } = {}) {
+  const course = data?.course;
+  if (!course?.slug) return null;
+  const base = String(baseUrl).replace(/\/+$/, '');
+  const url = `${base}${buildBoxCoursePath(course.slug)}`;
+  const start = toDate(course.start_at);
+  const minutes = Number(course.duration_minutes);
+  const end = start && Number.isFinite(minutes) && minutes > 0 ? new Date(start.getTime() + minutes * 60 * 1000) : null;
+  const online = course.location_mode === 'online';
+  const progress = data.progress || {};
+  const cancelled = course.status === 'cancelled';
+  const price = resolveBoxPrice(course);
+
+  const location = online
+    ? { '@type': 'VirtualLocation', url }
+    : {
+      '@type': 'Place',
+      name: String(course.location_text || 'Vor Ort').trim(),
+      address: {
+        '@type': 'PostalAddress',
+        ...(course.location_text ? { streetAddress: String(course.location_text).trim() } : {}),
+        ...(course.canton ? { addressRegion: course.canton } : {}),
+        addressCountry: 'CH',
+      },
+    };
+
+  const schema = {
+    '@context': 'https://schema.org',
+    '@type': 'EducationEvent',
+    name: course.title,
+    description: excerptText(course.description || course.title, 500),
+    url,
+    startDate: toIsoOrNull(start),
+    ...(end ? { endDate: end.toISOString() } : {}),
+    eventStatus: cancelled ? 'https://schema.org/EventCancelled' : 'https://schema.org/EventScheduled',
+    eventAttendanceMode: online
+      ? 'https://schema.org/OnlineEventAttendanceMode'
+      : 'https://schema.org/OfflineEventAttendanceMode',
+    location,
+    inLanguage: 'de-CH',
+    isAccessibleForFree: false,
+    organizer: { '@type': 'Organization', name: 'KursNavi', url: base },
+    offers: {
+      '@type': 'Offer',
+      url,
+      price: Number.isFinite(price.amount) ? price.amount.toFixed(2) : undefined,
+      priceCurrency: 'CHF',
+      availability: progress.full ? 'https://schema.org/SoldOut' : 'https://schema.org/InStock',
+    },
+  };
+  if (course.max_participants) schema.maximumAttendeeCapacity = Number(course.max_participants);
+  if (course.image_url) schema.image = [course.image_url];
+  if (data.tutor?.display_name) {
+    schema.performer = { '@type': 'Person', name: data.tutor.display_name };
+  }
+  // undefined-Felder entfernen (JSON.stringify würde sie ohnehin weglassen).
+  return JSON.parse(JSON.stringify(schema));
+}

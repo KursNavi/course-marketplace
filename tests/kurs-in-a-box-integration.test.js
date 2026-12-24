@@ -1,0 +1,299 @@
+/**
+ * Kurs-in-a-Box Sprint 4: Einbindung in das laufende kursnavi.ch.
+ *  - Kurskarten (Whitelist), Suchfilter, «aktiv» = sammelt/findet statt + Zukunft.
+ *  - JSON-LD (EducationEvent) mit Endpreis in CHF auf /k/<slug>.
+ *  - api/box-course?format=list: ohne Schalter leer, mit Schalter nur aktive Kurse.
+ *  - E-Mails: «Es fehlt noch 1 Person», Knopf als Tabelle (Outlook-sicher).
+ */
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import {
+  BOX_CARD_BADGE,
+  BOX_LISTED_STATUSES,
+  boxTopicSegments,
+  buildBoxCourseJsonLd,
+  filterBoxCardsForSearch,
+  isBoxCourseListable,
+  toBoxCourseCard,
+  toPublicBoxCourse,
+} from '../src/lib/boxCoursePublic.js';
+import { buildEmailButtonHtml, generateEmailHtml } from '../api/_lib/email-template.js';
+import { buildReservationEmail, missingPeopleText } from '../api/_lib/box-booking-emails.js';
+
+const NOW = new Date('2027-01-10T08:00:00Z');
+
+const COURSE = {
+  id: 'c1',
+  tutor_id: 't1',
+  slug: 'ki-im-alltag-abc12',
+  title: 'KI im Büroalltag',
+  description: 'ChatGPT & Co. sicher im KMU einsetzen.',
+  learning_outcomes: ['Prompts schreiben'],
+  topic_area: 'ki_praxis',
+  location_mode: 'online',
+  location_text: null,
+  canton: null,
+  start_at: '2027-02-06T08:00:00Z',
+  duration_minutes: 180,
+  min_participants: 4,
+  max_participants: 8,
+  tutor_price_chf: 200,
+  buyer_service_fee_pct: 7,
+  display_price_chf: 214,
+  byos_ref_code: 'abc123def456',
+  meeting_link_hidden: 'https://zoom.us/j/geheim',
+  status: 'gathering',
+};
+
+const TUTOR = { id: 't1', display_name: 'Anna Muster', verification_status: 'verified', photo_url: null, linkedin_url: 'https://www.linkedin.com/in/anna' };
+
+describe('aktive Kurse (Listen, Sitemap)', () => {
+  it('nur «sammelt» und «findet statt» mit Start in der Zukunft', () => {
+    expect(BOX_LISTED_STATUSES).toEqual(['gathering', 'confirmed']);
+    expect(isBoxCourseListable(COURSE, NOW)).toBe(true);
+    expect(isBoxCourseListable({ ...COURSE, status: 'confirmed' }, NOW)).toBe(true);
+    for (const status of ['draft', 'cancelled', 'completed']) {
+      expect(isBoxCourseListable({ ...COURSE, status }, NOW)).toBe(false);
+    }
+    expect(isBoxCourseListable({ ...COURSE, start_at: '2027-01-09T08:00:00Z' }, NOW)).toBe(false);
+  });
+});
+
+describe('Kurskarte', () => {
+  it('enthält Link /k/<slug>, Marktplatz-Endpreis und Fortschritt — nie Meeting-Link oder Empfehlungscode', () => {
+    const card = toBoxCourseCard(COURSE, TUTOR, { reservedCount: 1 });
+    expect(card.path).toBe('/k/ki-im-alltag-abc12');
+    expect(card.price_label).toBe('CHF 214');
+    expect(card.price_chf).toBe(214);
+    expect(card.progress.headline).toBe('Noch 3 Plätze bis der Kurs sicher stattfindet');
+    expect(card.tutor).toEqual({ display_name: 'Anna Muster', photo_url: null, verified: true });
+    const json = JSON.stringify(card);
+    expect(json).not.toContain('zoom.us');
+    expect(json).not.toContain('abc123def456');
+    expect(json).not.toContain('linkedin');
+  });
+
+  it('Abzeichen-Text', () => {
+    expect(BOX_CARD_BADGE).toBe('Unabhängiger Praktiker · Direkt buchbar (TWINT)');
+  });
+});
+
+describe('Suche: passende Kurs-in-a-Box-Karten', () => {
+  const online = toBoxCourseCard(COURSE, TUTOR);
+  const zh = toBoxCourseCard({ ...COURSE, id: 'c2', slug: 'toepfern-zh', title: 'Töpfern für Einsteiger', description: 'Drehscheibe ausprobieren.', topic_area: 'kreativ_handwerk', location_mode: 'own_space', location_text: 'Werkstatt, Zürich', canton: 'ZH' }, TUTOR);
+  const cards = [online, zh];
+  const slugs = (list) => list.map((c) => c.slug);
+
+  it('ohne Filter: alle', () => {
+    expect(slugs(filterBoxCardsForSearch(cards))).toEqual(['ki-im-alltag-abc12', 'toepfern-zh']);
+  });
+
+  it('Freitext: alle Wörter, ohne Gross-/Kleinschreibung und Umlaut-Akzente', () => {
+    expect(slugs(filterBoxCardsForSearch(cards, { query: 'ki büro' }))).toEqual(['ki-im-alltag-abc12']);
+    expect(slugs(filterBoxCardsForSearch(cards, { query: 'TÖPFERN' }))).toEqual(['toepfern-zh']);
+    expect(filterBoxCardsForSearch(cards, { query: 'yoga' })).toEqual([]);
+  });
+
+  it('Bereich: Beruf vs. Privat, Kinder & Jugend ohne Treffer', () => {
+    expect(boxTopicSegments('ki_praxis')).toEqual(['beruflich']);
+    expect(slugs(filterBoxCardsForSearch(cards, { type: 'beruflich' }))).toEqual(['ki-im-alltag-abc12']);
+    expect(slugs(filterBoxCardsForSearch(cards, { type: 'privat_hobby' }))).toEqual(['toepfern-zh']);
+    expect(filterBoxCardsForSearch(cards, { type: 'kinder_jugend' })).toEqual([]);
+  });
+
+  it('gewählte Kategorie ohne Freitext: keine Karten (passen nicht in die Taxonomie)', () => {
+    expect(filterBoxCardsForSearch(cards, { type: 'beruflich', area: 'informatik' })).toEqual([]);
+    expect(slugs(filterBoxCardsForSearch(cards, { area: 'informatik', query: 'KI' }))).toEqual(['ki-im-alltag-abc12']);
+  });
+
+  it('Format und Ort: Online passt zu jedem Kanton (wie die bestehende Suche)', () => {
+    expect(slugs(filterBoxCardsForSearch(cards, { deliveryTypes: ['online_live'] }))).toEqual(['ki-im-alltag-abc12']);
+    expect(slugs(filterBoxCardsForSearch(cards, { deliveryTypes: ['presence'] }))).toEqual(['toepfern-zh']);
+    expect(filterBoxCardsForSearch(cards, { deliveryTypes: ['self_study'] })).toEqual([]);
+    expect(slugs(filterBoxCardsForSearch(cards, { cantonCodes: ['BE'] }))).toEqual(['ki-im-alltag-abc12']);
+    expect(slugs(filterBoxCardsForSearch(cards, { cantonCodes: ['ZH'] }))).toEqual(['ki-im-alltag-abc12', 'toepfern-zh']);
+    expect(slugs(filterBoxCardsForSearch(cards, { onlineOnly: true }))).toEqual(['ki-im-alltag-abc12']);
+  });
+});
+
+describe('JSON-LD für /k/<slug>', () => {
+  it('Online: EducationEvent mit VirtualLocation und Endpreis CHF', () => {
+    const data = toPublicBoxCourse(COURSE, TUTOR, { reservedCount: 2 });
+    const schema = buildBoxCourseJsonLd(data, { baseUrl: 'https://kursnavi.ch' });
+    expect(schema).toMatchObject({
+      '@context': 'https://schema.org',
+      '@type': 'EducationEvent',
+      name: 'KI im Büroalltag',
+      url: 'https://kursnavi.ch/k/ki-im-alltag-abc12',
+      startDate: '2027-02-06T08:00:00.000Z',
+      endDate: '2027-02-06T11:00:00.000Z',
+      eventStatus: 'https://schema.org/EventScheduled',
+      eventAttendanceMode: 'https://schema.org/OnlineEventAttendanceMode',
+      location: { '@type': 'VirtualLocation', url: 'https://kursnavi.ch/k/ki-im-alltag-abc12' },
+      offers: { '@type': 'Offer', price: '214.00', priceCurrency: 'CHF', availability: 'https://schema.org/InStock' },
+      performer: { '@type': 'Person', name: 'Anna Muster' },
+      maximumAttendeeCapacity: 8,
+    });
+  });
+
+  it('auch über einen ?ref=-Link immer der öffentliche Marktplatz-Endpreis', () => {
+    const data = toPublicBoxCourse(COURSE, TUTOR, { viaRef: true });
+    expect(data.price.label).toBe('CHF 200');
+    expect(buildBoxCourseJsonLd(data).offers.price).toBe('214.00');
+  });
+
+  it('Vor Ort: Place mit Adresse; abgesagt: EventCancelled; voll: SoldOut', () => {
+    const course = { ...COURSE, location_mode: 'own_space', location_text: 'Kramgasse 1, Bern', canton: 'BE', status: 'cancelled' };
+    const schema = buildBoxCourseJsonLd(toPublicBoxCourse(course, TUTOR, { reservedCount: 8 }));
+    expect(schema.eventAttendanceMode).toBe('https://schema.org/OfflineEventAttendanceMode');
+    expect(schema.location).toEqual({
+      '@type': 'Place',
+      name: 'Kramgasse 1, Bern',
+      address: { '@type': 'PostalAddress', streetAddress: 'Kramgasse 1, Bern', addressRegion: 'BE', addressCountry: 'CH' },
+    });
+    expect(schema.eventStatus).toBe('https://schema.org/EventCancelled');
+    expect(schema.offers.availability).toBe('https://schema.org/SoldOut');
+  });
+
+  it('enthält nie den Meeting-Link oder den Empfehlungscode', () => {
+    const json = JSON.stringify(buildBoxCourseJsonLd(toPublicBoxCourse(COURSE, TUTOR)));
+    expect(json).not.toContain('zoom.us');
+    expect(json).not.toContain('abc123def456');
+  });
+});
+
+describe('E-Mails', () => {
+  it('Singular/Plural: «Es fehlt noch 1 Person» / «Es fehlen noch 2 Personen»', () => {
+    expect(missingPeopleText(1)).toBe('Es fehlt noch 1 Person');
+    expect(missingPeopleText(2)).toBe('Es fehlen noch 2 Personen');
+    const mail = buildReservationEmail({ booking: { buyer_name: 'Max', active_count: 3 }, course: COURSE, courseUrl: 'https://kursnavi.ch/k/x' });
+    expect(mail.html).toContain('Es fehlt noch 1 Person');
+    expect(mail.html).not.toContain('fehlen noch 1');
+  });
+
+  it('Kurs-in-a-Box-Knopf: Tabelle mit Inline-Styles, padding 12px 24px, border-radius 8px', () => {
+    const mail = buildReservationEmail({ booking: { buyer_name: 'Max', active_count: 1 }, course: COURSE, courseUrl: 'https://kursnavi.ch/k/x' });
+    expect(mail.html).toContain('<table role="presentation"');
+    expect(mail.html).toContain('bgcolor="#FA6E28"');
+    expect(mail.html).toMatch(/<a href="https:\/\/kursnavi\.ch\/k\/x"[^>]*style="[^"]*padding:12px 24px[^"]*border-radius:8px/);
+    expect(mail.html).toContain('>Zur Kursseite</a>');
+  });
+
+  it('übrige Mails bleiben unverändert (CSS-Klasse wie bisher)', () => {
+    const html = generateEmailHtml('Titel', '<p>x</p>', 'Zum Dashboard', 'https://kursnavi.ch/dashboard');
+    expect(html).toContain('<a href="https://kursnavi.ch/dashboard" class="btn">Zum Dashboard</a>');
+    expect(html).not.toContain('role="presentation"');
+    expect(buildEmailButtonHtml('A', 'https://x.ch')).toContain('padding:12px 24px');
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Server: api/box-course?format=list und JSON-LD im HTML
+// ---------------------------------------------------------------------------
+
+const db = vi.hoisted(() => ({ courses: [], tutors: [], bookings: [], queries: [] }));
+
+vi.mock('node:fs', async (importOriginal) => {
+  const actual = await importOriginal();
+  const shell = '<!doctype html><html><head><title>KursNavi</title><meta name="description" content="x"><meta name="robots" content="index,follow"><meta property="og:title" content="x"><meta property="og:description" content="x"><meta property="og:url" content="x"><meta property="og:image" content="x"></head><body><div id="root"></div></body></html>';
+  const readFileSync = (path, ...rest) => (String(path).endsWith('index.html') ? shell : actual.readFileSync(path, ...rest));
+  return { ...actual, readFileSync, default: { ...actual, readFileSync } };
+});
+
+vi.mock('@supabase/supabase-js', () => {
+  const chain = (table) => {
+    const q = { table, in: {}, eq: {}, gt: {} };
+    db.queries.push(q);
+    const rows = () => {
+      let list = table === 'box_courses' ? db.courses : table === 'tutor_profiles' ? db.tutors : table === 'box_bookings' ? db.bookings : [];
+      for (const [k, values] of Object.entries(q.in)) list = list.filter((r) => values.includes(r[k]));
+      for (const [k, v] of Object.entries(q.eq)) list = list.filter((r) => r[k] === v);
+      for (const [k, v] of Object.entries(q.gt)) list = list.filter((r) => r[k] > v);
+      const cols = String(q.cols || '*').split(',').map((s) => s.trim());
+      return cols[0] === '*' ? list : list.map((r) => Object.fromEntries(cols.map((c) => [c, r[c]])));
+    };
+    const api = {
+      select: (cols, opts) => { q.cols = cols; q.head = opts?.head; return api; },
+      eq: (k, v) => { q.eq[k] = v; return api; },
+      in: (k, values) => { q.in[k] = values; return api; },
+      gt: (k, v) => { q.gt[k] = v; return api; },
+      order: () => api,
+      limit: () => api,
+      maybeSingle: () => Promise.resolve({ data: rows()[0] || null, error: null }),
+      then: (resolve, reject) => Promise.resolve(q.head ? { data: null, count: rows().length, error: null } : { data: rows(), error: null }).then(resolve, reject),
+    };
+    return api;
+  };
+  return { createClient: () => ({ from: chain }) };
+});
+
+function mockRes() {
+  const res = { statusCode: 200, headers: {}, body: undefined };
+  res.setHeader = (k, v) => { res.headers[k.toLowerCase()] = v; };
+  res.end = (body) => { res.body = body; };
+  return res;
+}
+
+describe('api/box-course?format=list', () => {
+  let handler;
+  beforeEach(async () => {
+    vi.stubEnv('ENABLE_KURS_IN_A_BOX', 'true');
+    vi.stubEnv('SUPABASE_URL', 'https://example.supabase.co');
+    vi.stubEnv('SUPABASE_SERVICE_ROLE_KEY', 'service');
+    const future = new Date(Date.now() + 20 * 24 * 3600 * 1000).toISOString();
+    const past = new Date(Date.now() - 24 * 3600 * 1000).toISOString();
+    db.courses = [
+      { ...COURSE, start_at: future },
+      { ...COURSE, id: 'c2', slug: 'entwurf-x', status: 'draft', start_at: future },
+      { ...COURSE, id: 'c3', slug: 'vorbei-x', status: 'gathering', start_at: past },
+      { ...COURSE, id: 'c4', slug: 'abgesagt-x', status: 'cancelled', start_at: future },
+      { ...COURSE, id: 'c5', slug: 'findet-statt-x', status: 'confirmed', start_at: future },
+    ];
+    db.tutors = [TUTOR];
+    db.bookings = [
+      { course_id: 'c1', status: 'reserved' },
+      { course_id: 'c1', status: 'paid' },
+      { course_id: 'c1', status: 'waitlist' },
+      { course_id: 'c5', status: 'refunded' },
+    ];
+    db.queries = [];
+    ({ default: handler } = await import('../api/box-course.js'));
+  });
+  afterEach(() => vi.unstubAllEnvs());
+
+  it('liefert nur aktive Kurse (sammelt/findet statt, Zukunft) mit belegten Plätzen', async () => {
+    const res = mockRes();
+    await handler({ method: 'GET', query: { format: 'list' }, headers: {} }, res);
+    expect(res.statusCode).toBe(200);
+    const { courses } = JSON.parse(res.body);
+    expect(courses.map((c) => c.slug)).toEqual([COURSE.slug, 'findet-statt-x']);
+    expect(courses[0].progress.headline).toBe('Noch 2 Plätze bis der Kurs sicher stattfindet');
+    expect(courses[1].progress.headline).toBe('Noch 4 Plätze bis der Kurs sicher stattfindet');
+    expect(res.body).not.toContain('zoom.us');
+    expect(res.body).not.toContain('abc123def456');
+    const courseQuery = db.queries.find((q) => q.table === 'box_courses');
+    expect(courseQuery.cols).not.toContain('byos_ref_code');
+    expect(courseQuery.cols).not.toContain('meeting_link_hidden');
+    expect(res.headers['cache-control']).toContain('s-maxage=60');
+  });
+
+  it('ohne Schalter: leere Liste, keine Datenbankabfrage', async () => {
+    vi.stubEnv('ENABLE_KURS_IN_A_BOX', '');
+    const res = mockRes();
+    await handler({ method: 'GET', query: { format: 'list' }, headers: {} }, res);
+    expect(res.statusCode).toBe(200);
+    expect(JSON.parse(res.body)).toEqual({ courses: [] });
+    expect(db.queries).toHaveLength(0);
+  });
+
+  it('HTML /k/<slug> enthält das JSON-LD mit Endpreis CHF', async () => {
+    const res = mockRes();
+    await handler({ method: 'GET', query: { format: 'html', slug: COURSE.slug }, headers: { host: 'kursnavi.ch' } }, res);
+    expect(res.statusCode).toBe(200);
+    const match = res.body.match(/<script type="application\/ld\+json" data-prerender-jsonld="0">([\s\S]*?)<\/script>/);
+    expect(match).not.toBeNull();
+    const schema = JSON.parse(match[1]);
+    expect(schema['@type']).toBe('EducationEvent');
+    expect(schema.offers).toMatchObject({ price: '214.00', priceCurrency: 'CHF' });
+    expect(match[1]).not.toContain('zoom.us');
+  });
+});

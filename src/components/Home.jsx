@@ -10,6 +10,7 @@ import { CareerIcon, PrivateHobbyIcon, ChildrenYouthIcon } from '../lib/segmentI
 import { SEGMENT_VISUALS, SEG_BORDER_30 } from '../lib/segmentVisuals';
 import { SectionMarker } from './SectionMarker';
 import CategoryLocationLinks from './CategoryLocationLinks';
+import LivePraxisHomeSection from './LivePraxisHomeSection';
 
 // Nur fuer die Startseiten-Suchbox: bewusst berufsnahe Beispiele statt Freizeit-/Kinder-
 // Beispielen, damit KursNavi hier nicht primaer wie eine Hobby-/Kinderplattform wirkt
@@ -436,6 +437,9 @@ export const Home = ({
           </div>
         </div>
       </section>
+
+      {/* 1b. KURS-IN-A-BOX — nur mit Schalter UND aktiven Kursen sichtbar */}
+      <LivePraxisHomeSection />
 
       {/* 2. WAEHLE DEINEN WEG — drei gleichwertige Kurswelten, Segmentfarben Blau/Orange/Gruen.
           Bewusst ohne Nummerierung ("Bereich 01/02/03") an den Karten, aus demselben Grund
