@@ -51,6 +51,11 @@ import {
 } from '../src/lib/teamEventLanding.js';
 import { loadTeamEventLandingCourseLinks } from '../api/_lib/team-event-prerender.js';
 import {
+  KURS_ANBIETEN_SEO,
+  buildKursAnbietenFaqJsonLd,
+  buildKursAnbietenStaticHtml,
+} from '../src/lib/kursAnbietenSeo.js';
+import {
   RATGEBER_SEO_CATEGORY_SLUGS,
   getRatgeberCategorySeo,
   getRatgeberRootSeo,
@@ -490,6 +495,18 @@ console.log(`\nPrerendering static routes → ${distDir}\n`);
 // Static pages
 for (const { path, title, description } of STATIC_PAGES) {
   writeRoute(path, title, description);
+}
+
+// Kurs-in-a-Box-Landingpage /kurs-anbieten: nur mit Schalter (ohne Schalter
+// ist die Seite eine unbekannte Seite und darf kein eigenes HTML haben).
+// Erstes HTML mit Title, Description, Canonical, index/follow, FAQPage und
+// sichtbarem Text.
+if (String(process.env.VITE_ENABLE_KURS_IN_A_BOX ?? '').trim() === 'true') {
+  writeRoute(KURS_ANBIETEN_SEO.path, KURS_ANBIETEN_SEO.title, KURS_ANBIETEN_SEO.description, {
+    robots: KURS_ANBIETEN_SEO.robots,
+    jsonLd: [buildKursAnbietenFaqJsonLd()],
+    bodyHtml: buildKursAnbietenStaticHtml(),
+  });
 }
 
 // Themen-Übersichten /courses/kunst und /courses/kreativitaet: eigenes erstes

@@ -1,7 +1,17 @@
 import React, { useEffect } from 'react';
-import { ArrowRight, Building2, CheckCircle, Link2, Sparkles, Users } from 'lucide-react';
+import {
+  ArrowRight, Briefcase, Building2, CheckCircle, ChevronDown, CreditCard, GraduationCap, Link2, Search, Share2, ShieldCheck, Sparkles, Sunrise, Users,
+} from 'lucide-react';
 import { BASE_URL } from '../lib/siteConfig';
-import { BOX_FEES, KURS_IN_A_BOX_PATHS, startKursInABox } from '../lib/kursInABox';
+import { BOX_FEES, KURS_IN_A_BOX_PATHS, calculateBoxPricing, formatChf, startKursInABox } from '../lib/kursInABox';
+import {
+  KURS_ANBIETEN_AUDIENCES,
+  KURS_ANBIETEN_FAQS,
+  KURS_ANBIETEN_SEO,
+  KURS_ANBIETEN_STEPS,
+  buildKursAnbietenCanonical,
+  buildKursAnbietenFaqJsonLd,
+} from '../lib/kursAnbietenSeo';
 
 const navigate = (path, view) => {
   window.scrollTo(0, 0);
@@ -21,33 +31,57 @@ const schoolBullets = [
   'Jahrespakete CHF 0 / 290 / 690 für mehr Sichtbarkeit',
 ];
 
+const AUDIENCE_ICONS = {
+  praktiker: Briefcase,
+  dozierende: GraduationCap,
+  pensionierte: Sunrise,
+  stellensuchende: Search,
+};
+const STEP_ICONS = [Sparkles, Share2, CreditCard];
+
+/** Beispiel für die Konditionen: Kurspreis CHF 200. */
+const EXAMPLE_PRICE = 200;
+
+function ensureHeadElement(selector, create) {
+  let el = document.querySelector(selector);
+  if (!el) {
+    el = create();
+    document.head.appendChild(el);
+  }
+  return el;
+}
+
 const KursAnbietenPage = ({ user }) => {
   useEffect(() => {
-    document.title = 'Kurs anbieten auf KursNavi | Kursleitende & Schulen';
-    let metaDesc = document.querySelector('meta[name="description"]');
-    if (!metaDesc) {
-      metaDesc = document.createElement('meta');
-      metaDesc.name = 'description';
-      document.head.appendChild(metaDesc);
-    }
-    metaDesc.content = 'Als Kursleiterin oder Kursleiter in 5 Minuten einen buchbaren Live-Kurs erstellen – oder als Schule mit eigener Website ins Kursverzeichnis.';
-    let linkCanonical = document.querySelector('link[rel="canonical"]');
-    if (!linkCanonical) {
-      linkCanonical = document.createElement('link');
-      linkCanonical.rel = 'canonical';
-      document.head.appendChild(linkCanonical);
-    }
-    linkCanonical.href = `${BASE_URL}${KURS_IN_A_BOX_PATHS.offer}`;
+    document.title = KURS_ANBIETEN_SEO.title;
+    ensureHeadElement('meta[name="description"]', () => Object.assign(document.createElement('meta'), { name: 'description' }))
+      .content = KURS_ANBIETEN_SEO.description;
+    ensureHeadElement('link[rel="canonical"]', () => Object.assign(document.createElement('link'), { rel: 'canonical' }))
+      .href = buildKursAnbietenCanonical(BASE_URL);
+    // Vorher besuchte Seiten können noindex gesetzt haben.
+    ensureHeadElement('meta[name="robots"]', () => Object.assign(document.createElement('meta'), { name: 'robots' }))
+      .content = KURS_ANBIETEN_SEO.robots;
+
+    // FAQPage genau einmal: die Kopie aus dem ersten HTML (Prerender) ersetzen.
+    document.querySelectorAll('script[type="application/ld+json"][data-prerender-jsonld]').forEach((el) => el.remove());
+    const faqScript = document.createElement('script');
+    faqScript.type = 'application/ld+json';
+    faqScript.setAttribute('data-schema', 'kurs-anbieten-faq');
+    faqScript.textContent = JSON.stringify(buildKursAnbietenFaqJsonLd());
+    document.head.appendChild(faqScript);
+    return () => faqScript.remove();
   }, []);
+
+  const example = calculateBoxPricing(EXAMPLE_PRICE);
 
   return (
     <div className="bg-[#f7f3ee] text-gray-900">
       <section className="px-4 pb-10 pt-14 md:pt-20">
         <div className="mx-auto max-w-3xl text-center">
           <p className="text-sm font-semibold uppercase tracking-[0.24em] text-primary">Kurs anbieten</p>
-          <h1 className="mt-4 text-4xl font-bold leading-tight text-dark md:text-5xl">Wie möchtest du Kurse anbieten?</h1>
-          <p className="mx-auto mt-4 max-w-xl text-lg leading-relaxed text-gray-600">
-            Wähle den Weg, der zu dir passt. Du kannst später jederzeit wechseln.
+          <h1 className="mt-4 text-4xl font-bold leading-tight text-dark md:text-5xl">{KURS_ANBIETEN_SEO.heading}</h1>
+          <p className="mx-auto mt-4 max-w-xl text-lg leading-relaxed text-gray-600" data-testid="offer-chooser">
+            {KURS_ANBIETEN_SEO.chooser}
           </p>
         </div>
       </section>
@@ -140,6 +174,114 @@ const KursAnbietenPage = ({ user }) => {
                 <ArrowRight className="ml-2 h-5 w-5" />
               </a>
             </div>
+          </div>
+        </div>
+      </section>
+
+      {/* ── SEO-Landingpage: Eigene Kurse & Workshops in der Schweiz anbieten ── */}
+      <section className="border-t border-orange-100 bg-white px-4 py-16" data-testid="offer-seo" aria-labelledby="offer-seo-title">
+        <div className="mx-auto max-w-5xl">
+          <div className="mx-auto max-w-3xl text-center">
+            <p className="text-sm font-semibold uppercase tracking-[0.24em] text-primary">Kurs-in-a-Box</p>
+            <h2 id="offer-seo-title" className="mt-3 text-3xl font-bold leading-tight text-dark md:text-4xl">{KURS_ANBIETEN_SEO.sectionHeading}</h2>
+            <p className="mt-4 text-lg leading-relaxed text-gray-600">{KURS_ANBIETEN_SEO.intro}</p>
+          </div>
+
+          {/* a) Zielgruppen */}
+          <h3 className="mt-14 text-2xl font-bold text-dark">Für wen ist Kurs-in-a-Box gemacht?</h3>
+          <div className="mt-6 grid gap-4 sm:grid-cols-2" data-testid="offer-audiences">
+            {KURS_ANBIETEN_AUDIENCES.map(({ key, title, text }) => {
+              const Icon = AUDIENCE_ICONS[key] || Users;
+              return (
+                <div key={key} className="rounded-2xl border border-gray-100 bg-[#faf7f3] p-6">
+                  <div className="flex items-center gap-3">
+                    <span className="rounded-xl bg-orange-100 p-2.5"><Icon className="h-5 w-5 text-primary" aria-hidden="true" /></span>
+                    <h4 className="text-lg font-bold text-dark">{title}</h4>
+                  </div>
+                  <p className="mt-3 leading-relaxed text-gray-700">{text}</p>
+                </div>
+              );
+            })}
+          </div>
+
+          {/* b) 3 Schritte */}
+          <h3 className="mt-16 text-2xl font-bold text-dark">So einfach funktioniert&apos;s in 3 Schritten</h3>
+          <ol className="mt-6 grid gap-4 md:grid-cols-3" data-testid="offer-steps">
+            {KURS_ANBIETEN_STEPS.map(({ title, text }, index) => {
+              const Icon = STEP_ICONS[index];
+              return (
+                <li key={title} className="relative rounded-2xl border border-orange-100 bg-white p-6 shadow-sm">
+                  <span className="absolute -top-3 left-6 rounded-full bg-primary px-3 py-0.5 text-sm font-bold text-white">{index + 1}</span>
+                  <Icon className="mt-2 h-7 w-7 text-primary" aria-hidden="true" />
+                  <h4 className="mt-3 text-lg font-bold text-dark">{title}</h4>
+                  <p className="mt-2 text-sm leading-relaxed text-gray-700">{text}</p>
+                </li>
+              );
+            })}
+          </ol>
+
+          {/* c) Konditionen */}
+          <h3 className="mt-16 text-2xl font-bold text-dark">Transparente Schweizer Konditionen – CHF 0 Fixkosten</h3>
+          <p className="mt-2 text-gray-600">Kein Abo, keine Grundgebühr. Gebühren fallen nur an, wenn wirklich jemand bezahlt.</p>
+          <div className="mt-6 grid gap-4 md:grid-cols-2" data-testid="offer-conditions">
+            <div className="rounded-2xl border border-gray-200 bg-white p-6">
+              <p className="text-sm font-semibold uppercase tracking-wide text-gray-500">Über den KursNavi-Marktplatz</p>
+              <p className="mt-2 text-3xl font-bold text-dark">{BOX_FEES.tutorFeePct}&nbsp;%</p>
+              <p className="font-semibold text-gray-800">Vermittlungsgebühr</p>
+              <p className="mt-3 text-sm leading-relaxed text-gray-600">
+                Für neue Teilnehmende, die dich über KursNavi finden. Beispiel bei einem Kurspreis von {formatChf(EXAMPLE_PRICE)}: Teilnehmende zahlen {formatChf(example.marketplace.buyerPays)} (inkl. {BOX_FEES.buyerServiceFeePct}&nbsp;% Servicegebühr), du erhältst {formatChf(example.marketplace.tutorReceives)}.
+              </p>
+            </div>
+            <div className="rounded-2xl border-2 border-orange-200 bg-orange-50 p-6">
+              <p className="flex items-center gap-2 text-sm font-semibold uppercase tracking-wide text-orange-800"><Link2 className="h-4 w-4" /> Über deinen eigenen Empfehlungslink</p>
+              <p className="mt-2 text-3xl font-bold text-dark">0&nbsp;%</p>
+              <p className="font-semibold text-gray-800">Servicegebühr für deine Kontakte</p>
+              <p className="mt-3 text-sm leading-relaxed text-gray-700">
+                Für dich nur {BOX_FEES.byosFeePct}&nbsp;% Zahlungs- &amp; Tool-Pauschale. Beispiel bei {formatChf(EXAMPLE_PRICE)}: Deine Kontakte zahlen {formatChf(example.ownLink.buyerPays)}, du erhältst {formatChf(example.ownLink.tutorReceives)}.
+              </p>
+            </div>
+          </div>
+          <p className="mt-4 flex items-start gap-3 rounded-2xl bg-emerald-50 p-5 text-emerald-900">
+            <ShieldCheck className="mt-0.5 h-5 w-5 shrink-0" aria-hidden="true" />
+            <span><strong>CHF 0 Risiko dank «Erst reservieren, dann zahlen»:</strong> Interessierte reservieren kostenlos. Bezahlt wird erst, wenn deine Mindestzahl erreicht ist – sonst entstehen weder dir noch den Teilnehmenden Kosten.</span>
+          </p>
+
+          {/* d) FAQ */}
+          <h3 className="mt-16 text-2xl font-bold text-dark">Häufige Fragen zum Kurse-Anbieten in der Schweiz</h3>
+          <div className="mt-6 divide-y divide-gray-100 rounded-2xl border border-gray-100 bg-white" data-testid="offer-faq">
+            {KURS_ANBIETEN_FAQS.map((faq) => (
+              <details key={faq.q} className="group px-5 py-4 [&_summary::-webkit-details-marker]:hidden">
+                <summary className="flex cursor-pointer list-none items-start justify-between gap-4 font-semibold text-dark">
+                  <span>{faq.q}</span>
+                  <ChevronDown className="mt-0.5 h-5 w-5 shrink-0 text-primary transition-transform group-open:rotate-180" aria-hidden="true" />
+                </summary>
+                <p className="mt-3 leading-relaxed text-gray-700">{faq.a}</p>
+                {faq.link && (
+                  <a
+                    href={faq.link.href}
+                    onClick={(e) => { e.preventDefault(); navigate(faq.link.href, faq.link.view); }}
+                    className="mt-2 inline-flex items-center gap-1 font-semibold text-primary hover:underline"
+                  >
+                    {faq.link.label} <ArrowRight className="h-4 w-4" />
+                  </a>
+                )}
+              </details>
+            ))}
+          </div>
+
+          {/* e) Abschluss-CTA */}
+          <div className="mt-16 rounded-[2rem] bg-dark px-6 py-10 text-center text-white md:px-12" data-testid="offer-final-cta">
+            <h3 className="text-2xl font-bold md:text-3xl">Bereit für deinen ersten Kurs?</h3>
+            <p className="mx-auto mt-3 max-w-xl text-gray-300">Erstellen ist kostenlos. Bezahlt wird nur, wenn Teilnehmende buchen.</p>
+            <a
+              href={KURS_IN_A_BOX_PATHS.wizard}
+              onClick={(e) => { e.preventDefault(); startKursInABox(user); }}
+              className="mt-6 inline-flex items-center justify-center rounded-full bg-primary px-7 py-4 text-lg font-bold text-white transition hover:bg-orange-600"
+              data-testid="offer-final-cta-link"
+            >
+              Starte deinen ersten Live-Kurs in 5 Minuten – kostenlos &amp; ohne Abo
+              <ArrowRight className="ml-2 h-5 w-5 shrink-0" />
+            </a>
           </div>
         </div>
       </section>

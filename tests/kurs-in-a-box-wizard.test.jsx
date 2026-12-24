@@ -328,3 +328,39 @@ describe('Praxis-Test: Dashboard Bearbeiten / Löschen / Absagen', () => {
     expect(screen.getByText('Noch leer')).toBeTruthy();
   });
 });
+
+describe('Dashboard: Archiv für abgeschlossene & abgesagte Kurse', () => {
+  it('aktive Kurse oben, abgesagte und durchgeführte eingeklappt im Archiv', async () => {
+    db.tutor = { id: 'tp1' };
+    db.courses = [
+      { ...courseRow, id: 'a1', slug: 'entwurf-a', title: 'Entwurf A', status: 'draft' },
+      { ...courseRow, id: 'a2', slug: 'sammelt-a', title: 'Sammelt A', status: 'gathering' },
+      { ...courseRow, id: 'a3', slug: 'findet-a', title: 'Findet A', status: 'confirmed' },
+      { ...courseRow, id: 'x1', slug: 'abgesagt-x', title: 'Abgesagt X', status: 'cancelled' },
+      { ...courseRow, id: 'x2', slug: 'vorbei-x', title: 'Vorbei X', status: 'completed' },
+    ];
+    db.bookings = [];
+    render(<BoxCoursesList userId="u1" />);
+    const active = await screen.findByTestId('box-courses-active');
+    expect(active.textContent).toMatch(/Entwurf A/);
+    expect(active.textContent).toMatch(/Sammelt A/);
+    expect(active.textContent).toMatch(/Findet A/);
+    expect(active.textContent).not.toMatch(/Abgesagt X|Vorbei X/);
+    const archive = screen.getByTestId('box-courses-archive');
+    expect(archive.tagName).toBe('DETAILS');
+    expect(archive.open).toBe(false);
+    expect(archive.querySelector('summary').textContent).toBe('Archiv (abgeschlossene & abgesagte Kurse) · 2');
+    expect(archive.textContent).toMatch(/Abgesagt X/);
+    expect(archive.textContent).toMatch(/Vorbei X/);
+    // Belege bleiben erreichbar: Teilnehmerliste auch im Archiv
+    expect(screen.getByTestId('box-participants-toggle-abgesagt-x')).toBeTruthy();
+  });
+
+  it('ohne abgeschlossene Kurse kein Archiv', async () => {
+    db.tutor = { id: 'tp1' };
+    db.courses = [{ ...courseRow, status: 'gathering' }];
+    render(<BoxCoursesList userId="u1" />);
+    await screen.findByTestId('box-courses-active');
+    expect(screen.queryByTestId('box-courses-archive')).toBeNull();
+  });
+});
