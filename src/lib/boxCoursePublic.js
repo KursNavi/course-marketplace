@@ -558,19 +558,22 @@ function normalizeSearchText(value) {
 }
 
 /**
- * Themen → Kategorien (Bereiche) der bestehenden Kurssuche. So erscheint z. B.
- * ein KI-Kurs auch unter «IT & Digital». «sonstiges» hat keinen Bereich und
- * passt nur ohne gewählte Kategorie.
+ * Themen → Kategorien (Bereiche, taxonomy_level2.slug) der bestehenden
+ * Kurssuche. So erscheint z. B. ein KI-Kurs auch unter «IT & Digitales».
+ * Es zählen die ECHTEN Slugs der Datenbank (Stand 27.12.2026, geprüft gegen
+ * die Live-Taxonomie; siehe tests/fixtures/taxonomy-level2-live.json) — nicht
+ * die älteren Werte aus NEW_TAXONOMY in constants.js.
+ * «sonstiges» hat keinen Bereich und passt nur ohne gewählte Kategorie.
  */
 const BOX_TOPIC_AREA_SLUGS = Object.freeze({
-  ki_praxis: ['it_digital'],
-  excel_office: ['it_digital', 'business_mgmt'],
-  digital_marketing: ['marketing', 'it_digital'],
-  fotografie: ['kunst_kreativ', 'kunst', 'kunst_kreativitaet'],
-  sprachen: ['sprachen_beruf', 'sprachen_privat'],
-  kreativ_handwerk: ['kunst_kreativ', 'kunst', 'kunst_kreativitaet', 'heim_garten'],
-  gesundheit_bewegung: ['sport_fitness', 'yoga_mental', 'gesundheit_beruf', 'sport_fitness_beruf'],
-  finanzen_recht: ['finanzen', 'hr_recht', 'alltag_leben'],
+  ki_praxis: ['it_digitales', 'technik_digitales'],
+  excel_office: ['it_digitales', 'wirtschaft_management', 'technik_digitales'],
+  digital_marketing: ['wirtschaft_management', 'it_digitales'],
+  fotografie: ['kunst', 'technik_digitales'],
+  sprachen: ['berufssprachen', 'sprachen'],
+  kreativ_handwerk: ['kunst'],
+  gesundheit_bewegung: ['gesundheit', 'sport_fitness', 'yoga_achtsamkeit', 'gesundheit_resilienz'],
+  finanzen_recht: ['finanzen_recht', 'allgemeinbildung'],
   sonstiges: [],
 });
 

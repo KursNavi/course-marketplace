@@ -141,6 +141,14 @@ describe('Eine gemeinsame Trefferliste', () => {
     expect(screen.queryByTestId('box-course-card')).toBeNull();
   });
 
+  it('Bereich «IT & Digitales» (area=it_digitales) mit «ChatGPT»: KI-Kurs bleibt in der Liste', async () => {
+    vi.stubEnv('VITE_ENABLE_KURS_IN_A_BOX', 'true');
+    mockList();
+    render(<SearchPageView {...makeProps({ searchType: 'beruflich', searchArea: 'it_digitales', searchQuery: 'ChatGPT', filteredCourses: [], courses: [basic] })} />);
+    await waitFor(() => expect(screen.getAllByTestId('box-course-card')).toHaveLength(1));
+    expect(screen.getByTestId('box-course-card').dataset.slug).toBe('ki-im-buero');
+  });
+
   it('ohne Schalter: Liste und Karten wie bisher, kein Abruf, keine Anbieter-Abzeichen', async () => {
     vi.stubEnv('VITE_ENABLE_KURS_IN_A_BOX', '');
     const fetchMock = mockList();

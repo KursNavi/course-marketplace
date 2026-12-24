@@ -20,6 +20,9 @@ import {
   toPublicBoxCourse,
 } from '../src/lib/boxCoursePublic.js';
 import { buildEmailButtonHtml, generateEmailHtml } from '../api/_lib/email-template.js';
+import { getSearchAreaSlugs } from '../src/lib/searchAreaAliases.js';
+import LIVE_TAXONOMY from './fixtures/taxonomy-level2-live.json';
+import { BOX_TOPIC_VALUES } from '../src/lib/kursInABox.js';
 import { buildReservationEmail, missingPeopleText } from '../api/_lib/box-booking-emails.js';
 
 const NOW = new Date('2027-01-10T08:00:00Z');
@@ -105,12 +108,15 @@ describe('Suche: Kurs-in-a-Box gleichwertig in der Trefferliste', () => {
     expect(run({ type: 'professionell' })).toEqual(['ki-im-alltag-abc12']);
     expect(run({ type: 'privat_hobby' })).toEqual(['toepfern-zh']);
     expect(run({ type: 'kinder_jugend' })).toEqual([]);
-    expect(boxTopicAreaSlugs('ki_praxis')).toContain('it_digital');
-    expect(run({ type: 'beruflich', areaSlugs: ['it_digital'] })).toEqual(['ki-im-alltag-abc12']);
-    expect(run({ areaSlugs: ['kunst_kreativ', 'kunst', 'kunst_kreativitaet'] })).toEqual(['toepfern-zh']);
+    expect(boxTopicAreaSlugs('ki_praxis')).toContain('it_digitales');
+    expect(run({ type: 'beruflich', areaSlugs: getSearchAreaSlugs('it_digitales') })).toEqual(['ki-im-alltag-abc12']);
+    // Gemeldet: /search?type=beruflich&area=it_digitales&q=ChatGPT zeigte den KI-Kurs nicht
+    expect(run({ type: 'beruflich', areaSlugs: getSearchAreaSlugs('it_digitales'), query: 'ChatGPT' })).toEqual(['ki-im-alltag-abc12']);
+    expect(run({ areaSlugs: getSearchAreaSlugs('kunst') })).toEqual(['toepfern-zh']);
+    expect(run({ areaSlugs: getSearchAreaSlugs('kunst_kreativ') })).toEqual(['toepfern-zh']);
     expect(run({ areaSlugs: ['musik'] })).toEqual([]);
     // Fachrichtung, Fokus, Säule oder Kursart gewählt: Kurs-in-a-Box passt nicht
-    expect(run({ areaSlugs: ['it_digital'], narrowCategory: true })).toEqual([]);
+    expect(run({ areaSlugs: ['it_digitales'], narrowCategory: true })).toEqual([]);
   });
 
   it('Ort und Format: Online passt zu jedem Kanton, Ausland nie', () => {
@@ -133,6 +139,30 @@ describe('Suche: Kurs-in-a-Box gleichwertig in der Trefferliste', () => {
     expect(run({ languages: ['Französisch'] })).toEqual([]);
     expect(run({ levelSet: true })).toEqual([]);
     expect(run({ radiusActive: true })).toEqual([]);
+  });
+
+  it('alle 9 Themen zeigen nur auf ECHTE Bereiche der Live-Taxonomie im passenden Bereich (Beruf/Privat)', () => {
+    const bySlug = new Map(LIVE_TAXONOMY.areas.map((a) => [a.slug, a]));
+    expect(BOX_TOPIC_VALUES).toHaveLength(9);
+    for (const topic of BOX_TOPIC_VALUES) {
+      const slugs = boxTopicAreaSlugs(topic);
+      if (topic === 'sonstiges') {
+        expect(slugs).toEqual([]);
+        continue;
+      }
+      expect(slugs.length, topic).toBeGreaterThan(0);
+      for (const slug of slugs) {
+        expect(bySlug.has(slug), `${topic} → ${slug} fehlt in der Live-Taxonomie`).toBe(true);
+        // mindestens erreichbar: Bereich gehört zu einem Segment, in dem das Thema vorkommt
+        expect(['beruflich', 'privat_hobby']).toContain(bySlug.get(slug).segment);
+      }
+      // mindestens ein Bereich liegt in einem Segment des Themas (sonst nie gemeinsam mit «Bereich» wählbar)
+      expect(slugs.some((slug) => boxTopicSegments(topic).includes(bySlug.get(slug).segment)), topic).toBe(true);
+    }
+    // die gemeldeten Fälle konkret
+    expect(boxTopicAreaSlugs('ki_praxis')).toContain('it_digitales');
+    expect(boxTopicAreaSlugs('excel_office')).toContain('it_digitales');
+    expect(boxTopicAreaSlugs('ki_praxis')).not.toContain('it_digital');
   });
 
   it('Listeneintrag: Link-Karte, kein Hervorhebungs-Bonus', () => {
