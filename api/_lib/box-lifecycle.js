@@ -38,6 +38,7 @@ import {
   createPaymentToken,
   hashPaymentToken,
   isBoxConnectComplete,
+  isBoxWishGraceActive,
   issueBoxPaymentLinks,
   loadBoxCourseAccess,
   loadTutorContact,
@@ -186,6 +187,8 @@ export async function confirmReady(ctx) {
     .lte('start_at', windowEnd));
   for (const course of gathering) {
     if (!shouldConfirmBoxCourse(course, await countSeats(supabase, course.id), now)) continue;
+    // «Kurs wünschen»: Bedenkzeit für Vorab-Reservierte → noch nicht bestätigen.
+    if (await isBoxWishGraceActive(supabase, course.id, now)) continue;
     if (!(await markCourseConfirmed(supabase, course.id))) continue;
     confirmed += 1;
     linksSent += Object.keys(await issueBoxPaymentLinks(ctx, { ...course, status: 'confirmed' })).length;

@@ -3,6 +3,11 @@
  * Unterstützt genau die Aufrufe, die api/_lib/box-booking.js braucht:
  * select/update mit eq/neq/in/lt/gt/lte, maybeSingle, count/head und die
  * RPC box_reserve_booking (gleiche Regeln wie die SQL-Funktion).
+ *
+ * Erweiterungen für «Kurs wünschen» (seed-Optionen):
+ *   __views        { name: (tables) => rows }  berechnete Ansichten
+ *   __constraints  [(table, row, tables) => error|null]  zusätzliche Unique-Regeln
+ *   __rpc          { name: (args, tables) => ({ data, error }) }  weitere RPCs
  */
 let idCounter = 0;
 const nextId = (prefix) => `${prefix}-${String(++idCounter).padStart(4, '0')}`;
@@ -24,8 +29,11 @@ export function createBoxFakeDb(seed = {}) {
     box_reviews: [],
     ...Object.fromEntries(Object.entries(seed).filter(([k]) => !k.startsWith('__')).map(([k, v]) => [k, v.map((row) => ({ ...row }))])),
   };
-  const log = { updates: [], rpc: [], inserts: [] };
+  const log = { updates: [], rpc: [], inserts: [], deletes: [] };
   const users = seed.__users || {};
+  const views = seed.__views || {};
+  const constraints = seed.__constraints || [];
+  const extraRpc = seed.__rpc || {};
 
   function query(table) {
     const filters = [];
@@ -44,12 +52,23 @@ export function createBoxFakeDb(seed = {}) {
             return { data: null, error: { code: '23505', message: `duplicate ${column}` } };
           }
         }
+        for (const check of constraints) {
+          const violation = check(table, values, tables);
+          if (violation) return { data: null, error: violation };
+        }
         const row = { id: nextId(table), created_at: new Date().toISOString(), ...values };
+        if (!tables[table]) tables[table] = [];
         tables[table].push(row);
         log.inserts.push({ table, row });
         return { data: returning ? { ...row } : null, error: null };
       }
-      let rows = (tables[table] || []).filter((row) => filters.every((f) => f(row)));
+      const source = views[table] ? views[table](tables) : (tables[table] || []);
+      let rows = source.filter((row) => filters.every((f) => f(row)));
+      if (mode === 'delete') {
+        tables[table] = (tables[table] || []).filter((row) => !rows.includes(row));
+        log.deletes.push({ table, ids: rows.map((r) => r.id) });
+        return { data: null, error: null };
+      }
       if (sortBy && mode === 'select') rows = [...rows].sort((a, b) => (String(a[sortBy.c]) < String(b[sortBy.c]) ? -sortBy.dir : String(a[sortBy.c]) > String(b[sortBy.c]) ? sortBy.dir : 0));
       if (limitTo != null && mode === 'select') rows = rows.slice(0, limitTo);
       if (mode === 'update') {
@@ -69,12 +88,13 @@ export function createBoxFakeDb(seed = {}) {
 
     const api = {
       select(_cols, opts = {}) {
-        if (mode === 'update') returning = true;
+        if (mode === 'update' || mode === 'insert') returning = true;
         else head = Boolean(opts.head);
         return api;
       },
       update(v) { mode = 'update'; values = v; return api; },
       insert(v) { mode = 'insert'; values = v; return api; },
+      delete() { mode = 'delete'; return api; },
       is(c, v) { filters.push((r) => (v === null ? r[c] == null : r[c] === v)); return api; },
       gte(c, v) { filters.push((r) => r[c] != null && r[c] >= v); return api; },
       eq(c, v) { filters.push((r) => r[c] === v); return api; },
@@ -86,6 +106,7 @@ export function createBoxFakeDb(seed = {}) {
       order(c, { ascending = true } = {}) { sortBy = { c, dir: ascending ? 1 : -1 }; return api; },
       limit(n) { limitTo = n; return api; },
       maybeSingle() { single = true; return run(); },
+      single() { single = true; return run(); },
       then(resolve, reject) { return run().then(resolve, reject); },
     };
     return api;
@@ -93,6 +114,7 @@ export function createBoxFakeDb(seed = {}) {
 
   async function rpc(name, args) {
     log.rpc.push({ name, args });
+    if (extraRpc[name]) return extraRpc[name](args, tables);
     if (name !== 'box_reserve_booking') return { data: null, error: { message: `unknown rpc ${name}` } };
     const course = tables.box_courses.find((c) => c.id === args.p_course_id);
     if (!course || !['gathering', 'confirmed'].includes(course.status)) {

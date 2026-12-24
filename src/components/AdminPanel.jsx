@@ -1,11 +1,12 @@
 import React, { useState, useEffect, useCallback } from 'react';
-import { Lock, Loader, Shield, CheckCircle, XCircle, Eye, ExternalLink, FileText, FolderTree, Search, ChevronLeft, ChevronRight, UserCheck, BarChart3 } from 'lucide-react';
+import { Lock, Loader, Shield, CheckCircle, XCircle, Eye, ExternalLink, FileText, FolderTree, Search, ChevronLeft, ChevronRight, UserCheck, BarChart3, Lightbulb } from 'lucide-react';
 import { supabase } from '../lib/supabase';
 import { PLANS } from '../lib/plans';
 import { formatPriceCHF } from '../lib/formatPrice';
 import AdminCategoryManager from './AdminCategoryManager';
 import AdminLeadAnalytics from './admin/AdminLeadAnalytics';
 import AdminBoxTutors from './admin/AdminBoxTutors';
+import AdminCourseWishes from './admin/AdminCourseWishes';
 import { isKursInABoxEnabled } from '../lib/kursInABox';
 
 const AdminPanel = ({ t, courses, showNotification, fetchCourses, setView, user, onImpersonate, handleEditCourse }) => {
@@ -370,6 +371,11 @@ const AdminPanel = ({ t, courses, showNotification, fetchCourses, setView, user,
                             <UserCheck className="w-4 h-4" /> Kurs-in-a-Box Tutoren
                         </button>
                     )}
+                    {isKursInABoxEnabled() && (
+                        <button onClick={() => setActiveTab('course-wishes')} data-testid="admin-tab-course-wishes" className={`px-6 py-2 rounded-full font-bold transition flex items-center gap-2 ${activeTab === 'course-wishes' ? 'bg-primary text-white' : 'bg-white text-gray-600 shadow-sm'}`}>
+                            <Lightbulb className="w-4 h-4" /> Kurs-Wünsche
+                        </button>
+                    )}
                     <button onClick={() => setView('admin-blog')} className="px-6 py-2 rounded-full font-bold transition flex items-center gap-2 bg-orange-100 text-orange-800 border border-orange-200 shadow-sm hover:bg-orange-200">
                         <FileText className="w-4 h-4" /> Blog Manager
                     </button>
@@ -393,6 +399,10 @@ const AdminPanel = ({ t, courses, showNotification, fetchCourses, setView, user,
 
                 {activeTab === 'box-tutors' && isKursInABoxEnabled() && (
                     <AdminBoxTutors showNotification={showNotification} />
+                )}
+
+                {activeTab === 'course-wishes' && isKursInABoxEnabled() && (
+                    <AdminCourseWishes showNotification={showNotification} />
                 )}
 
                 {/* Search & Page Size Controls (for teachers and students tabs) */}

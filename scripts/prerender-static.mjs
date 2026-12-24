@@ -55,6 +55,7 @@ import {
   buildKursAnbietenFaqJsonLd,
   buildKursAnbietenStaticHtml,
 } from '../src/lib/kursAnbietenSeo.js';
+import { COURSE_WISH_SEO, buildCourseWishStaticHtml } from '../src/lib/courseWish.js';
 import {
   RATGEBER_SEO_CATEGORY_SLUGS,
   getRatgeberCategorySeo,
@@ -506,6 +507,11 @@ if (String(process.env.VITE_ENABLE_KURS_IN_A_BOX ?? '').trim() === 'true') {
     robots: KURS_ANBIETEN_SEO.robots,
     jsonLd: [buildKursAnbietenFaqJsonLd()],
     bodyHtml: buildKursAnbietenStaticHtml(),
+  });
+  // «Kurs wünschen»: eigenes erstes HTML (Title, Description, Canonical, index/follow).
+  writeRoute(COURSE_WISH_SEO.path, COURSE_WISH_SEO.title, COURSE_WISH_SEO.description, {
+    robots: COURSE_WISH_SEO.robots,
+    bodyHtml: buildCourseWishStaticHtml(),
   });
 }
 

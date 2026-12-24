@@ -1,13 +1,17 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { Menu, X, Globe, LogOut, LayoutDashboard, ChevronDown, Mail, ArrowRight, Check, Loader2, Shield, Users } from 'lucide-react';
+import { Menu, X, Globe, LogOut, LayoutDashboard, ChevronDown, Mail, ArrowRight, Check, Loader2, Shield, Users, Lightbulb } from 'lucide-react';
 import { SEGMENT_CONFIG } from '../lib/constants';
 import { CareerIcon, PrivateHobbyIcon, ChildrenYouthIcon } from '../lib/segmentIcons';
 import { shouldHandleClientNavigation } from '../lib/navigation';
 import { getOfferPath, isKursInABoxEnabled, KURS_IN_A_BOX_PATHS } from '../lib/kursInABox';
 import { BOX_OVERVIEW_PATH } from '../lib/boxCoursePublic';
+import { COURSE_WISH_PATH } from '../lib/courseWish';
 import { trackNewsletterSignup } from '../lib/analytics';
 import { trackContentsquareNewsletterSuccess } from '../lib/contentsquare';
 import { subscribeToNewsletter, suppressNewsletterPopupForever } from '../lib/newsletter';
+
+const WISH_MENU_CONFIG = { hoverBg: 'hover:bg-orange-50', bgLight: 'bg-orange-50', text: 'text-primary' };
+const DISCOVER_VIEWS = { teamevents: 'team-events', 'kurs-wuenschen': 'kurs-wuenschen' };
 
 // BRANDING: The "Compass & Book" Logo [Source: 9]
 // Recreated as SVG: A 4-point star (compass) floating above an abstract open book.
@@ -73,6 +77,10 @@ export const Navbar = ({ t, user, lang = 'de', setLang, setView, handleLogout, s
     { key: 'privat_hobby', label: t.nav_private, Icon: PrivateHobbyIcon, config: SEGMENT_CONFIG.privat_hobby, href: '/search?type=privat_hobby', overviewHref: '/private' },
     { key: 'kinder_jugend', label: t.nav_kids, Icon: ChildrenYouthIcon, config: SEGMENT_CONFIG.kinder_jugend, href: '/search?type=kinder_jugend', overviewHref: '/children' },
     { key: 'teamevents', label: 'Teamevents', Icon: Users, config: SEGMENT_CONFIG.privat_hobby, href: '/teamevents-kreativ', overviewHref: null },
+    // «Kurs wünschen» (nur mit Kurs-in-a-Box): Kurs vorschlagen, wenn nichts passt.
+    ...(isKursInABoxEnabled()
+      ? [{ key: 'kurs-wuenschen', label: 'Kurs wünschen', Icon: Lightbulb, config: WISH_MENU_CONFIG, href: COURSE_WISH_PATH, overviewHref: null }]
+      : []),
   ];
   const isAnbieterActive = activePath === '/search' && activeTab === 'anbieter';
   const isDiscoverActive = (activePath === '/search' && Boolean(activeSegment) && !isAnbieterActive) || activePath === '/teamevents-kreativ';
@@ -184,7 +192,7 @@ export const Navbar = ({ t, user, lang = 'de', setLang, setView, handleLogout, s
                         <a
                           href={href}
                           data-testid={`nav-discover-${key}`}
-                          onClick={(e) => navToHref(e, href, { view: key === 'teamevents' ? 'team-events' : 'search' })}
+                          onClick={(e) => navToHref(e, href, { view: DISCOVER_VIEWS[key] || 'search' })}
                           className="flex-1 px-4 py-3 flex items-center gap-3"
                         >
                           <span className={`p-1.5 rounded-lg ${config.bgLight}`}>
@@ -298,7 +306,7 @@ export const Navbar = ({ t, user, lang = 'de', setLang, setView, handleLogout, s
                   key={key}
                   href={href}
                   data-testid={`mobile-nav-discover-${key}`}
-                  onClick={(e) => navToHref(e, href, { view: key === 'teamevents' ? 'team-events' : 'search' })}
+                  onClick={(e) => navToHref(e, href, { view: DISCOVER_VIEWS[key] || 'search' })}
                   className={`flex items-center gap-3 w-full text-left px-3 py-2.5 rounded-md text-base font-medium text-gray-700 font-sans ${config.hoverBg}`}
                 >
                   <Icon className={`w-5 h-5 ${config.text}`} />
@@ -520,6 +528,9 @@ export const Footer = ({ t, setView, showNewsletter = true }) => {
             <li><a href="/children" onClick={(e) => { e.preventDefault(); window.scrollTo(0, 0); window.history.pushState({}, '', '/children'); window.dispatchEvent(new Event('locationchange')); }} className="hover:text-primary transition-colors">{t.nav_kids}</a></li>
             <li><a href="/blog" onClick={(e) => { e.preventDefault(); navTo('blog'); }} className="hover:text-primary transition-colors">{t.nav_news}</a></li>
             <li><a href="/teamevents-kreativ" onClick={(e) => { e.preventDefault(); window.scrollTo(0, 0); window.history.pushState({}, '', '/teamevents-kreativ'); window.dispatchEvent(new Event('locationchange')); }} className="hover:text-primary transition-colors">Kreative Teamevents</a></li>
+            {showBoxFooter && (
+              <li><a href={COURSE_WISH_PATH} onClick={(e) => footerGo(e, COURSE_WISH_PATH)} data-testid="footer-kurs-wuenschen" className="hover:text-primary transition-colors">Kurs wünschen</a></li>
+            )}
             <li><a href="/search?tab=anbieter" onClick={(e) => { e.preventDefault(); window.scrollTo(0, 0); window.history.pushState({ view: 'search' }, '', '/search?tab=anbieter'); window.dispatchEvent(new Event('locationchange')); }} className="hover:text-primary transition-colors">{t.nav_providers || 'Anbieter finden'}</a></li>
             {!showBoxFooter && (
               <li><a href={getOfferPath()} onClick={(e) => { e.preventDefault(); window.scrollTo(0, 0); window.history.pushState({}, '', getOfferPath()); }} className="hover:text-primary transition-colors">Kurs anbieten</a></li>

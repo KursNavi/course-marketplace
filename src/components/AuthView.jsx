@@ -8,6 +8,7 @@ import { TERMS_VERSION, PRIVACY_VERSION, ADULT_RULE_VERSION } from '../lib/legal
 import { readStored, removeStored } from '../lib/safeStorage';
 import { getSignupEmailRedirect } from '../lib/authRedirect';
 import { hasPendingLeadDashboardTab } from '../lib/leadPaywall';
+import { resolvePostLoginKursInABoxPath } from '../lib/kursInABox';
 
 const AuthView = ({ setView, setUser, showNotification, lang }) => {
     const [isSignUp, setIsSignUp] = useState(false); 
@@ -123,8 +124,10 @@ const AuthView = ({ setView, setUser, showNotification, lang }) => {
                 // KI-Suche (Preview): nach Login zurück zum KI-Einstieg; der
                 // bewahrte Suchtext wird dort NICHT automatisch abgeschickt.
                 if (readStored('postLoginKursInABox')) {
+                    // «/kurs-erstellen?wunsch=…» bleibt erhalten (Kurs-Wunsch übernehmen).
+                    const boxPath = resolvePostLoginKursInABoxPath(readStored('postLoginKursInABox'));
                     removeStored('postLoginKursInABox');
-                    window.history.replaceState({}, document.title, '/kurs-erstellen');
+                    window.history.replaceState({}, document.title, boxPath);
                     setView('box-wizard');
                 } else if (readStored('postLoginAiSearch')) {
                     removeStored('postLoginAiSearch');
