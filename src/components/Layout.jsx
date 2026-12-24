@@ -3,7 +3,7 @@ import { Menu, X, Globe, LogOut, LayoutDashboard, ChevronDown, Mail, ArrowRight,
 import { SEGMENT_CONFIG } from '../lib/constants';
 import { CareerIcon, PrivateHobbyIcon, ChildrenYouthIcon } from '../lib/segmentIcons';
 import { shouldHandleClientNavigation } from '../lib/navigation';
-import { getOfferPath, isKursInABoxEnabled } from '../lib/kursInABox';
+import { getOfferPath, isKursInABoxEnabled, KURS_IN_A_BOX_PATHS } from '../lib/kursInABox';
 import { BOX_OVERVIEW_PATH } from '../lib/boxCoursePublic';
 import { trackNewsletterSignup } from '../lib/analytics';
 import { trackContentsquareNewsletterSuccess } from '../lib/contentsquare';
@@ -513,6 +513,13 @@ export const Footer = ({ t, setView, showNewsletter = true }) => {
     window.history.pushState({ view: viewName }, '', url);
   };
 
+  const showBoxFooter = isKursInABoxEnabled();
+  const footerGo = (e, path) => {
+    e.preventDefault();
+    window.scrollTo(0, 0);
+    window.history.pushState({}, '', path);
+  };
+
   return (
   <footer className="bg-beige border-t border-grey py-12 font-sans" role="contentinfo">
     <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
@@ -520,7 +527,7 @@ export const Footer = ({ t, setView, showNewsletter = true }) => {
       {/* NEWSLETTER SECTION — ausgeblendet, wenn die Seite (z.B. Startseite) bereits einen eigenen Newsletter-Bereich zeigt */}
       {showNewsletter && <NewsletterSignup t={t} className="mb-12" />}
 
-      <div className="grid grid-cols-1 md:grid-cols-4 gap-8 mb-8">
+      <div className={`grid grid-cols-1 gap-8 mb-8 ${showBoxFooter ? 'sm:grid-cols-2 md:grid-cols-5' : 'md:grid-cols-4'}`}>
         <div className="col-span-1 md:col-span-1">
           <div className="flex items-center mb-4 text-dark font-heading font-bold text-xl">
             <KursNaviLogo className="h-6 w-6 text-primary mr-2" /> KursNavi
@@ -536,9 +543,22 @@ export const Footer = ({ t, setView, showNewsletter = true }) => {
             <li><a href="/blog" onClick={(e) => { e.preventDefault(); navTo('blog'); }} className="hover:text-primary transition-colors">{t.nav_news}</a></li>
             <li><a href="/teamevents-kreativ" onClick={(e) => { e.preventDefault(); window.scrollTo(0, 0); window.history.pushState({}, '', '/teamevents-kreativ'); window.dispatchEvent(new Event('locationchange')); }} className="hover:text-primary transition-colors">Kreative Teamevents</a></li>
             <li><a href="/search?tab=anbieter" onClick={(e) => { e.preventDefault(); window.scrollTo(0, 0); window.history.pushState({ view: 'search' }, '', '/search?tab=anbieter'); window.dispatchEvent(new Event('locationchange')); }} className="hover:text-primary transition-colors">{t.nav_providers || 'Anbieter finden'}</a></li>
-            <li><a href={getOfferPath()} onClick={(e) => { e.preventDefault(); window.scrollTo(0, 0); window.history.pushState({}, '', getOfferPath()); }} className="hover:text-primary transition-colors">Kurs anbieten</a></li>
+            {!showBoxFooter && (
+              <li><a href={getOfferPath()} onClick={(e) => { e.preventDefault(); window.scrollTo(0, 0); window.history.pushState({}, '', getOfferPath()); }} className="hover:text-primary transition-colors">Kurs anbieten</a></li>
+            )}
           </ul>
         </div>
+        {/* Für Kursleitende (nur mit Kurs-in-a-Box): starke interne Links auf Landingpage und Merkblatt */}
+        {showBoxFooter && (
+          <div data-testid="footer-offer">
+            <h4 className="font-heading font-bold text-dark mb-4">Für Kursleitende</h4>
+            <ul className="space-y-2 text-sm text-gray-500 font-sans">
+              <li><a href={KURS_IN_A_BOX_PATHS.offer} onClick={(e) => footerGo(e, KURS_IN_A_BOX_PATHS.offer)} className="hover:text-primary transition-colors">Kurs anbieten</a></li>
+              <li><a href={KURS_IN_A_BOX_PATHS.merkblatt} onClick={(e) => footerGo(e, KURS_IN_A_BOX_PATHS.merkblatt)} className="hover:text-primary transition-colors">Merkblatt für Kursleitende</a></li>
+              <li><a href={BOX_OVERVIEW_PATH} onClick={(e) => footerGo(e, BOX_OVERVIEW_PATH)} className="hover:text-primary transition-colors">Live-Praxiskurse</a></li>
+            </ul>
+          </div>
+        )}
         <div>
           <h4 className="font-heading font-bold text-dark mb-4">{t.footer_support}</h4>
           <ul className="space-y-2 text-sm text-gray-500 font-sans">
