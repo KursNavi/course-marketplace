@@ -312,6 +312,34 @@ describe('Nachfass-Mail: Bewertung + Teilnahmebestätigung', () => {
 });
 
 // ---------------------------------------------------------------------------
+describe('Kursreihen (mehrere Termine)', () => {
+  const series = { session_count: 8, schedule_note: 'Jeden Donnerstag, 18:00–20:00 Uhr', duration_minutes: 120 };
+
+  it('Nachfass-Mail erst 48h nach dem (geschätzten) letzten Termin, nicht nach dem ersten', async () => {
+    setup({ course: { ...series, start_at: at(-49) }, bookings: [paid({ id: 'p', buyer_email: 'p@x.ch' })] });
+    expect(await sendFollowups(ctx)).toEqual({ sent: 0 });
+    // Start vor 7 Wochen + 52 Std.: letzter Termin (Woche 8) endete vor 49 Std.
+    setup({ course: { ...series, start_at: at(-(7 * 7 * 24) - 52) }, bookings: [paid({ id: 'p', buyer_email: 'p@x.ch' })] });
+    expect(await sendFollowups(ctx)).toEqual({ sent: 1 });
+  });
+
+  it('Quittung und Teilnahmebestätigung nennen Start und alle Termine', () => {
+    const course = { ...COURSE, ...series, start_at: '2027-01-14T17:00:00.000Z' };
+    const receipt = buildBoxReceiptModel({ booking: makeBooking({ paid_at: '2027-01-02T10:00:00.000Z' }), course, tutor: TUTOR });
+    expect(receipt.courseSection.lines[0].detail).toContain('Start: 14. Januar 2027 · 8 Termine à 2 Std. (Jeden Donnerstag, 18:00–20:00 Uhr)');
+    const cert = buildBoxCertificateModel({ booking: makeBooking({ buyer_name: 'Lea Muster' }), course, tutor: TUTOR, verifyUrl: `${BASE}/k/bestaetigung/x` });
+    expect(cert.statement).toMatch(/^ab Donnerstag, 14\. Januar 2027 an der folgenden Live-Kursreihe/);
+    expect(cert.facts.find((f) => f.label === 'Termine').value).toBe('8 Termine à 2 Std. (Jeden Donnerstag, 18:00–20:00 Uhr) · 16 Std. gesamt');
+  });
+
+  it('einmaliger Kurs: Teilnahmebestätigung wie bisher', () => {
+    const cert = buildBoxCertificateModel({ booking: makeBooking({ buyer_name: 'Lea' }), course: { ...COURSE, start_at: '2027-01-14T17:00:00.000Z' }, tutor: TUTOR, verifyUrl: 'x' });
+    expect(cert.statement).toMatch(/^am Donnerstag, 14\. Januar 2027 am folgenden Live-Kurs/);
+    expect(cert.facts.map((f) => f.label)).toContain('Dauer');
+  });
+});
+
+// ---------------------------------------------------------------------------
 describe('PDF 1: Weiterbildungs- & Spesenquittung', () => {
   const tutor = TUTOR;
 

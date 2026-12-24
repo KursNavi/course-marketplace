@@ -48,7 +48,7 @@ const COURSE_COLUMNS = [
   'id', 'tutor_id', 'slug', 'title', 'location_mode', 'location_text', 'canton', 'start_at',
   'duration_minutes', 'confirm_deadline', 'min_participants', 'max_participants', 'tutor_price_chf',
   'buyer_service_fee_pct', 'display_price_chf', 'tutor_fee_pct', 'byos_fee_pct', 'byos_ref_code', 'status',
-  'learning_outcomes',
+  'learning_outcomes', 'session_count', 'schedule_note',
 ].join(', ');
 
 const BOOKING_COLUMNS = [

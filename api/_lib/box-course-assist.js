@@ -3,7 +3,8 @@
  *
  * Aus 3 Angaben (Thema, Zielgruppe, Dauer) schlägt die KI Titel, Untertitel,
  * Beschreibung, Ablauf, Lernziele, Themenbereich und einen fairen Schweizer
- * Preis (CHF 190–250) vor. Nutzt dieselbe Gemini-Anbindung wie die KI-Hilfe
+ * Preis vor — innerhalb des Richtwerts für die Gesamtdauer (boxPriceGuide:
+ * Kurz-Workshop CHF 60–130 bis Kursreihe nach Stunden). Nutzt dieselbe Gemini-Anbindung wie die KI-Hilfe
  * im Kursformular (api/_lib/course-assist.js): LEAD_SCORING_PROVIDER /
  * _MODEL / _API_KEY, optional überschreibbar mit COURSE_ASSIST_*.
  *
@@ -17,14 +18,12 @@ import {
   parseJsonText,
   readCourseAssistConfig,
 } from './course-assist.js';
+import { BOX_MAX_SESSIONS, boxPriceGuide, clampBoxPriceToGuide } from '../../src/lib/boxCoursePublic.js';
 
 export const BOX_TOPIC_VALUES = Object.freeze([
   'ki_praxis', 'excel_office', 'digital_marketing', 'fotografie', 'sprachen',
   'kreativ_handwerk', 'gesundheit_bewegung', 'finanzen_recht', 'sonstiges',
 ]);
-
-export const BOX_PRICE_MIN = 190;
-export const BOX_PRICE_MAX = 250;
 
 /** Server-Schalter: nur der exakte Wert "true" schaltet ein. */
 export function isKursInABoxServerEnabled(env = process.env) {
@@ -53,7 +52,7 @@ const SYSTEM_PROMPT = [
   '- description: 2–3 kurze Absätze (zusammen höchstens 900 Zeichen): worum es geht, für wen, was man konkret mitnimmt.',
   '- learning_outcomes: 3–5 Lernziele, je ein kurzer Satz, beginnend mit einem Verb ("Du kannst …" ist nicht nötig).',
   '- topic_area: passender Themenbereich aus der vorgegebenen Liste.',
-  `- suggested_price_chf: fairer Preis pro Person in CHF für diesen Live-Kurs in der Schweiz, ganze Zahl zwischen ${BOX_PRICE_MIN} und ${BOX_PRICE_MAX}. Längere oder spezialisiertere Kurse eher höher, kürzere eher tiefer.`,
+  '- suggested_price_chf: fairer Preis pro Person in CHF für den ganzen Kurs (alle Termine zusammen) in der Schweiz, ganze Zahl innerhalb des in der Anfrage genannten Richtwerts. Spezialisiertere Kurse eher höher, Einsteigerkurse eher tiefer.',
 ].join('\n');
 
 function clip(value, max) {
@@ -82,40 +81,50 @@ export function stripProtectedTitles(text) {
     .trim();
 }
 
-export function clampPrice(value) {
-  const num = Number(value);
-  if (!Number.isFinite(num)) return 220;
-  return Math.min(BOX_PRICE_MAX, Math.max(BOX_PRICE_MIN, Math.round(num / 10) * 10));
+/** Preis in den Richtwert für Dauer × Anzahl Termine legen (Standard: 3 Std., 1 Termin). */
+export function clampPrice(value, { duration_minutes: duration = 180, session_count: sessions = 1 } = {}) {
+  return clampBoxPriceToGuide(value, boxPriceGuide({ duration_minutes: duration, session_count: sessions }));
 }
 
 export function validateBoxAssistInput(body = {}) {
   const topic = String(body.topic ?? '').trim();
   const audience = String(body.audience ?? '').trim();
   const duration = Math.round(Number(body.duration_minutes));
+  const sessions = body.session_count === undefined || body.session_count === null || body.session_count === ''
+    ? 1
+    : Math.round(Number(body.session_count));
   if (topic.length < 3) return { ok: false, error: 'Bitte beschreibe kurz das Thema deines Kurses.' };
   if (audience.length < 3) return { ok: false, error: 'Bitte gib an, für wen der Kurs ist.' };
   if (!Number.isFinite(duration) || duration < 30 || duration > 1440) {
     return { ok: false, error: 'Bitte wähle eine Dauer zwischen 30 Minuten und 24 Stunden.' };
   }
+  if (!Number.isFinite(sessions) || sessions < 1 || sessions > BOX_MAX_SESSIONS) {
+    return { ok: false, error: `Bitte wähle zwischen 1 und ${BOX_MAX_SESSIONS} Termine.` };
+  }
   if (topic.length > 600 || audience.length > 300) {
     return { ok: false, error: 'Der Text ist zu lang. Bitte fasse dich kürzer.' };
   }
-  return { ok: true, input: { topic, audience, duration_minutes: duration } };
+  return { ok: true, input: { topic, audience, duration_minutes: duration, session_count: sessions } };
 }
 
-export function buildBoxAssistPrompt({ topic, audience, duration_minutes: duration }) {
+export function buildBoxAssistPrompt({ topic, audience, duration_minutes: duration, session_count: sessions = 1 }) {
+  const guide = boxPriceGuide({ duration_minutes: duration, session_count: sessions });
+  const hours = Math.round(guide.hours * 10) / 10;
   return {
     system: SYSTEM_PROMPT,
     user: [
       'Plane einen Live-Praxiskurs mit diesen Angaben der Kursleitung:',
       `Thema: ${topic}`,
       `Zielgruppe: ${audience}`,
-      `Dauer: ${duration} Minuten`,
+      sessions > 1
+        ? `Dauer: ${sessions} Termine à ${duration} Minuten (insgesamt ${hours} Stunden)`
+        : `Dauer: ${duration} Minuten`,
+      `Preis-Richtwert (${guide.label}): CHF ${guide.min}–${guide.max} pro Person für den ganzen Kurs`,
     ].join('\n'),
   };
 }
 
-export function parseBoxAssistResult(raw) {
+export function parseBoxAssistResult(raw, input = {}) {
   let value = raw;
   if (typeof raw === 'string') {
     value = parseJsonText(raw);
@@ -138,7 +147,7 @@ export function parseBoxAssistResult(raw) {
       description: clip(stripProtectedTitles(value.description), 1500),
       learning_outcomes: outcomes,
       topic_area: BOX_TOPIC_VALUES.includes(value.topic_area) ? value.topic_area : 'sonstiges',
-      suggested_price_chf: clampPrice(value.suggested_price_chf),
+      suggested_price_chf: clampPrice(value.suggested_price_chf, input),
     },
   };
 }
@@ -192,7 +201,7 @@ async function attemptBoxCourseAssist(input, { call, config, timeoutMs }) {
       }),
       timeout,
     ]);
-    const parsed = parseBoxAssistResult(raw);
+    const parsed = parseBoxAssistResult(raw, input);
     if (!parsed.ok) {
       return { status: 'failed', code: parsed.code, detail: { model: config.model, rawLength: String(raw ?? '').length } };
     }

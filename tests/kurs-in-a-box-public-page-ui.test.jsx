@@ -19,12 +19,14 @@ vi.mock('../src/lib/supabase', () => {
       }
       if (table === 'tutor_profiles' && state.list) return { data: db.tutors, error: null };
       if (table === 'tutor_profiles') return { data: db.tutor, error: null };
+      if (table === 'box_bookings') return { data: db.bookings || [], error: null };
       return { data: db.courses, error: null };
     };
     const chain = {
       select: () => chain,
       update: (row) => { state.update = row; return chain; },
       eq: () => chain,
+      in: () => chain,
       order: () => { state.list = true; return table === 'box_courses' ? Promise.resolve(result()) : chain; },
       limit: () => chain,
       single: () => Promise.resolve(result()),

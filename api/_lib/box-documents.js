@@ -18,8 +18,13 @@
 import PDFDocument from 'pdfkit';
 import {
   boxLocationLabel,
+  boxCourseEndEstimate,
+  boxSessionCount,
+  boxTotalMinutes,
   formatBoxDateLong,
   formatBoxDuration,
+  formatBoxSchedule,
+  formatBoxSessions,
   formatBoxTimeRange,
 } from '../../src/lib/boxCoursePublic.js';
 
@@ -73,7 +78,10 @@ export function buildBoxReceiptModel({ booking, course, tutor }) {
   const courseCents = totalCents - feeCents;
   const viaOwnLink = booking.source_ref === 'byos';
   const feePct = Number(course.buyer_service_fee_pct ?? 7);
-  const when = [formatBoxDateLong(course.start_at), formatBoxTimeRange(course.start_at, course.duration_minutes)].filter(Boolean).join(', ');
+  const multi = boxSessionCount(course) > 1;
+  const when = multi
+    ? formatBoxSchedule(course)
+    : [formatBoxDateLong(course.start_at), formatBoxTimeRange(course.start_at, course.duration_minutes)].filter(Boolean).join(', ');
 
   return {
     title: 'Quittung',
@@ -87,7 +95,7 @@ export function buildBoxReceiptModel({ booking, course, tutor }) {
       partner: `Vertragspartner: ${tutorAddressLine(tutor) || 'Kursleitung gemäss Kursseite'}`,
       agency: `Inkasso durch ${LIFESKILLS.name} in direkter Stellvertretung (Art. 32 ff. OR)`,
       lines: [
-        { label: course.title, detail: [when, formatBoxDuration(course.duration_minutes), boxLocationLabel(course)].filter(Boolean).join(' · '), amount: formatAmount(courseCents / 100) },
+        { label: course.title, detail: [when, multi ? '' : formatBoxDuration(course.duration_minutes), boxLocationLabel(course)].filter(Boolean).join(' · '), amount: formatAmount(courseCents / 100) },
       ],
     },
     feeSection: {
@@ -202,15 +210,20 @@ export async function buildBoxReceiptPdf(input) {
 export function buildBoxCertificateModel({ booking, course, tutor, verifyUrl }) {
   const outcomes = (Array.isArray(course.learning_outcomes) ? course.learning_outcomes : [])
     .map((o) => String(o || '').trim()).filter(Boolean).slice(0, 6);
+  const multi = boxSessionCount(course) > 1;
   return {
     title: 'Teilnahmebestätigung',
     intro: 'Hiermit wird bestätigt, dass',
     participant: String(booking.buyer_name || '').trim(),
-    statement: `am ${formatBoxDateLong(course.start_at)} am folgenden Live-Kurs teilgenommen hat:`,
+    statement: multi
+      ? `ab ${formatBoxDateLong(course.start_at)} an der folgenden Live-Kursreihe teilgenommen hat:`
+      : `am ${formatBoxDateLong(course.start_at)} am folgenden Live-Kurs teilgenommen hat:`,
     courseTitle: course.title,
     facts: [
-      { label: 'Datum', value: `${formatBoxDateLong(course.start_at)}, ${formatBoxTimeRange(course.start_at, course.duration_minutes)}` },
-      { label: 'Dauer', value: formatBoxDuration(course.duration_minutes) },
+      { label: multi ? 'Start' : 'Datum', value: `${formatBoxDateLong(course.start_at)}, ${formatBoxTimeRange(course.start_at, course.duration_minutes)}` },
+      multi
+        ? { label: 'Termine', value: `${formatBoxSessions(course)} · ${formatBoxDuration(boxTotalMinutes(course))} gesamt` }
+        : { label: 'Dauer', value: formatBoxDuration(course.duration_minutes) },
       { label: 'Durchführung', value: boxLocationLabel(course) },
       { label: 'Kursleitung', value: String(tutor?.display_name || '').trim() },
     ].filter((f) => f.value),
@@ -279,9 +292,10 @@ export async function buildBoxCertificatePdf(input) {
   return renderBoxCertificatePdf(buildBoxCertificateModel(input));
 }
 
-/** Kursende = Start + Dauer. */
+/**
+ * Kursende = Start + Dauer; bei Kursreihen das geschätzte Ende des letzten
+ * Termins (ein Termin pro Woche, siehe boxCourseEndEstimate).
+ */
 export function boxCourseEndsAt(course) {
-  const start = Date.parse(course?.start_at);
-  if (!Number.isFinite(start)) return null;
-  return new Date(start + (Number(course.duration_minutes) || 0) * 60 * 1000);
+  return boxCourseEndEstimate(course);
 }

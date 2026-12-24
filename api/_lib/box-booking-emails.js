@@ -11,7 +11,9 @@ import { getEmailConfig, sendEmailOrThrow } from './email-config.js';
 import { generateEmailHtml } from './email-template.js';
 import {
   boxLocationLabel,
+  boxSessionCount,
   formatBoxDateLong,
+  formatBoxSchedule,
   formatBoxTimeRange,
   formatChf,
 } from '../../src/lib/boxCoursePublic.js';
@@ -30,7 +32,8 @@ const firstName = (name) => escapeHtml(String(name || '').trim().split(/\s+/)[0]
 function whenWhere(course) {
   const date = formatBoxDateLong(course.start_at);
   const time = formatBoxTimeRange(course.start_at, course.duration_minutes);
-  return `<strong>${escapeHtml(course.title)}</strong><br>${escapeHtml([date, time].filter(Boolean).join(', '))}<br>${escapeHtml(boxLocationLabel(course))}`;
+  const when = boxSessionCount(course) > 1 ? formatBoxSchedule(course) : [date, time].filter(Boolean).join(', ');
+  return `<strong>${escapeHtml(course.title)}</strong><br>${escapeHtml(when)}<br>${escapeHtml(boxLocationLabel(course))}`;
 }
 
 function formatDeadline(iso) {

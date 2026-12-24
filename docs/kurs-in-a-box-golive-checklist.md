@@ -121,3 +121,29 @@ die bei der Rückerstattung nicht zurückkommen.
 Läuft ein Schritt schief: Schalter (Schritt 3) wieder ausschalten, redeployen,
 Fehler melden. Bereits bezahlte Beträge können jederzeit im Stripe-Dashboard
 erstattet werden.
+
+---
+
+## Nachtrag (nach dem Live-Gang): Praxis-Verbesserungen
+
+Bearbeiten/Löschen im Dashboard, Kursbild, Kursreihen (Anzahl Termine),
+dynamische Preis-Richtwerte, Profil vorausfüllen, LinkedIn/Lebenslauf
+freiwillig, RAV-Vorteile im Merkblatt.
+
+**Reihenfolge zwingend: zuerst SQL, dann Merge.** Der neue Code liest die
+Spalten `session_count` und `schedule_note`. Fehlen sie, laden Kursseiten,
+Kurslisten und der Tagesjob nicht.
+
+| # | Inhalt | Datei |
+|---|--------|-------|
+| 6 | Anzahl Termine + Rhythmus, Schutz nach 1. Reservation, Löschen buchungsfreier Kurse | `supabase/migrations/20261227120000_kurs_in_a_box_sessions_delete.sql` |
+
+1. [ ] Test-Datenbank (Supabase-Testprojekt): Datei 6 im SQL Editor ausführen → Preview prüfen.
+2. [ ] Produktions-Datenbank: Datei 6 im SQL Editor ausführen («Success. No rows returned»).
+3. [ ] Erst danach den PR auf `main` mergen.
+
+Rein ergänzend: bestehende Kurse erhalten `session_count = 1` (wie bisher ein
+Termin); die Verzeichnis-Tabellen (`courses`, `bookings`, `profiles` …)
+bleiben unberührt. Rückweg:
+`supabase/rollback/20261227120000_kurs_in_a_box_sessions_delete_down.sql`
+(nur zusammen mit dem Code-Stand davor).

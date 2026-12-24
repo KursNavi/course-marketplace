@@ -5,8 +5,16 @@ import {
 import { supabase } from '../lib/supabase';
 import BoxPriceCalculator from './BoxPriceCalculator';
 import BoxShareKit from './BoxShareKit';
-import { buildBoxCoursePath } from '../lib/boxCoursePublic';
+import BoxCourseImagePicker from './BoxCourseImagePicker';
 import {
+  BOX_ACTIVE_BOOKING_STATUSES,
+  BOX_MAX_SESSIONS,
+  boxPriceGuide,
+  buildBoxCoursePath,
+  formatBoxHours,
+} from '../lib/boxCoursePublic';
+import {
+  BOX_COURSE_EDIT_COLUMNS,
   BOX_COURSE_PUBLIC_COLUMNS,
   BOX_DEFAULTS,
   BOX_LOCATION_MODES,
@@ -17,6 +25,9 @@ import {
   startKursInABox,
   buildBoxCourseRow,
   buildBoxCourseSlug,
+  buildBoxCourseUpdate,
+  ACCOUNT_PREFILL_COLUMNS,
+  profilePrefillFromAccount,
   clampSuggestedPrice,
   earliestStartDate,
   formatChf,
@@ -24,9 +35,40 @@ import {
   validateTutorProfile,
 } from '../lib/kursInABox';
 
-const PROFILE_COLUMNS = 'id, display_name, headline, bio, linkedin_url, cv_file_path, address_line, postal_code, city, legal_self_responsibility_accepted_at, verification_status';
+const PROFILE_COLUMNS = 'id, display_name, headline, bio, linkedin_url, cv_file_path, address_line, postal_code, city, legal_self_responsibility_accepted_at, verification_status, photo_url';
 
 const DURATION_OPTIONS = [60, 90, 120, 180, 240, 360, 480];
+const SESSION_OPTIONS = Array.from({ length: BOX_MAX_SESSIONS }, (_, i) => i + 1);
+const EDITABLE_STATUSES = new Set(['draft', 'gathering', 'confirmed']);
+
+/** Kurs-ID aus /kurs-erstellen?edit=<id> (nur gültige UUIDs). */
+function readEditId() {
+  if (typeof window === 'undefined') return null;
+  const id = new URLSearchParams(window.location.search).get('edit');
+  return id && /^[0-9a-f-]{36}$/i.test(id) ? id : null;
+}
+
+/** Bestehende Kurszeile ins Formular übernehmen (Bearbeiten). */
+function courseFromRow(row, meetingLink) {
+  return {
+    title: row.title || '',
+    description: row.description || '',
+    learning_outcomes: Array.isArray(row.learning_outcomes) ? row.learning_outcomes : [],
+    topic_area: row.topic_area || 'sonstiges',
+    location_mode: row.location_mode || 'online',
+    meeting_link_hidden: meetingLink || '',
+    location_text: row.location_text || '',
+    canton: row.canton || '',
+    start_at: row.start_at ? toLocalInputValue(row.start_at) : '',
+    duration_minutes: Number(row.duration_minutes) || BOX_DEFAULTS.durationMinutes,
+    session_count: Number(row.session_count) || 1,
+    schedule_note: row.schedule_note || '',
+    tutor_price_chf: row.tutor_price_chf ?? '',
+    min_participants: Number(row.min_participants) || BOX_DEFAULTS.minParticipants,
+    max_participants: Number(row.max_participants) || BOX_DEFAULTS.maxParticipants,
+    image_url: row.image_url || '',
+  };
+}
 
 
 const STEPS = ['Dein Profil', 'Deine Kursidee', 'Prüfen & veröffentlichen'];
@@ -96,6 +138,9 @@ function emptyCourse() {
     tutor_price_chf: 200,
     min_participants: BOX_DEFAULTS.minParticipants,
     max_participants: BOX_DEFAULTS.maxParticipants,
+    session_count: BOX_DEFAULTS.sessionCount,
+    schedule_note: '',
+    image_url: '',
   };
 }
 
@@ -117,6 +162,12 @@ const KursInABoxWizard = ({ user, showNotification }) => {
   });
   const [cvFile, setCvFile] = useState(null);
   const [photoFile, setPhotoFile] = useState(null);
+  // Foto/Hinweis aus dem bestehenden KursNavi-Konto (nur beim ersten Profil).
+  const [prefillPhotoUrl, setPrefillPhotoUrl] = useState('');
+  const [prefilled, setPrefilled] = useState(false);
+  // Bearbeiten: /kurs-erstellen?edit=<id>
+  const [editId] = useState(readEditId);
+  const [editing, setEditing] = useState(null);
   const [profileErrors, setProfileErrors] = useState({});
   const [idea, setIdea] = useState({ topic: '', audience: '' });
   const [course, setCourse] = useState(emptyCourse);
@@ -159,9 +210,8 @@ const KursInABoxWizard = ({ user, showNotification }) => {
       }
       if (data) {
         setTutor(data);
-        setProfile((prev) => ({
-          ...prev,
-          display_name: data.display_name || prev.display_name,
+        const loaded = {
+          display_name: data.display_name || user.name || '',
           headline: data.headline || '',
           bio: data.bio || '',
           linkedin_url: data.linkedin_url || '',
@@ -169,14 +219,76 @@ const KursInABoxWizard = ({ user, showNotification }) => {
           postal_code: data.postal_code || '',
           city: data.city || '',
           legal_accepted: Boolean(data.legal_self_responsibility_accepted_at),
-        }));
-        // Profil schon vollständig: direkt zur Kursidee.
-        if (data.legal_self_responsibility_accepted_at) setStep(2);
+        };
+        setProfile(loaded);
+        // Profil vollständig (inkl. Adresse und Eigenverantwortung): direkt zur Kursidee.
+        if (Object.keys(validateTutorProfile(loaded)).length === 0) setStep(2);
+        if (editId) await loadCourseForEdit(data.id);
+      } else {
+        // Erstes Profil: Angaben aus dem bestehenden Konto vorschlagen.
+        const { data: account } = await supabase
+          .from('profiles')
+          .select(ACCOUNT_PREFILL_COLUMNS)
+          .eq('id', user.id)
+          .maybeSingle()
+          .then((result) => result, () => ({ data: null }));
+        if (!active) return;
+        const prefill = profilePrefillFromAccount(account);
+        const used = ['display_name', 'bio', 'address_line', 'postal_code', 'city', 'linkedin_url'].filter((key) => prefill[key]);
+        if (used.length || prefill.photo_url) {
+          setProfile((prev) => {
+            const next = { ...prev };
+            for (const key of used) if (!String(prev[key] ?? '').trim() || key === 'display_name') next[key] = prefill[key];
+            return next;
+          });
+          setPrefillPhotoUrl(prefill.photo_url || '');
+          setPrefilled(true);
+        }
       }
-      setLoading(false);
+      if (active) setLoading(false);
     })();
     return () => { active = false; };
+    // loadCourseForEdit hängt nur von editId ab (einmal pro Aufruf der Seite).
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [user?.id]);
+
+  /** Kurs zum Bearbeiten laden; mit aktiven Buchungen bleiben Termin, Preis usw. fix. */
+  async function loadCourseForEdit(tutorId) {
+    const { data: row, error } = await supabase
+      .from('box_courses')
+      .select(BOX_COURSE_EDIT_COLUMNS)
+      .eq('id', editId)
+      .eq('tutor_id', tutorId)
+      .maybeSingle();
+    if (error || !row) {
+      setEditing({ error: 'Dieser Kurs wurde nicht gefunden.' });
+      return;
+    }
+    if (!EDITABLE_STATUSES.has(row.status)) {
+      setEditing({ error: 'Abgesagte oder durchgeführte Kurse können nicht mehr bearbeitet werden.' });
+      return;
+    }
+    const [{ data: meetingLink }, { count }] = await Promise.all([
+      supabase.rpc('get_box_course_meeting_link', { p_course_id: row.id }).then((r) => r, () => ({ data: null })),
+      supabase
+        .from('box_bookings')
+        .select('id', { count: 'exact', head: true })
+        .eq('course_id', row.id)
+        .in('status', BOX_ACTIVE_BOOKING_STATUSES)
+        .then((r) => r, () => ({ count: null })),
+    ]);
+    // Zählung unbekannt: vorsichtshalber wie gebucht behandeln.
+    const activeCount = Number.isFinite(count) ? count : null;
+    setCourse(courseFromRow(row, meetingLink));
+    setEditing({
+      id: row.id,
+      slug: row.slug,
+      status: row.status,
+      activeCount,
+      locked: activeCount === null || activeCount > 0 || row.status === 'confirmed',
+    });
+    setStep(3);
+  }
 
   const minStart = useMemo(() => toLocalInputValue(earliestStartDate()), []);
 
@@ -186,7 +298,7 @@ const KursInABoxWizard = ({ user, showNotification }) => {
   // Schritt 1: Profil speichern
   // ------------------------------------------------------------------
   const saveProfile = async () => {
-    const errors = validateTutorProfile(profile, { hasCv: Boolean(cvFile || tutor?.cv_file_path) });
+    const errors = validateTutorProfile(profile);
     setProfileErrors(errors);
     if (Object.keys(errors).length) return;
     setSaving(true);
@@ -212,6 +324,8 @@ const KursInABoxWizard = ({ user, showNotification }) => {
         // Zeitpunkt setzt die Datenbank selbst; hier nur «bestätigt».
         legal_self_responsibility_accepted_at: profile.legal_accepted ? new Date().toISOString() : null,
       };
+      // Foto aus dem Konto übernehmen, solange kein eigenes gewählt ist.
+      if (!photoFile && prefillPhotoUrl && !tutor?.photo_url) row.photo_url = prefillPhotoUrl;
       const query = tutor?.id
         ? supabase.from('tutor_profiles').update(row).eq('id', tutor.id)
         : supabase.from('tutor_profiles').insert({ ...row, user_id: user.id });
@@ -259,6 +373,7 @@ const KursInABoxWizard = ({ user, showNotification }) => {
           topic: idea.topic,
           audience: idea.audience,
           duration_minutes: Number(course.duration_minutes),
+          session_count: Number(course.session_count) || 1,
         }),
       });
       const data = await response.json().catch(() => ({}));
@@ -272,7 +387,7 @@ const KursInABoxWizard = ({ user, showNotification }) => {
         description: s.description || prev.description,
         learning_outcomes: Array.isArray(s.learning_outcomes) ? s.learning_outcomes : prev.learning_outcomes,
         topic_area: s.topic_area || prev.topic_area,
-        tutor_price_chf: clampSuggestedPrice(s.suggested_price_chf),
+        tutor_price_chf: clampSuggestedPrice(s.suggested_price_chf, prev),
       }));
       setStep(3);
       window.scrollTo(0, 0);
@@ -296,13 +411,37 @@ const KursInABoxWizard = ({ user, showNotification }) => {
   // Schritt 3: Veröffentlichen
   // ------------------------------------------------------------------
   const publish = async () => {
-    const errors = validateBoxCourse(course);
+    const locked = Boolean(editing?.locked);
+    const errors = validateBoxCourse(course, new Date(), { lockedSchedule: locked });
     setCourseErrors(errors);
     if (Object.keys(errors).length) {
       window.scrollTo(0, 0);
       return;
     }
     setSaving(true);
+    if (editing?.id) {
+      try {
+        const { error } = await supabase
+          .from('box_courses')
+          .update(buildBoxCourseUpdate(course, { locked }))
+          .eq('id', editing.id)
+          .select('id')
+          .single();
+        if (error) {
+          throw new Error(error.message && /Reservation|Eigenverantwortung|Zukunft|7 Tage|Strasse/.test(error.message)
+            ? error.message
+            : 'Die Änderungen konnten nicht gespeichert werden. Bitte prüfe die Angaben.');
+        }
+        showNotification?.('Änderungen gespeichert.');
+        go('/dashboard', 'dashboard');
+      } catch (err) {
+        setCourseErrors((prev) => ({ ...prev, form: err.message }));
+        showNotification?.(err.message);
+      } finally {
+        setSaving(false);
+      }
+      return;
+    }
     try {
       const row = buildBoxCourseRow(course, {
         tutorId: tutor.id,
@@ -315,7 +454,7 @@ const KursInABoxWizard = ({ user, showNotification }) => {
         .select(BOX_COURSE_PUBLIC_COLUMNS)
         .single();
       if (error) {
-        throw new Error(error.message && /Eigenverantwortung|Zukunft|7 Tage/.test(error.message)
+        throw new Error(error.message && /Eigenverantwortung|Zukunft|7 Tage|Strasse/.test(error.message)
           ? error.message
           : 'Der Kurs konnte nicht veröffentlicht werden. Bitte prüfe die Angaben.');
       }
@@ -360,6 +499,26 @@ const KursInABoxWizard = ({ user, showNotification }) => {
     return <div className="mx-auto max-w-xl px-4 py-16 text-center text-gray-700">{loadError}</div>;
   }
 
+  if (editing?.error) {
+    return (
+      <div className="mx-auto max-w-xl px-4 py-16 text-center text-gray-700" data-testid="box-edit-error">
+        <p>{editing.error}</p>
+        <button type="button" onClick={() => go('/dashboard', 'dashboard')} className="mt-6 rounded-full bg-primary px-6 py-3 font-bold text-white hover:bg-orange-600">
+          Zum Dashboard
+        </button>
+      </div>
+    );
+  }
+
+  const isEdit = Boolean(editing?.id);
+  const locked = Boolean(editing?.locked);
+  const multi = Number(course.session_count) > 1;
+  const priceGuide = boxPriceGuide(course);
+  const durationOptions = DURATION_OPTIONS.includes(Number(course.duration_minutes))
+    ? DURATION_OPTIONS
+    : [...DURATION_OPTIONS, Number(course.duration_minutes)].sort((a, b) => a - b);
+  const canOpenStep = (n) => !isEdit && n < step && (n === 1 || Boolean(tutor?.id));
+
   if (published) {
     return (
       <div className="mx-auto max-w-2xl px-4 py-12" data-testid="box-wizard-success">
@@ -397,26 +556,40 @@ const KursInABoxWizard = ({ user, showNotification }) => {
       <button type="button" onClick={() => go('/dashboard', 'dashboard')} className="mb-4 inline-flex items-center gap-1.5 text-sm font-medium text-gray-500 hover:text-primary">
         <ArrowLeft className="h-4 w-4" /> Zum Dashboard
       </button>
-      <h1 className="text-3xl font-bold text-dark">Kurs-in-a-Box: Kurs in 5 Minuten erstellen</h1>
+      <h1 className="text-3xl font-bold text-dark">{isEdit ? 'Kurs bearbeiten' : 'Kurs-in-a-Box: Kurs in 5 Minuten erstellen'}</h1>
 
-
-      {/* Fortschritt */}
-      <ol className="mt-6 grid grid-cols-3 gap-2">
-        {STEPS.map((label, index) => {
-          const n = index + 1;
-          const done = step > n;
-          const active = step === n;
-          return (
-            <li key={label} className={`rounded-lg border px-3 py-2 text-sm ${active ? 'border-primary bg-orange-50 font-bold text-dark' : done ? 'border-emerald-200 bg-emerald-50 text-emerald-800' : 'border-gray-200 text-gray-500'}`}>
-              <span className="mr-1">{done ? '✓' : `${n}.`}</span>{label}
-            </li>
-          );
-        })}
-      </ol>
+      {/* Fortschritt (erledigte Schritte sind anklickbar, z. B. «Dein Profil» ändern) */}
+      {!isEdit && (
+        <ol className="mt-6 grid grid-cols-3 gap-2">
+          {STEPS.map((label, index) => {
+            const n = index + 1;
+            const done = step > n;
+            const active = step === n;
+            const className = `w-full rounded-lg border px-3 py-2 text-left text-sm ${active ? 'border-primary bg-orange-50 font-bold text-dark' : done ? 'border-emerald-200 bg-emerald-50 text-emerald-800' : 'border-gray-200 text-gray-500'}`;
+            const content = <><span className="mr-1">{done ? '✓' : `${n}.`}</span>{label}</>;
+            return (
+              <li key={label}>
+                {canOpenStep(n) ? (
+                  <button type="button" className={`${className} hover:border-primary`} onClick={() => { setStep(n); window.scrollTo(0, 0); }} data-testid={`box-step-link-${n}`}>
+                    {content}{n === 1 && <span className="ml-1 hidden text-xs font-normal underline sm:inline">ändern</span>}
+                  </button>
+                ) : (
+                  <div className={className} aria-current={active ? 'step' : undefined}>{content}</div>
+                )}
+              </li>
+            );
+          })}
+        </ol>
+      )}
 
       {step === 1 && (
         <section className="mt-6 space-y-5 rounded-2xl border border-gray-100 bg-white p-6 shadow-sm" data-testid="box-step-profile">
           <p className="text-gray-600">Ein kurzes Profil schafft Vertrauen. Deine Adresse erscheint nur auf der Quittung, nicht öffentlich.</p>
+          {prefilled && (
+            <p className="rounded-lg bg-emerald-50 p-3 text-sm text-emerald-900" data-testid="box-profile-prefilled">
+              Wir haben Angaben aus deinem KursNavi-Konto übernommen. Bitte kurz prüfen und ergänzen.
+            </p>
+          )}
           <div className="grid gap-4 md:grid-cols-2">
             <div>
               <label className={labelClass} htmlFor="box-name">Name (öffentlich)</label>
@@ -457,12 +630,12 @@ const KursInABoxWizard = ({ user, showNotification }) => {
           </div>
           <div className="grid gap-4 md:grid-cols-2">
             <div>
-              <label className={labelClass} htmlFor="box-linkedin">LinkedIn-Profil</label>
+              <label className={labelClass} htmlFor="box-linkedin">LinkedIn-Profil (optional)</label>
               <input id="box-linkedin" type="url" className={inputClass} placeholder="https://www.linkedin.com/in/…" value={profile.linkedin_url} onChange={(e) => setProfile({ ...profile, linkedin_url: e.target.value })} maxLength={300} />
               <FieldError message={profileErrors.linkedin_url} />
             </div>
             <div>
-              <span className={labelClass}>…oder Lebenslauf (PDF, max. 5 MB)</span>
+              <span className={labelClass}>Lebenslauf (optional, PDF, max. 5 MB)</span>
               <label className="flex cursor-pointer items-center gap-2 rounded-lg border border-dashed border-gray-300 px-4 py-2.5 text-sm text-gray-600 hover:border-primary">
                 {cvFile || tutor?.cv_file_path ? <FileText className="h-4 w-4 text-emerald-600" /> : <Upload className="h-4 w-4" />}
                 <span className="truncate">{cvFile ? cvFile.name : tutor?.cv_file_path ? 'Lebenslauf hochgeladen (ersetzen)' : 'Datei auswählen'}</span>
@@ -471,13 +644,22 @@ const KursInABoxWizard = ({ user, showNotification }) => {
               <p className="mt-1 text-xs text-gray-500">Nur für unsere Prüfung, nicht öffentlich.</p>
             </div>
           </div>
+          <p className="-mt-2 flex gap-2 rounded-lg bg-orange-50 p-3 text-sm text-orange-900" data-testid="box-trust-tip">
+            <CheckCircle className="mt-0.5 h-4 w-4 shrink-0 text-primary" aria-hidden="true" />
+            <span>Optional, aber empfohlen: Mit LinkedIn-Link oder Lebenslauf prüfen wir dein Profil für das Abzeichen «Geprüfter Praktiker» – Kurse mit diesem Abzeichen werden deutlich häufiger gebucht.</span>
+          </p>
           <div>
             <span className={labelClass}>Foto (optional, öffentlich auf deiner Kursseite)</span>
             <label className="flex cursor-pointer items-center gap-2 rounded-lg border border-dashed border-gray-300 px-4 py-2.5 text-sm text-gray-600 hover:border-primary md:max-w-sm">
               <Camera className={`h-4 w-4 ${photoFile ? 'text-emerald-600' : ''}`} />
-              <span className="truncate">{photoFile ? photoFile.name : 'Porträtfoto auswählen (JPG, PNG)'}</span>
+              <span className="truncate">{photoFile ? photoFile.name : (tutor?.photo_url || prefillPhotoUrl) ? 'Foto vorhanden (ersetzen)' : 'Porträtfoto auswählen (JPG, PNG)'}</span>
               <input type="file" accept="image/jpeg,image/png,image/webp" className="hidden" data-testid="box-photo-input" onChange={(e) => setPhotoFile(e.target.files?.[0] || null)} />
             </label>
+            {!photoFile && !tutor?.photo_url && prefillPhotoUrl && (
+              <p className="mt-2 flex items-center gap-2 text-xs text-gray-600" data-testid="box-photo-prefill">
+                <img src={prefillPhotoUrl} alt="" className="h-8 w-8 rounded-full object-cover" /> Bild aus deinem KursNavi-Konto wird übernommen.
+              </p>
+            )}
             <p className="mt-1 text-xs text-gray-500">Ein freundliches Foto schafft Vertrauen und bringt mehr Buchungen.</p>
           </div>
           <label className={`flex items-start gap-3 rounded-xl border p-4 ${profileErrors.legal_accepted ? 'border-red-300 bg-red-50' : 'border-gray-200 bg-gray-50'}`}>
@@ -518,19 +700,32 @@ const KursInABoxWizard = ({ user, showNotification }) => {
             <label className={labelClass} htmlFor="box-audience">2. Zielgruppe – für wen ist der Kurs?</label>
             <input id="box-audience" className={inputClass} placeholder="z. B. KMU-Mitarbeitende ohne Vorkenntnisse" value={idea.audience} onChange={(e) => setIdea({ ...idea, audience: e.target.value })} maxLength={300} />
           </div>
-          <div className="grid gap-4 md:grid-cols-2">
+          <div className="grid gap-4 md:grid-cols-3">
             <div>
-              <label className={labelClass} htmlFor="box-duration">3a. Dauer</label>
+              <label className={labelClass} htmlFor="box-duration">3a. Dauer{multi ? ' pro Termin' : ''}</label>
               <select id="box-duration" className={inputClass} value={course.duration_minutes} onChange={(e) => setCourseField('duration_minutes', Number(e.target.value))}>
-                {DURATION_OPTIONS.map((m) => <option key={m} value={m}>{formatDuration(m)}</option>)}
+                {durationOptions.map((m) => <option key={m} value={m}>{formatDuration(m)}</option>)}
               </select>
             </div>
             <div>
-              <label className={labelClass} htmlFor="box-date">3b. Datum und Startzeit</label>
+              <label className={labelClass} htmlFor="box-sessions">Anzahl Termine</label>
+              <select id="box-sessions" className={inputClass} value={course.session_count} disabled={locked} onChange={(e) => setCourseField('session_count', Number(e.target.value))}>
+                {SESSION_OPTIONS.map((n) => <option key={n} value={n}>{n === 1 ? '1 (einmaliger Workshop)' : `${n} Termine`}</option>)}
+              </select>
+              
+            </div>
+            <div>
+              <label className={labelClass} htmlFor="box-date">3b. {multi ? 'Erster Termin' : 'Datum und Startzeit'}</label>
               <input id="box-date" type="datetime-local" min={minStart} className={inputClass} value={course.start_at} onChange={(e) => setCourseField('start_at', e.target.value)} />
               <p className="mt-1 text-xs text-gray-500">Frühestens in 8 Tagen – du bestätigst 7 Tage vorher, ob der Kurs stattfindet.</p>
             </div>
           </div>
+          {multi && (
+            <div>
+              <label className={labelClass} htmlFor="box-schedule-note">Rhythmus / weitere Termine</label>
+              <input id="box-schedule-note" className={inputClass} placeholder="z. B. Jeden Donnerstag, 18:00–20:00 Uhr" value={course.schedule_note} onChange={(e) => setCourseField('schedule_note', e.target.value)} maxLength={160} />
+            </div>
+          )}
           {aiMessage && <p className="rounded-lg bg-orange-50 p-3 text-sm text-orange-900">{aiMessage}</p>}
           <div className="flex flex-col-reverse justify-between gap-3 sm:flex-row">
             <button type="button" onClick={() => setStep(1)} className="inline-flex items-center justify-center rounded-full border border-gray-300 px-6 py-3 font-semibold text-gray-700 hover:bg-gray-50">
@@ -582,28 +777,52 @@ const KursInABoxWizard = ({ user, showNotification }) => {
                 {BOX_TOPIC_AREAS.map((t) => <option key={t.value} value={t.value}>{t.label}</option>)}
               </select>
             </div>
+            <div>
+              <span className={labelClass}>Kursbild</span>
+              <BoxCourseImagePicker value={course.image_url} onChange={(url) => setCourseField('image_url', url)} userId={user.id} tutorId={tutor?.id} />
+              <FieldError message={courseErrors.image_url} />
+            </div>
           </div>
 
           <div className="space-y-4 rounded-2xl border border-gray-100 bg-white p-6 shadow-sm">
             <h2 className="text-xl font-bold text-dark">Wann und wo?</h2>
-            <div className="grid gap-4 md:grid-cols-2">
+            {locked && (
+              <p className="rounded-lg bg-amber-50 p-3 text-sm text-amber-900" data-testid="box-edit-locked-hint">
+                <strong>Schon gebucht:</strong> Preis, Startdatum, Dauer, Termine, Gruppengrösse und Ort sind fix, weil sich bereits {editing.activeCount === 1 ? '1 Person' : (editing.activeCount ? `${editing.activeCount} Personen` : 'Teilnehmende')} zu diesen Bedingungen angemeldet {editing.activeCount === 1 ? 'hat' : 'haben'}. Titel, Beschreibung, Lernziele, Bild und Meeting-Link kannst du weiter anpassen. Für grössere Änderungen sage den Kurs ab (mit automatischer Rückerstattung) und schreibe ihn neu aus.
+              </p>
+            )}
+            <div className="grid gap-4 md:grid-cols-3">
               <div>
-                <label className={labelClass} htmlFor="box-start">Datum und Startzeit</label>
-                <input id="box-start" type="datetime-local" min={minStart} className={inputClass} value={course.start_at} onChange={(e) => setCourseField('start_at', e.target.value)} />
+                <label className={labelClass} htmlFor="box-start">{multi ? 'Erster Termin' : 'Datum und Startzeit'}</label>
+                <input id="box-start" type="datetime-local" min={locked ? undefined : minStart} disabled={locked} className={inputClass} value={course.start_at} onChange={(e) => setCourseField('start_at', e.target.value)} />
                 <FieldError message={courseErrors.start_at} />
               </div>
               <div>
-                <label className={labelClass} htmlFor="box-duration-2">Dauer</label>
-                <select id="box-duration-2" className={inputClass} value={course.duration_minutes} onChange={(e) => setCourseField('duration_minutes', Number(e.target.value))}>
-                  {DURATION_OPTIONS.map((m) => <option key={m} value={m}>{formatDuration(m)}</option>)}
+                <label className={labelClass} htmlFor="box-duration-2">Dauer{multi ? ' pro Termin' : ''}</label>
+                <select id="box-duration-2" className={inputClass} value={course.duration_minutes} disabled={locked} onChange={(e) => setCourseField('duration_minutes', Number(e.target.value))}>
+                  {durationOptions.map((m) => <option key={m} value={m}>{formatDuration(m)}</option>)}
                 </select>
                 <FieldError message={courseErrors.duration_minutes} />
               </div>
+            <div>
+              <label className={labelClass} htmlFor="box-sessions-2">Anzahl Termine</label>
+              <select id="box-sessions-2" className={inputClass} value={course.session_count} disabled={locked} onChange={(e) => setCourseField('session_count', Number(e.target.value))}>
+                {SESSION_OPTIONS.map((n) => <option key={n} value={n}>{n === 1 ? '1 (einmaliger Workshop)' : `${n} Termine`}</option>)}
+              </select>
+              <FieldError message={courseErrors.session_count} />
             </div>
+            </div>
+            {multi && (
+              <div>
+                <label className={labelClass} htmlFor="box-schedule-note-2">Rhythmus / weitere Termine</label>
+                <input id="box-schedule-note-2" className={inputClass} disabled={locked} placeholder="z. B. Jeden Donnerstag, 18:00–20:00 Uhr" value={course.schedule_note} onChange={(e) => setCourseField('schedule_note', e.target.value)} maxLength={160} />
+                <FieldError message={courseErrors.schedule_note} />
+              </div>
+            )}
             <div className="grid gap-2 sm:grid-cols-2">
               {BOX_LOCATION_MODES.map((mode) => (
-                <label key={mode.value} className={`cursor-pointer rounded-xl border p-3 text-sm ${course.location_mode === mode.value ? 'border-primary bg-orange-50 font-semibold' : 'border-gray-200'}`}>
-                  <input type="radio" name="box-location-mode" className="mr-2 accent-[#FA6E28]" checked={course.location_mode === mode.value} onChange={() => setCourseField('location_mode', mode.value)} />
+                <label key={mode.value} className={`rounded-xl border p-3 text-sm ${locked ? 'cursor-not-allowed opacity-70' : 'cursor-pointer'} ${course.location_mode === mode.value ? 'border-primary bg-orange-50 font-semibold' : 'border-gray-200'}`}>
+                  <input type="radio" name="box-location-mode" className="mr-2 accent-[#FA6E28]" disabled={locked} checked={course.location_mode === mode.value} onChange={() => setCourseField('location_mode', mode.value)} />
                   {mode.label}
                 </label>
               ))}
@@ -618,12 +837,12 @@ const KursInABoxWizard = ({ user, showNotification }) => {
               <div className="grid gap-4 md:grid-cols-[3fr_1fr]">
                 <div>
                   <label className={labelClass} htmlFor="box-location">Kursort (Adresse oder Treffpunkt)</label>
-                  <input id="box-location" className={inputClass} value={course.location_text} onChange={(e) => setCourseField('location_text', e.target.value)} maxLength={300} />
+                  <input id="box-location" className={inputClass} disabled={locked} value={course.location_text} onChange={(e) => setCourseField('location_text', e.target.value)} maxLength={300} />
                   <FieldError message={courseErrors.location_text} />
                 </div>
                 <div>
                   <label className={labelClass} htmlFor="box-canton">Kanton</label>
-                  <select id="box-canton" className={inputClass} value={course.canton} onChange={(e) => setCourseField('canton', e.target.value)}>
+                  <select id="box-canton" className={inputClass} disabled={locked} value={course.canton} onChange={(e) => setCourseField('canton', e.target.value)}>
                     <option value="">–</option>
                     {SWISS_CANTON_CODES.map((c) => <option key={c} value={c}>{c}</option>)}
                   </select>
@@ -638,19 +857,21 @@ const KursInABoxWizard = ({ user, showNotification }) => {
               <div className="space-y-4">
                 <div>
                   <label className={labelClass} htmlFor="box-price">Dein Kurspreis pro Person (CHF)</label>
-                  <input id="box-price" data-testid="box-price-input" type="number" min={0} max={10000} step={5} className={inputClass} value={course.tutor_price_chf} onChange={(e) => setCourseField('tutor_price_chf', e.target.value)} />
-                  <p className="mt-1 text-xs text-gray-500">Faire Schweizer Richtwerte für Live-Praxiskurse: CHF {BOX_DEFAULTS.priceSuggestionMin}–{BOX_DEFAULTS.priceSuggestionMax}.</p>
+                  <input id="box-price" data-testid="box-price-input" type="number" min={0} max={10000} step={5} disabled={locked} className={inputClass} value={course.tutor_price_chf} onChange={(e) => setCourseField('tutor_price_chf', e.target.value)} />
+                  <p className="mt-1 text-xs text-gray-500" data-testid="box-price-guide">
+                    Faire Schweizer Richtwerte ({priceGuide.label}, {formatBoxHours(priceGuide.hours)} gesamt): ca. CHF {priceGuide.min}–{priceGuide.max}{multi ? ' für alle Termine zusammen' : ''}.
+                  </p>
                   <FieldError message={courseErrors.tutor_price_chf} />
                 </div>
                 <div className="grid grid-cols-2 gap-3">
                   <div>
                     <label className={labelClass} htmlFor="box-min">Mindestens</label>
-                    <input id="box-min" type="number" min={1} max={500} className={inputClass} value={course.min_participants} onChange={(e) => setCourseField('min_participants', Number(e.target.value))} />
+                    <input id="box-min" type="number" min={1} max={500} disabled={locked} className={inputClass} value={course.min_participants} onChange={(e) => setCourseField('min_participants', Number(e.target.value))} />
                     <FieldError message={courseErrors.min_participants} />
                   </div>
                   <div>
                     <label className={labelClass} htmlFor="box-max">Höchstens</label>
-                    <input id="box-max" type="number" min={1} max={500} className={inputClass} value={course.max_participants} onChange={(e) => setCourseField('max_participants', Number(e.target.value))} />
+                    <input id="box-max" type="number" min={1} max={500} disabled={locked} className={inputClass} value={course.max_participants} onChange={(e) => setCourseField('max_participants', Number(e.target.value))} />
                     <FieldError message={courseErrors.max_participants} />
                   </div>
                 </div>
@@ -661,12 +882,12 @@ const KursInABoxWizard = ({ user, showNotification }) => {
           </div>
 
           <div className="flex flex-col-reverse justify-between gap-3 sm:flex-row">
-            <button type="button" onClick={() => setStep(2)} className="inline-flex items-center justify-center rounded-full border border-gray-300 px-6 py-3 font-semibold text-gray-700 hover:bg-gray-50">
-              <ArrowLeft className="mr-2 h-4 w-4" /> Zurück
+            <button type="button" onClick={() => (isEdit ? go('/dashboard', 'dashboard') : setStep(2))} className="inline-flex items-center justify-center rounded-full border border-gray-300 px-6 py-3 font-semibold text-gray-700 hover:bg-gray-50">
+              <ArrowLeft className="mr-2 h-4 w-4" /> {isEdit ? 'Abbrechen' : 'Zurück'}
             </button>
             <button type="button" data-testid="box-publish" onClick={publish} disabled={saving} className="inline-flex items-center justify-center rounded-full bg-primary px-8 py-3 text-lg font-bold text-white hover:bg-orange-600 disabled:opacity-60">
               {saving ? <Loader className="mr-2 h-5 w-5 animate-spin" /> : null}
-              Veröffentlichen
+              {isEdit ? 'Änderungen speichern' : 'Veröffentlichen'}
             </button>
           </div>
         </section>
