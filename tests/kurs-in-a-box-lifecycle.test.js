@@ -328,6 +328,7 @@ describe('PDF 1: Weiterbildungs- & Spesenquittung', () => {
     expect(model.courseSection.agency).toContain('Inkasso durch LifeSkills360 GmbH in direkter Stellvertretung');
     expect(model.courseSection.lines[0].amount).toBe('200.00');
     expect(model.feeSection.provider).toContain('LifeSkills360 GmbH, Talrain 25, 6043 Adligenswil');
+    expect(model.feeSection.vat).toBe("Nicht MWST-pflichtig (Jahresumsatz unter CHF 100'000)");
     expect(model.feeSection.lines[0]).toMatchObject({ amount: '14.00' });
     expect(model.feeSection.lines[0].label).toContain('7 %');
     expect(model.total).toBe('214.00');
@@ -465,5 +466,34 @@ describe('Abruf /k/bestaetigung/<hash> und Bewertung', () => {
     r = res();
     await reviewHandler({ method: 'POST', headers: {}, body: { token: 'x', rating: 5 } }, r);
     expect(r.statusCode).toBe(404);
+  });
+});
+
+// ---------------------------------------------------------------------------
+describe('Adresse der Kursleitung ist Pflicht (vollständige Quittung)', () => {
+  it('Schritt 1 verlangt Strasse, PLZ (4-stellig) und Ort', async () => {
+    const { validateTutorProfile } = await import('../src/lib/kursInABox.js');
+    const base = { display_name: 'Anna Muster', bio: 'Seit zehn Jahren im Controlling tätig.', linkedin_url: 'https://www.linkedin.com/in/anna', legal_accepted: true };
+    expect(Object.keys(validateTutorProfile(base)).sort()).toEqual(['address_line', 'city', 'postal_code']);
+    expect(validateTutorProfile({ ...base, address_line: 'Kramgasse 1', postal_code: '301', city: 'Bern' }).postal_code).toBeTruthy();
+    expect(validateTutorProfile({ ...base, address_line: 'Kramgasse 1', postal_code: '3011', city: 'Bern' })).toEqual({});
+  });
+
+  it('die Datenbank lässt ohne vollständige Adresse kein Veröffentlichen zu (auch ältere Profile)', async () => {
+    const { readFileSync } = await import('node:fs');
+    const sql = readFileSync('supabase/migrations/20261224120000_kurs_in_a_box_lifecycle.sql', 'utf8');
+    const fn = sql.match(/CREATE OR REPLACE FUNCTION private\.protect_box_course_columns\(\)[\s\S]*?\$\$;/)[0];
+    expect(fn).toContain("coalesce(btrim(tp.address_line), '') <> ''");
+    expect(fn).toContain("coalesce(tp.postal_code, '') ~ '^[0-9]{4}$'");
+    expect(fn).toContain("coalesce(btrim(tp.city), '') <> ''");
+    expect(fn).toContain('IF NOT coalesce(v_address_ok, false) THEN');
+    // Bisherige Regeln bleiben drin
+    expect(fn).toContain('Bitte bestätige zuerst die Eigenverantwortung');
+    expect(fn).toContain('Dieser Statuswechsel ist nicht erlaubt');
+    expect(fn).toContain('Preis und Termin können nach der ersten Reservation nicht mehr geändert werden.');
+    expect(sql).toMatch(/REVOKE EXECUTE ON FUNCTION private\.protect_box_course_columns\(\) FROM PUBLIC, anon, authenticated;/);
+    const rollback = readFileSync('supabase/rollback/20261224120000_kurs_in_a_box_lifecycle_down.sql', 'utf8');
+    expect(rollback).toContain('CREATE OR REPLACE FUNCTION private.protect_box_course_columns()');
+    expect(rollback).not.toContain('v_address_ok');
   });
 });

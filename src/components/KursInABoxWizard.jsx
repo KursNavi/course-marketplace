@@ -433,22 +433,27 @@ const KursInABoxWizard = ({ user, showNotification }) => {
             <textarea id="box-bio" rows={3} className={inputClass} placeholder="1–3 Sätze: Was kannst du, woher kommt deine Erfahrung?" value={profile.bio} onChange={(e) => setProfile({ ...profile, bio: e.target.value })} maxLength={2000} />
             <FieldError message={profileErrors.bio} />
           </div>
-          <div className="grid gap-4 md:grid-cols-[2fr_1fr_2fr]">
-            <div>
-              <label className={labelClass} htmlFor="box-address">Strasse und Nr. (für die Quittung)</label>
-              <input id="box-address" className={inputClass} value={profile.address_line} onChange={(e) => setProfile({ ...profile, address_line: e.target.value })} maxLength={200} />
-              <FieldError message={profileErrors.address_line} />
+          <div>
+            <div className="grid gap-4 md:grid-cols-[2fr_1fr_2fr]">
+              <div>
+                <label className={labelClass} htmlFor="box-address">Strasse und Nr. <span className="text-red-600" aria-hidden="true">*</span></label>
+                <input id="box-address" required aria-required="true" autoComplete="street-address" className={inputClass} value={profile.address_line} onChange={(e) => setProfile({ ...profile, address_line: e.target.value })} maxLength={200} />
+                <FieldError message={profileErrors.address_line} />
+              </div>
+              <div>
+                <label className={labelClass} htmlFor="box-plz">PLZ <span className="text-red-600" aria-hidden="true">*</span></label>
+                <input id="box-plz" required aria-required="true" autoComplete="postal-code" inputMode="numeric" className={inputClass} value={profile.postal_code} onChange={(e) => setProfile({ ...profile, postal_code: e.target.value })} maxLength={4} />
+                <FieldError message={profileErrors.postal_code} />
+              </div>
+              <div>
+                <label className={labelClass} htmlFor="box-city">Ort <span className="text-red-600" aria-hidden="true">*</span></label>
+                <input id="box-city" required aria-required="true" autoComplete="address-level2" className={inputClass} value={profile.city} onChange={(e) => setProfile({ ...profile, city: e.target.value })} maxLength={100} />
+                <FieldError message={profileErrors.city} />
+              </div>
             </div>
-            <div>
-              <label className={labelClass} htmlFor="box-plz">PLZ</label>
-              <input id="box-plz" inputMode="numeric" className={inputClass} value={profile.postal_code} onChange={(e) => setProfile({ ...profile, postal_code: e.target.value })} maxLength={4} />
-              <FieldError message={profileErrors.postal_code} />
-            </div>
-            <div>
-              <label className={labelClass} htmlFor="box-city">Ort</label>
-              <input id="box-city" className={inputClass} value={profile.city} onChange={(e) => setProfile({ ...profile, city: e.target.value })} maxLength={100} />
-              <FieldError message={profileErrors.city} />
-            </div>
+            <p className="mt-1.5 text-xs text-gray-500" data-testid="box-address-hint">
+              Pflichtangaben: Deine Adresse steht als Vertragspartner auf der Quittung der Teilnehmenden. Strasse und PLZ werden nicht öffentlich angezeigt.
+            </p>
           </div>
           <div className="grid gap-4 md:grid-cols-2">
             <div>

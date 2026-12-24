@@ -30,6 +30,9 @@ export const LIFESKILLS = Object.freeze({
   uid: 'CHE-350.398.166',
   brand: 'KursNavi',
   web: 'kursnavi.ch',
+  // Bestätigt am 24.12.2026: nicht MWST-pflichtig. Ändert sich das, braucht
+  // die Servicegebühr MWST-Nummer und Satz auf der Quittung.
+  vatNote: "Nicht MWST-pflichtig (Jahresumsatz unter CHF 100'000)",
 });
 
 const ORANGE = '#FA6E28';
@@ -90,6 +93,7 @@ export function buildBoxReceiptModel({ booking, course, tutor }) {
     feeSection: {
       heading: 'B  KursNavi-Servicegebühr',
       provider: `${LIFESKILLS.name}, ${LIFESKILLS.street}, ${LIFESKILLS.city} · UID ${LIFESKILLS.uid}`,
+      vat: LIFESKILLS.vatNote,
       lines: [
         viaOwnLink
           ? { label: 'Buchung über den persönlichen Link der Kursleitung', detail: '0 % Servicegebühr', amount: formatAmount(0) }
@@ -159,7 +163,7 @@ export function renderBoxReceiptPdf(model) {
       doc.fillColor(DARK).font('Helvetica-Bold').fontSize(11).text(section.heading, 64, y + 5);
       y += 28;
       doc.fillColor(GREY).font('Helvetica').fontSize(9);
-      for (const meta of [section.partner, section.agency, section.provider].filter(Boolean)) {
+      for (const meta of [section.partner, section.agency, section.provider, section.vat].filter(Boolean)) {
         doc.text(meta, 56, y, { width: inner });
         y = doc.y + 2;
       }

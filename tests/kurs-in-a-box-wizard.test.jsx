@@ -52,6 +52,21 @@ const courseRow = {
 };
 
 describe('Wizard /kurs-erstellen', () => {
+  it('Schritt 1: Strasse, PLZ und Ort sind Pflicht (für die Quittung) und ohne sie geht es nicht weiter', async () => {
+    db.tutor = null;
+    render(<KursInABoxWizard user={{ id: 'u1', name: 'Anna' }} />);
+    await screen.findByTestId('box-step-profile');
+    for (const label of [/Strasse und Nr\./, /^PLZ/, /^Ort/]) {
+      expect(screen.getByLabelText(label).getAttribute('aria-required')).toBe('true');
+    }
+    expect(screen.getByTestId('box-address-hint').textContent).toContain('Quittung');
+    fireEvent.click(screen.getByRole('button', { name: /Weiter/ }));
+    expect(await screen.findByText('Bitte gib deine Adresse für die Quittung an.')).toBeTruthy();
+    expect(screen.getByText('Bitte gib eine 4-stellige PLZ ein.')).toBeTruthy();
+    expect(screen.getByText('Bitte gib deinen Ort ein.')).toBeTruthy();
+    expect(screen.getByTestId('box-step-profile')).toBeTruthy();
+  });
+
   it('zeigt keine Liste bestehender Kurse', async () => {
     db.tutor = tutorRow;
     db.courses = [courseRow];
