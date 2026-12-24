@@ -54,6 +54,7 @@ import {
   buildWaitlistPromotedEmail,
   sendBoxEmail,
 } from './box-booking-emails.js';
+import { BOX_MAX_SESSIONS, boxCourseEndEstimate, boxSessionCount } from '../../src/lib/boxCoursePublic.js';
 
 const HOUR = 60 * 60 * 1000;
 const DAY = 24 * HOUR;
@@ -419,10 +420,21 @@ export async function sendFollowups(ctx) {
   const now = boxNowOf(ctx);
   const cutoff = new Date(now.getTime() - BOX_PAYOUT_DELAY_HOURS * HOUR).toISOString();
   const lookback = new Date(now.getTime() - FOLLOWUP_LOOKBACK_DAYS * DAY).toISOString();
-  const courses = await loadCourses(supabase, (q) => q
+  // Kursreihen: Start kann bis zu 19 Wochen vor dem letzten Termin liegen.
+  const seriesLookback = new Date(Date.parse(lookback) - (BOX_MAX_SESSIONS - 1) * 7 * DAY).toISOString();
+  const loaded = await loadCourses(supabase, (q) => q
     .in('status', ['confirmed', 'completed'])
     .lte('start_at', cutoff)
-    .gte('start_at', lookback));
+    .gte('start_at', seriesLookback));
+  // Einmalige Kurse wie bisher (48h nach Start); Kursreihen erst 48h nach dem
+  // (geschätzten) letzten Termin — sonst käme die Teilnahmebestätigung zu früh.
+  const cutoffMs = Date.parse(cutoff);
+  const lookbackMs = Date.parse(lookback);
+  const courses = loaded.filter((course) => {
+    if (boxSessionCount(course) <= 1) return Date.parse(course.start_at) >= lookbackMs;
+    const end = boxCourseEndEstimate(course)?.getTime();
+    return Number.isFinite(end) && end <= cutoffMs && end >= lookbackMs;
+  });
   let sent = 0;
   for (const course of courses) {
     const bookings = (await paidBookings(supabase, course.id)).filter((b) => !b.followup_sent_at && !b.disputed_at && b.certificate_hash);

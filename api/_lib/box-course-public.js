@@ -17,11 +17,13 @@ import {
   BOX_LISTED_STATUSES,
   BOX_PUBLIC_STATUSES,
   boxLocationLabel,
+  boxSessionCount,
   buildBoxCoursePath,
   excerptText,
   formatBoxDateLong,
   formatBoxDateShort,
   formatBoxDuration,
+  formatBoxSessions,
   formatBoxTimeRange,
   resolveBoxPrice,
   toBoxCourseCard,
@@ -33,7 +35,7 @@ const COURSE_COLUMNS = [
   'id', 'tutor_id', 'slug', 'title', 'description', 'learning_outcomes', 'topic_area',
   'location_mode', 'location_text', 'canton', 'start_at', 'duration_minutes', 'confirm_deadline',
   'min_participants', 'max_participants', 'tutor_price_chf', 'buyer_service_fee_pct',
-  'display_price_chf', 'byos_ref_code', 'image_url', 'status',
+  'display_price_chf', 'byos_ref_code', 'image_url', 'status', 'session_count', 'schedule_note',
 ].join(', ');
 
 const TUTOR_COLUMNS = 'id, user_id, display_name, headline, bio, linkedin_url, city, verification_status';
@@ -169,7 +171,8 @@ export function buildBoxHeadMeta(data, { baseUrl, ref }) {
   const date = formatBoxDateShort(course.start_at);
   const time = formatBoxTimeRange(course.start_at, course.duration_minutes);
   const where = course.location_mode === 'online' ? 'Online' : boxLocationLabel(course);
-  const summary = `${date}, ${time} · ${where} · ${price.label}`;
+  const when = boxSessionCount(course) > 1 ? `Start: ${date} · ${formatBoxSessions(course)}` : `${date}, ${time}`;
+  const summary = `${when} · ${where} · ${price.label}`;
   const description = excerptText(`${summary}. ${course.description || ''}`, 300);
   return {
     canonical: `${baseUrl}${buildBoxCoursePath(course.slug)}`,
@@ -193,9 +196,14 @@ export function buildBoxOgImageElement(data) {
   const { course, price, tutor } = data;
   const title = excerptText(course.title, 90);
   const titleSize = title.length > 60 ? 54 : 66;
-  const when = `${formatBoxDateLong(course.start_at)} · ${formatBoxTimeRange(course.start_at, course.duration_minutes)}`;
-  const where = [course.location_mode === 'online' ? 'Online (live)' : boxLocationLabel(course), formatBoxDuration(course.duration_minutes)]
-    .filter(Boolean).join(' · ');
+  const multi = boxSessionCount(course) > 1;
+  const when = multi
+    ? `Start: ${formatBoxDateLong(course.start_at)} · ${formatBoxTimeRange(course.start_at, course.duration_minutes)}`
+    : `${formatBoxDateLong(course.start_at)} · ${formatBoxTimeRange(course.start_at, course.duration_minutes)}`;
+  const where = [
+    course.location_mode === 'online' ? 'Online (live)' : boxLocationLabel(course),
+    multi ? excerptText(formatBoxSessions(course), 60) : formatBoxDuration(course.duration_minutes),
+  ].filter(Boolean).join(' · ');
 
   // Feste Pixelmasse statt 100 % + Innenabstand: so stimmt das Layout
   // unabhängig davon, wie satori die Box-Grösse berechnet.
@@ -303,8 +311,8 @@ export function buildBoxFlyerPdf(course, { link, tutorName, size = 'A4' }) {
 
     doc.moveDown(0.6);
     doc.fillColor('#374151').font('Helvetica').fontSize(14 * scale)
-      .text(`${formatBoxDateLong(course.start_at)}, ${formatBoxTimeRange(course.start_at, course.duration_minutes)}`, { width: inner })
-      .text(`${boxLocationLabel(course)} · ${formatBoxDuration(course.duration_minutes)}`, { width: inner });
+      .text(`${boxSessionCount(course) > 1 ? 'Start: ' : ''}${formatBoxDateLong(course.start_at)}, ${formatBoxTimeRange(course.start_at, course.duration_minutes)}`, { width: inner })
+      .text(`${boxLocationLabel(course)} · ${boxSessionCount(course) > 1 ? formatBoxSessions(course) : formatBoxDuration(course.duration_minutes)}`, { width: inner });
     if (tutorName) doc.text(`Kursleitung: ${tutorName}`, { width: inner });
 
     const description = excerptText(course.description, size === 'A5' ? 260 : 420);

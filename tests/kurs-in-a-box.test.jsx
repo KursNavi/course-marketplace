@@ -76,11 +76,16 @@ describe('Gebühren-Rechner', () => {
     expect(screen.getByTestId('calc-ownlink-tutor').textContent).toBe('CHF 192');
   });
 
-  it('begrenzt den KI-Preisvorschlag auf CHF 190–250', () => {
-    expect(clampSuggestedPrice(120)).toBe(190);
+  it('begrenzt den KI-Preisvorschlag auf den Richtwert für Dauer × Termine (Standard: Halbtag CHF 160–250)', () => {
+    expect(clampSuggestedPrice(120)).toBe(160);
     expect(clampSuggestedPrice(999)).toBe(250);
     expect(clampSuggestedPrice(224)).toBe(220);
-    expect(clampSuggestedPrice('x')).toBe(220);
+    expect(clampSuggestedPrice('x')).toBe(210);
+    // 1 Std.: Kurz-Workshop CHF 60–130 (nicht mehr pauschal 190–250)
+    expect(clampSuggestedPrice(220, { duration_minutes: 60, session_count: 1 })).toBe(130);
+    // 8 Termine à 2 Std. = 16 Std.: CHF 720–1120
+    expect(clampSuggestedPrice(220, { duration_minutes: 120, session_count: 8 })).toBe(720);
+    expect(clampSuggestedPrice(900, { duration_minutes: 120, session_count: 8 })).toBe(900);
   });
 });
 
@@ -157,11 +162,11 @@ describe('Validierung', () => {
     expect(slugifyTitle('Fotografie für Einsteiger: Grundlagen!')).toBe('fotografie-fuer-einsteiger-grundlagen');
   });
 
-  it('verlangt im Profil LinkedIn oder Lebenslauf und die Eigenverantwortung', () => {
+  it('LinkedIn und Lebenslauf sind freiwillig, die Eigenverantwortung nicht', () => {
     const base = { display_name: 'Anna Muster', bio: 'Ehemalige Dozentin mit viel Praxis.', address_line: 'Weg 1', postal_code: '6003', city: 'Luzern' };
-    expect(validateTutorProfile(base).linkedin_url).toBeTruthy();
+    expect(validateTutorProfile(base).linkedin_url).toBeUndefined();
     expect(validateTutorProfile(base).legal_accepted).toBeTruthy();
-    expect(validateTutorProfile({ ...base, legal_accepted: true }, { hasCv: true })).toEqual({});
+    expect(validateTutorProfile({ ...base, legal_accepted: true })).toEqual({});
     expect(validateTutorProfile({ ...base, legal_accepted: true, linkedin_url: 'http://evil.example' }).linkedin_url).toBeTruthy();
   });
 });
@@ -219,8 +224,10 @@ describe('KI-Assistent (Server)', () => {
     expect(validateBoxAssistInput({ topic: 'Excel', audience: '', duration_minutes: 120 }).ok).toBe(false);
     expect(validateBoxAssistInput({ topic: 'Excel', audience: 'KMU', duration_minutes: 10 }).ok).toBe(false);
     expect(validateBoxAssistInput({ topic: 'Excel', audience: 'KMU', duration_minutes: 120 })).toEqual({
-      ok: true, input: { topic: 'Excel', audience: 'KMU', duration_minutes: 120 },
+      ok: true, input: { topic: 'Excel', audience: 'KMU', duration_minutes: 120, session_count: 1 },
     });
+    expect(validateBoxAssistInput({ topic: 'Excel', audience: 'KMU', duration_minutes: 120, session_count: 8 }).input.session_count).toBe(8);
+    expect(validateBoxAssistInput({ topic: 'Excel', audience: 'KMU', duration_minutes: 120, session_count: 21 }).ok).toBe(false);
   });
 
   it('bereinigt die Antwort: Preis begrenzt, geschützte Titel entfernt, «das» bleibt, kein Untertitel/Ablauf', () => {
@@ -259,8 +266,10 @@ describe('KI-Assistent (Server)', () => {
     const result = await runBoxCourseAssist(input, { adapter });
     expect(result.status).toBe('ok');
     expect(result.attempts).toBe(1);
-    expect(result.suggestion.suggested_price_chf).toBe(210);
+    // 2 Std. = Kurz-Workshop: 210 wird auf CHF 130 begrenzt
+    expect(result.suggestion.suggested_price_chf).toBe(130);
     expect(adapter.mock.calls[0][0].user).toMatch(/Dauer: 120 Minuten/);
+    expect(adapter.mock.calls[0][0].user).toMatch(/Preis-Richtwert \(Kurz-Workshop\): CHF 60–130/);
     expect(adapter.mock.calls[0][0].system).not.toMatch(/agenda|subtitle/);
     expect(Object.keys(adapter.mock.calls[0][0].schema.properties)).toEqual(['title', 'description', 'learning_outcomes', 'topic_area', 'suggested_price_chf']);
   });

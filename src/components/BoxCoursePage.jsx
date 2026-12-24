@@ -14,8 +14,10 @@ import {
   buildBoxProgress,
   buildEmployerEmailTemplate,
   excerptText,
+  boxSessionCount,
   formatBoxDateLong,
   formatBoxDuration,
+  formatBoxSessions,
   formatBoxTimeRange,
 } from '../lib/boxCoursePublic';
 import BoxCopyButton from './BoxCopyButton';
@@ -301,8 +303,8 @@ export default function BoxCoursePage({ slug: slugProp, fetchImpl, onReserve, on
         <h1 className="mt-3 text-3xl font-bold leading-tight text-dark sm:text-4xl" data-testid="box-course-title">{course.title}</h1>
 
         <ul className="mt-4 grid gap-2 text-sm text-gray-700 sm:grid-cols-2">
-          <li className="flex items-start gap-2"><Calendar className="mt-0.5 h-4 w-4 shrink-0 text-primary" /><span>{formatBoxDateLong(course.start_at)}, {formatBoxTimeRange(course.start_at, course.duration_minutes)}</span></li>
-          <li className="flex items-start gap-2"><Clock className="mt-0.5 h-4 w-4 shrink-0 text-primary" /><span>Dauer: {formatBoxDuration(course.duration_minutes)}</span></li>
+          <li className="flex items-start gap-2"><Calendar className="mt-0.5 h-4 w-4 shrink-0 text-primary" /><span data-testid="box-course-when">{boxSessionCount(course) > 1 ? 'Start: ' : ''}{formatBoxDateLong(course.start_at)}, {formatBoxTimeRange(course.start_at, course.duration_minutes)}</span></li>
+          <li className="flex items-start gap-2"><Clock className="mt-0.5 h-4 w-4 shrink-0 text-primary" /><span data-testid="box-course-duration">{boxSessionCount(course) > 1 ? formatBoxSessions(course) : `Dauer: ${formatBoxDuration(course.duration_minutes)}`}</span></li>
           <li className="flex items-start gap-2">
             {isOnline ? <Monitor className="mt-0.5 h-4 w-4 shrink-0 text-primary" /> : <MapPin className="mt-0.5 h-4 w-4 shrink-0 text-primary" />}
             <span>{boxLocationLabel(course)}{isOnline ? ' – den Zugangslink erhältst du nach der Zahlung' : ''}</span>

@@ -36,6 +36,24 @@ const rules = [
       'Einnahmen aus Kursen gelten als Zwischenverdienst und werden mit dem Taggeld verrechnet.',
       'Wer nicht meldet, riskiert Rückforderungen und Kürzungen.',
     ],
+    benefits: {
+      title: 'Deine 3 Vorteile beim Zwischenverdienst',
+      items: [
+        {
+          label: 'Mehr Geld am Monatsende',
+          text: 'Dein Kursverdienst wird nur teilweise angerechnet: Die Arbeitslosenkasse vergütet dir 70–80 % der Differenz zu deinem früheren Lohn. Mit Kursen hast du am Ende des Monats mehr Geld als ohne.',
+        },
+        {
+          label: 'Gesparte Taggelder',
+          text: 'Mit Zwischenverdienst verbrauchst du weniger Taggelder und sammelst sogar neue Beitragszeit. Dein Anspruch hält dadurch länger.',
+        },
+        {
+          label: 'Pluspunkt im Lebenslauf',
+          text: 'Eigene Workshops zeigen Arbeitgebern Eigeninitiative, Fachkompetenz und aktive Praxis – statt einer Lücke im Lebenslauf.',
+        },
+      ],
+      note: 'Wie viel genau angerechnet wird, berechnet deine Arbeitslosenkasse.',
+    },
   },
   {
     icon: Calculator,
@@ -79,7 +97,7 @@ const MerkblattKursleiterPage = () => {
         </header>
 
         <div className="mt-6 grid gap-5 md:grid-cols-2">
-          {rules.map(({ icon: Icon, title, points }) => (
+          {rules.map(({ icon: Icon, title, points, benefits }) => (
             <section key={title} className="rounded-xl border border-gray-100 bg-gray-50 p-5 print:break-inside-avoid">
               <h2 className="flex items-center gap-2 text-lg font-bold text-dark">
                 <Icon className="h-5 w-5 text-primary" /> {title}
@@ -89,6 +107,20 @@ const MerkblattKursleiterPage = () => {
                   <li key={point} className="flex gap-2"><span className="text-primary">•</span><span>{point}</span></li>
                 ))}
               </ul>
+              {benefits && (
+                <div className="mt-4 rounded-lg border border-emerald-100 bg-emerald-50 p-4" data-testid="merkblatt-rav-benefits">
+                  <h3 className="text-sm font-bold text-emerald-900">{benefits.title}</h3>
+                  <ol className="mt-2 space-y-2 text-sm leading-relaxed text-gray-700">
+                    {benefits.items.map((item, index) => (
+                      <li key={item.label} className="flex gap-2">
+                        <span className="font-bold text-emerald-700">{index + 1})</span>
+                        <span><strong className="text-dark">{item.label}:</strong> {item.text}</span>
+                      </li>
+                    ))}
+                  </ol>
+                  <p className="mt-2 text-xs text-gray-600">{benefits.note}</p>
+                </div>
+              )}
             </section>
           ))}
         </div>

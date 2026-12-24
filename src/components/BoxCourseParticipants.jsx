@@ -28,10 +28,11 @@ const STATUS_STYLES = {
  * Kurs-in-a-Box: Live-Teilnehmerliste eines Kurses (aktualisiert sich alle
  * 30 Sekunden) und 1-Klick-Absage mit Sicherheitsabfrage.
  */
-export default function BoxCourseParticipants({ course, fetchImpl, onCancelled }) {
+export default function BoxCourseParticipants({ course, fetchImpl, onCancelled, startCancel = false }) {
   const [bookings, setBookings] = useState(null);
   const [loadError, setLoadError] = useState(false);
-  const [confirming, setConfirming] = useState(false);
+  // «Kurs absagen» in der Kursliste öffnet direkt die Sicherheitsabfrage.
+  const [confirming, setConfirming] = useState(startCancel);
   const [cancelling, setCancelling] = useState(false);
   const [cancelResult, setCancelResult] = useState(null);
 

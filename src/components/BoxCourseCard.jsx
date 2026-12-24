@@ -1,7 +1,7 @@
 import React from 'react';
 import { BadgeCheck, Calendar, MapPin, Monitor, User, Zap } from 'lucide-react';
 import { DEFAULT_COURSE_IMAGE } from '../lib/imageUtils';
-import { BOX_CARD_BADGE, formatBoxDateShort, formatBoxTimeRange } from '../lib/boxCoursePublic';
+import { BOX_CARD_BADGE, boxSessionCount, formatBoxDateShort, formatBoxTimeRange } from '../lib/boxCoursePublic';
 import { navigateInternal } from '../lib/navigation';
 
 /**
@@ -11,7 +11,10 @@ import { navigateInternal } from '../lib/navigation';
  */
 export default function BoxCourseCard({ card, eager = false }) {
   const online = card.location_mode === 'online';
-  const when = [formatBoxDateShort(card.start_at), formatBoxTimeRange(card.start_at, card.duration_minutes)].filter(Boolean).join(', ');
+  const sessions = boxSessionCount(card);
+  const when = sessions > 1
+    ? `Start: ${formatBoxDateShort(card.start_at)} · ${sessions} Termine`
+    : [formatBoxDateShort(card.start_at), formatBoxTimeRange(card.start_at, card.duration_minutes)].filter(Boolean).join(', ');
 
   return (
     <article

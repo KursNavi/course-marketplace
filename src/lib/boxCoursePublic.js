@@ -175,6 +175,112 @@ export function formatBoxDuration(durationMinutes) {
   return rest ? `${hours} Std. ${rest} Min.` : `${hours} Std.`;
 }
 
+// ---------------------------------------------------------------------------
+// Kursreihen: mehrere Termine (session_count) mit Rhythmus (schedule_note).
+// duration_minutes ist immer die Dauer EINES Termins.
+// ---------------------------------------------------------------------------
+
+export const BOX_MAX_SESSIONS = 20;
+
+/** Anzahl Termine, 1–20 (fehlt der Wert: 1 = einmaliger Workshop). */
+export function boxSessionCount(course) {
+  const n = Math.round(Number(course?.session_count));
+  if (!Number.isFinite(n) || n < 1) return 1;
+  return Math.min(BOX_MAX_SESSIONS, n);
+}
+
+/** Rhythmus in Worten — nur bei mehreren Terminen. */
+export function boxScheduleNote(course) {
+  if (boxSessionCount(course) <= 1) return '';
+  return String(course?.schedule_note ?? '').replace(/\s+/g, ' ').trim();
+}
+
+/** Gesamtdauer aller Termine in Minuten. */
+export function boxTotalMinutes(course) {
+  const minutes = Number(course?.duration_minutes);
+  return (Number.isFinite(minutes) && minutes > 0 ? minutes : 0) * boxSessionCount(course);
+}
+
+/** «8 Termine à 2 Std. (Jeden Donnerstag, 18:00–20:00 Uhr)» — leer bei 1 Termin. */
+export function formatBoxSessions(course) {
+  const sessions = boxSessionCount(course);
+  if (sessions <= 1) return '';
+  const duration = formatBoxDuration(course?.duration_minutes);
+  const note = boxScheduleNote(course);
+  return `${sessions} Termine${duration ? ` à ${duration}` : ''}${note ? ` (${note})` : ''}`;
+}
+
+/** «14. Januar 2027» */
+export function formatBoxDatePlain(startAt) {
+  const date = toDate(startAt);
+  if (!date) return '';
+  return new Intl.DateTimeFormat('de-CH', { timeZone: ZONE, day: 'numeric', month: 'long', year: 'numeric' }).format(date);
+}
+
+/**
+ * Datum und Dauer in einer Zeile:
+ *  - 1 Termin: «14. Januar 2027, 18:00–21:00 Uhr · 3 Std.»
+ *  - Reihe:    «Start: 14. Januar 2027 · 8 Termine à 2 Std. (Jeden Donnerstag, 18:00–20:00 Uhr)»
+ */
+export function formatBoxSchedule(course) {
+  const date = formatBoxDatePlain(course?.start_at);
+  if (boxSessionCount(course) > 1) {
+    return [date ? `Start: ${date}` : '', formatBoxSessions(course)].filter(Boolean).join(' · ');
+  }
+  const time = formatBoxTimeRange(course?.start_at, course?.duration_minutes);
+  return [[date, time].filter(Boolean).join(', '), formatBoxDuration(course?.duration_minutes)].filter(Boolean).join(' · ');
+}
+
+/**
+ * Ungefähres Ende des letzten Termins. Ohne feste Einzeltermine rechnen wir
+ * mit einem Termin pro Woche — bei dichterem Rhythmus kommt die Nachfass-Mail
+ * so höchstens etwas später, nie vor dem letzten Termin einer Wochenreihe.
+ */
+export function boxCourseEndEstimate(course) {
+  const start = toDate(course?.start_at);
+  if (!start) return null;
+  const minutes = Number(course?.duration_minutes);
+  const weeks = boxSessionCount(course) - 1;
+  return new Date(start.getTime() + weeks * 7 * 24 * 60 * 60 * 1000 + (Number.isFinite(minutes) && minutes > 0 ? minutes : 0) * 60 * 1000);
+}
+
+// ---------------------------------------------------------------------------
+// Faire Schweizer Preis-Richtwerte nach Gesamtstunden
+// ---------------------------------------------------------------------------
+
+const round10 = (value) => Math.round(value / 10) * 10;
+
+/**
+ * Richtwert pro Person, abhängig von der Gesamtdauer (Dauer × Anzahl Termine):
+ *  - bis 2 Std.:      Kurz-Workshop,       CHF 60–130
+ *  - bis 4 Std.:      Halbtags-Workshop,   CHF 160–250
+ *  - bis 8 Std.:      Ganztages-Workshop,  CHF 290–450
+ *  - mehr als 8 Std.: Kursreihe / Mehrtägig, CHF 45–70 pro Stunde (auf 10 gerundet)
+ */
+export function boxPriceGuide(course) {
+  const total = boxTotalMinutes(course);
+  const hours = total > 0 ? total / 60 : 3;
+  if (hours <= 2) return { key: 'short', label: 'Kurz-Workshop', hours, min: 60, max: 130 };
+  if (hours <= 4) return { key: 'half_day', label: 'Halbtags-Workshop', hours, min: 160, max: 250 };
+  if (hours <= 8) return { key: 'full_day', label: 'Ganztages-Workshop', hours, min: 290, max: 450 };
+  return { key: 'series', label: 'Kursreihe / Mehrtägig', hours, min: round10(hours * 45), max: round10(hours * 70) };
+}
+
+/** Preis in den Richtwert-Rahmen legen, in 10er-Schritten (ungültig: Mitte). */
+export function clampBoxPriceToGuide(value, guide) {
+  const num = Number(value);
+  if (value === null || value === undefined || String(value).trim() === '' || !Number.isFinite(num)) {
+    return round10((guide.min + guide.max) / 2);
+  }
+  return Math.min(guide.max, Math.max(guide.min, round10(num)));
+}
+
+/** «16 Std.» bzw. «2.5 Std.» für den Richtwert-Hinweis. */
+export function formatBoxHours(hours) {
+  const rounded = Math.round(Number(hours) * 10) / 10;
+  return `${Number.isInteger(rounded) ? rounded : rounded.toLocaleString('de-CH')} Std.`;
+}
+
 /** Format-Bezeichnung: nur «Online» oder «Vor Ort». */
 export function boxFormatLabel(locationMode) {
   return locationMode === 'online' ? 'Online' : 'Vor Ort';
@@ -236,6 +342,8 @@ export function toPublicBoxCourse(course, tutor, { reservedCount = 0, reviews = 
       canton: course.canton || null,
       start_at: course.start_at,
       duration_minutes: course.duration_minutes,
+      session_count: boxSessionCount(course),
+      schedule_note: boxScheduleNote(course) || null,
       confirm_deadline: course.confirm_deadline,
       min_participants: course.min_participants,
       max_participants: course.max_participants,
@@ -267,6 +375,7 @@ export function toPublicBoxCourse(course, tutor, { reservedCount = 0, reviews = 
 // ---------------------------------------------------------------------------
 
 function whenLine(course) {
+  if (boxSessionCount(course) > 1) return formatBoxSchedule(course);
   const date = formatBoxDateLong(course.start_at);
   const time = formatBoxTimeRange(course.start_at, course.duration_minutes);
   return [date, time].filter(Boolean).join(', ');
@@ -308,10 +417,14 @@ export function buildBoxLinkedInPost(course, link) {
 
 export function buildBoxWhatsAppMessage(course, link) {
   const price = resolveBoxPrice(course, { viaRef: true });
-  const duration = formatBoxDuration(course.duration_minutes);
+  const multi = boxSessionCount(course) > 1;
+  const duration = multi ? formatBoxSessions(course) : formatBoxDuration(course.duration_minutes);
   const details = [boxFormatLabel(course.location_mode), duration].filter(Boolean).join(', ');
+  const intro = multi
+    ? `Hoi! 👋 Ab ${formatBoxDateShort(course.start_at)} gebe ich eine Live-Kursreihe: «${course.title}» (${details}).`
+    : `Hoi! 👋 Ich gebe am ${formatBoxDateShort(course.start_at)} einen Live-Kurs: «${course.title}» (${details}).`;
   return [
-    `Hoi! 👋 Ich gebe am ${formatBoxDateShort(course.start_at)} einen Live-Kurs: «${course.title}» (${details}).`,
+    intro,
     `Über meinen Link zahlst du ${price.label} – ohne Servicegebühr. Reservieren ist kostenlos, bezahlt wird erst, wenn der Kurs sicher stattfindet.`,
     link,
     'Ich freue mich, wenn du dabei bist – oder den Link weiterleitest! 🙏',
@@ -334,8 +447,9 @@ export function buildEmployerEmailTemplate(course, { priceLabel, url }) {
     lines.push('');
   }
   lines.push(
-    `Datum: ${whenLine(course)}`,
-    `Dauer: ${formatBoxDuration(course.duration_minutes)}`,
+    ...(boxSessionCount(course) > 1
+      ? [`Termine: ${formatBoxSchedule(course)}`]
+      : [`Datum: ${whenLine(course)}`, `Dauer: ${formatBoxDuration(course.duration_minutes)}`]),
     `Format: ${boxLocationLabel(course)}`,
     `Kosten: ${priceLabel} (Endpreis)`,
     '',
@@ -413,6 +527,8 @@ export function toBoxCourseCard(course, tutor, { reservedCount = 0 } = {}) {
     canton: course.location_mode === 'online' ? null : (course.canton || null),
     start_at: course.start_at,
     duration_minutes: course.duration_minutes,
+    session_count: boxSessionCount(course),
+    schedule_note: boxScheduleNote(course) || null,
     image_url: course.image_url || null,
     status: course.status,
     price_chf: price.amount,
@@ -494,7 +610,10 @@ export function buildBoxCourseJsonLd(data, { baseUrl = 'https://kursnavi.ch' } =
   const url = `${base}${buildBoxCoursePath(course.slug)}`;
   const start = toDate(course.start_at);
   const minutes = Number(course.duration_minutes);
-  const end = start && Number.isFinite(minutes) && minutes > 0 ? new Date(start.getTime() + minutes * 60 * 1000) : null;
+  // Bei Kursreihen sind die Einzeltermine nicht als Datum erfasst: kein endDate.
+  const end = start && boxSessionCount(course) === 1 && Number.isFinite(minutes) && minutes > 0
+    ? new Date(start.getTime() + minutes * 60 * 1000)
+    : null;
   const online = course.location_mode === 'online';
   const progress = data.progress || {};
   const cancelled = course.status === 'cancelled';
