@@ -5,6 +5,7 @@ import { getDashboardUrl } from './_lib/base-url.js';
 import { getEmailConfig, resolveUserEmail, sendEmailOrThrow } from './_lib/email-config.js';
 import { getRequiredSanitizedEnv } from './_lib/env.js';
 import { COLORS, generateEmailHtml } from './_lib/email-template.js';
+import { isKursInABoxServerEnabled } from './_lib/box-course-assist.js';
 
 const EMAIL_TRANSLATIONS = {
   en: {
@@ -48,6 +49,98 @@ const EMAIL_TRANSLATIONS = {
     cta: 'Vai alla dashboard'
   }
 };
+
+// Neue AGB (nur mit Schalter ENABLE_KURS_IN_A_BOX): Rückerstattung in Geld
+// auf das ursprüngliche Zahlungsmittel statt Plattform-Guthaben.
+const MONEY_REFUND_EMAIL = {
+  en: {
+    subject: 'Refund initiated: ',
+    title: 'Your refund is on its way',
+    body: (course, amount) => `Your booking for <strong>${course}</strong> has been cancelled.<br><br><strong>CHF ${amount}</strong> will be refunded to your original payment method (e.g. TWINT or card). Depending on your bank, it may take a few days until the amount is visible.`,
+    creditPart: (amount) => `<br><br>The part you had paid with existing KursNavi credit (CHF ${amount}) is back in your account.`,
+  },
+  de: {
+    subject: 'Rückerstattung veranlasst: ',
+    title: 'Deine Rückerstattung ist unterwegs',
+    body: (course, amount) => `Deine Buchung für <strong>${course}</strong> wurde storniert.<br><br><strong>CHF ${amount}</strong> werden auf dein ursprüngliches Zahlungsmittel (z. B. TWINT oder Karte) zurückerstattet. Je nach Bank dauert es einige Tage, bis der Betrag sichtbar ist.`,
+    creditPart: (amount) => `<br><br>Den Teil, den du mit bestehendem KursNavi-Guthaben bezahlt hattest (CHF ${amount}), haben wir deinem Konto wieder zugerechnet.`,
+  },
+  fr: {
+    subject: 'Remboursement initié : ',
+    title: 'Votre remboursement est en route',
+    body: (course, amount) => `Votre réservation pour <strong>${course}</strong> a été annulée.<br><br><strong>CHF ${amount}</strong> seront remboursés sur votre moyen de paiement d'origine (p. ex. TWINT ou carte). Selon votre banque, quelques jours peuvent être nécessaires.`,
+    creditPart: (amount) => `<br><br>La part payée avec votre crédit KursNavi existant (CHF ${amount}) a été restituée sur votre compte.`,
+  },
+  it: {
+    subject: 'Rimborso avviato: ',
+    title: 'Il tuo rimborso è in arrivo',
+    body: (course, amount) => `La tua prenotazione per <strong>${course}</strong> è stata annullata.<br><br><strong>CHF ${amount}</strong> verranno rimborsati sul metodo di pagamento originale (ad es. TWINT o carta). A seconda della banca possono essere necessari alcuni giorni.`,
+    creditPart: (amount) => `<br><br>La parte pagata con il credito KursNavi esistente (CHF ${amount}) è stata riaccreditata sul tuo conto.`,
+  },
+};
+
+/**
+ * Stornierung mit Rückerstattung aufs ursprüngliche Zahlungsmittel.
+ * Erst die Buchung bedingt auf «refunded» setzen (nur ein Aufruf gewinnt),
+ * dann Stripe erstatten; scheitert Stripe, wird der Status zurückgesetzt.
+ * Ein mit altem Guthaben bezahlter Anteil geht zurück aufs Guthaben — das war
+ * dessen ursprüngliches Zahlungsmittel.
+ */
+export async function refundBookingToOriginalPayment({
+  stripe, supabase, booking, bookingId, userId, stripePaidCents, creditUsedCents, courseTitle,
+}) {
+  const refundedAt = new Date().toISOString();
+  const { data: claimed, error: claimError } = await supabase
+    .from('bookings')
+    .update({ status: 'refunded', refunded_at: refundedAt })
+    .eq('id', bookingId)
+    .eq('user_id', userId)
+    .eq('status', 'confirmed')
+    .select('ticket_period_id')
+    .maybeSingle();
+  if (claimError) throw claimError;
+  if (!claimed) {
+    return { already_processed: true, ticket_period_id: booking.ticket_period_id, refunded_cents: 0, credit_restored_cents: 0 };
+  }
+
+  if (stripePaidCents > 0 && booking.stripe_payment_intent_id) {
+    try {
+      await stripe.refunds.create(
+        {
+          payment_intent: booking.stripe_payment_intent_id,
+          amount: stripePaidCents,
+          reason: 'requested_by_customer',
+          metadata: { booking_id: bookingId, reason: 'auto_cancellation' },
+        },
+        { idempotencyKey: `refund-booking-${bookingId}` },
+      );
+    } catch (stripeError) {
+      await supabase.from('bookings').update({ status: 'confirmed', refunded_at: null }).eq('id', bookingId).eq('status', 'refunded');
+      throw stripeError;
+    }
+  }
+
+  let newBalanceCents = null;
+  if (creditUsedCents > 0) {
+    const { data: creditResult, error: creditError } = await supabase.rpc('add_credit', {
+      p_user_id: userId,
+      p_amount_cents: creditUsedCents,
+      p_type: 'cancellation_credit',
+      p_reference_booking_id: bookingId,
+      p_description: `Stornierung (mit Guthaben bezahlter Anteil): ${courseTitle}`,
+    });
+    if (creditError) console.error('Restoring paid-by-credit part failed:', creditError);
+    else newBalanceCents = creditResult?.[0]?.new_balance_cents ?? null;
+  }
+
+  return {
+    already_processed: false,
+    ticket_period_id: claimed.ticket_period_id ?? booking.ticket_period_id,
+    refunded_cents: stripePaidCents,
+    credit_restored_cents: creditUsedCents,
+    new_balance_cents: newBalanceCents,
+  };
+}
 
 function isWithinAutoRefundWindow(booking) {
   return (
@@ -193,6 +286,81 @@ async function refundBookingToCreditFallback({
   };
 }
 
+async function handleMoneyRefund({
+  res, stripe, supabase, resend, emailConfig, dashboardUrl,
+  booking, bookingId, userId, stripePaidCents, creditUsedCents, courseTitle,
+}) {
+  let meta;
+  try {
+    meta = await refundBookingToOriginalPayment({
+      stripe, supabase, booking, bookingId, userId, stripePaidCents, creditUsedCents, courseTitle,
+    });
+  } catch (refundError) {
+    console.error('Money refund failed:', refundError?.message || refundError);
+    return res.status(502).json({ error: 'Die Rückerstattung über den Zahlungsanbieter hat nicht geklappt. Bitte versuche es in einem Moment erneut.' });
+  }
+
+  const refundChf = (stripePaidCents / 100).toFixed(2);
+  const creditChf = (creditUsedCents / 100).toFixed(2);
+  const payload = {
+    success: true,
+    refund_method: 'original_payment',
+    refund_amount_chf: refundChf,
+    credit_amount_chf: creditChf,
+    new_balance_chf: meta.new_balance_cents != null ? (meta.new_balance_cents / 100).toFixed(2) : undefined,
+  };
+  if (meta.already_processed) {
+    return res.status(200).json({ ...payload, message: 'Buchung war bereits storniert', already_processed: true });
+  }
+
+  if (meta.ticket_period_id) {
+    const { error: releaseError } = await supabase.rpc('release_ticket', { p_period_id: meta.ticket_period_id });
+    if (releaseError) console.error('Ticket release failed:', releaseError);
+  }
+
+  const { data: userProfile } = await supabase.from('profiles').select('email, language').eq('id', userId).single();
+  const studentEmail = await resolveUserEmail(supabase, userId, userProfile?.email);
+  const lang = userProfile?.language || 'de';
+  const texts = MONEY_REFUND_EMAIL[lang] || MONEY_REFUND_EMAIL.de;
+  if (studentEmail) {
+    try {
+      await sendEmailOrThrow(resend, 'refund-booking-student-money', {
+        from: emailConfig.from,
+        to: studentEmail,
+        subject: `${texts.subject}${courseTitle}`,
+        html: generateEmailHtml(
+          texts.title,
+          texts.body(courseTitle, refundChf) + (creditUsedCents > 0 ? texts.creditPart(creditChf) : ''),
+          (EMAIL_TRANSLATIONS[lang] || EMAIL_TRANSLATIONS.de).cta,
+          dashboardUrl,
+        ),
+      });
+    } catch (emailErr) {
+      console.error('Student refund email failed:', emailErr);
+    }
+  }
+
+  if (booking.courses?.user_id) {
+    const { data: teacherProfile } = await supabase.from('profiles').select('email, language').eq('id', booking.courses.user_id).single();
+    const teacherEmail = await resolveUserEmail(supabase, booking.courses.user_id, teacherProfile?.email);
+    if (teacherEmail) {
+      const tTexts = EMAIL_TRANSLATIONS[teacherProfile?.language || 'de'] || EMAIL_TRANSLATIONS.de;
+      try {
+        await sendEmailOrThrow(resend, 'refund-booking-teacher', {
+          from: emailConfig.from,
+          to: teacherEmail,
+          subject: `${tTexts.teacher_subject}${courseTitle}`,
+          html: generateEmailHtml(tTexts.teacher_title, tTexts.teacher_body(studentEmail || 'Ein Teilnehmer', courseTitle), tTexts.cta, dashboardUrl),
+        });
+      } catch (emailErr) {
+        console.error('Teacher cancellation notification failed:', emailErr);
+      }
+    }
+  }
+
+  return res.status(200).json({ ...payload, message: 'Buchung storniert — Rückerstattung aufs ursprüngliche Zahlungsmittel' });
+}
+
 export default async function handler(req, res) {
   if (req.method !== 'POST') {
     return res.status(405).json({ error: 'Method not allowed' });
@@ -288,6 +456,13 @@ export default async function handler(req, res) {
     const creditAmountCents = creditUsedCents + stripePaidCents;
     const courseTitle = booking.courses?.title || 'Kurs';
     let refundMeta;
+
+    if (isKursInABoxServerEnabled() && creditAmountCents > 0) {
+      return await handleMoneyRefund({
+        req, res, stripe, supabase, resend, emailConfig, dashboardUrl,
+        booking, bookingId, userId, stripePaidCents, creditUsedCents, courseTitle,
+      });
+    }
 
     if (creditAmountCents > 0) {
       try {

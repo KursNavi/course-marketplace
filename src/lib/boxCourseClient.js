@@ -101,3 +101,9 @@ export async function callBoxTutorAction(action, payload = {}, fetchImpl = windo
     return { ok: false, status: 0, data: { error: 'Keine Verbindung. Bitte später erneut versuchen.' } };
   }
 }
+
+/** Bewertungs-Code aus /k/bewertung/<code> lesen. */
+export function getBoxReviewTokenFromPath(pathname = window.location.pathname) {
+  const match = String(pathname).match(/^\/k\/bewertung\/([A-Za-z0-9_-]{43})\/?$/);
+  return match ? match[1] : null;
+}

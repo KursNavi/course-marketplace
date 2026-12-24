@@ -1700,11 +1700,21 @@ const Dashboard = ({ user, setUser, t, setView, courses, teacherEarnings, myBook
             refundSucceeded = true;
 
             const creditAmount = Number(data.credit_amount_chf || 0);
-            showNotification(
-                creditAmount > 0
-                    ? `Buchung storniert. CHF ${data.credit_amount_chf} als Guthaben gutgeschrieben.`
-                    : 'Buchung storniert.'
-            );
+            if (data.refund_method === 'original_payment') {
+                // Neue AGB (Kurs-in-a-Box-Schalter): Geld zurück aufs Zahlungsmittel, kein Guthaben.
+                const refundAmount = Number(data.refund_amount_chf || 0);
+                showNotification([
+                    'Buchung storniert.',
+                    refundAmount > 0 ? `CHF ${data.refund_amount_chf} werden auf dein ursprüngliches Zahlungsmittel zurückerstattet.` : '',
+                    creditAmount > 0 ? `Der mit Guthaben bezahlte Teil (CHF ${data.credit_amount_chf}) ist wieder auf deinem Konto.` : '',
+                ].filter(Boolean).join(' '));
+            } else {
+                showNotification(
+                    creditAmount > 0
+                        ? `Buchung storniert. CHF ${data.credit_amount_chf} als Guthaben gutgeschrieben.`
+                        : 'Buchung storniert.'
+                );
+            }
 
             // Refresh bookings list
             if (refreshBookings) {
@@ -1748,7 +1758,7 @@ const Dashboard = ({ user, setUser, t, setView, courses, teacherEarnings, myBook
                         );
 
                         showNotification(
-                            refundedCents > 0
+                            refundedCents > 0 && !isKursInABoxEnabled()
                                 ? `Buchung storniert. CHF ${(refundedCents / 100).toFixed(2)} als Guthaben gutgeschrieben.`
                                 : 'Buchung storniert.'
                         );
@@ -1962,7 +1972,9 @@ const Dashboard = ({ user, setUser, t, setView, courses, teacherEarnings, myBook
             type: 'refund',
             targetId: bookingId,
             title: 'Buchung stornieren?',
-            message: 'Die Buchung wird storniert und der Betrag als Guthaben auf deinem KursNavi-Konto gutgeschrieben. Das Guthaben wird automatisch bei deiner nächsten Buchung verrechnet.',
+            message: isKursInABoxEnabled()
+                ? 'Die Buchung wird storniert und der bezahlte Betrag in Geld auf dein ursprüngliches Zahlungsmittel (z. B. TWINT oder Karte) zurückerstattet. Es wird kein Plattform-Guthaben ausgestellt.'
+                : 'Die Buchung wird storniert und der Betrag als Guthaben auf deinem KursNavi-Konto gutgeschrieben. Das Guthaben wird automatisch bei deiner nächsten Buchung verrechnet.',
             confirmLabel: 'Stornierung bestätigen',
             tone: 'danger'
         });
@@ -3033,7 +3045,9 @@ const Dashboard = ({ user, setUser, t, setView, courses, teacherEarnings, myBook
                                                             {isPartialGoodwillRefund
                                                                 ? `Diese Buchung wurde storniert. Rueckerstattet wurden ${booking.goodwill_refund_percent} % (CHF ${((booking.goodwill_refund_amount_cents || 0) / 100).toFixed(2)}).`
                                                                 : Number(booking.price || 0) > 0
-                                                                    ? 'Diese Buchung wurde storniert. Der Betrag wurde als Guthaben gutgeschrieben.'
+                                                                    ? (isKursInABoxEnabled()
+                                                                        ? 'Diese Buchung wurde storniert. Der Betrag wurde zurückerstattet.'
+                                                                        : 'Diese Buchung wurde storniert. Der Betrag wurde als Guthaben gutgeschrieben.')
                                                                     : 'Diese Buchung wurde storniert.'}
                                                         </p>
                                                         {booking.refunded_at && (

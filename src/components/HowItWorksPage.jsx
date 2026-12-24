@@ -1,6 +1,11 @@
 import React, { useState, useEffect } from 'react';
 import { Smile, Briefcase, HelpCircle, Plus, Minus } from 'lucide-react';
 import { BASE_URL } from '../lib/siteConfig';
+import { isKursInABoxEnabled } from '../lib/kursInABox';
+import { removePlatformCredit } from '../lib/legalTextKursInABox';
+
+// Mit Kurs-in-a-Box gelten die neuen AGB: Rückerstattung in Geld, kein Guthaben.
+const faqAnswer = (t, i) => (isKursInABoxEnabled() ? removePlatformCredit(t[`faq_a${i}`]) : t[`faq_a${i}`]);
 
 const HowItWorksPage = ({ t, setView }) => {
     useEffect(() => {
@@ -157,7 +162,7 @@ const HowItWorksPage = ({ t, setView }) => {
                                     className={`overflow-hidden transition-all duration-300 ease-in-out ${openFaq === i ? 'max-h-96 opacity-100' : 'max-h-0 opacity-0'}`}
                                 >
                                     <div className="p-5 pt-0 text-gray-600 leading-relaxed border-t border-gray-100 mt-2">
-                                        {t[`faq_a${i}`]}
+                                        {faqAnswer(t, i)}
                                     </div>
                                 </div>
                             </div>

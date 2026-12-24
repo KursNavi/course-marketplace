@@ -13,6 +13,93 @@
 
 export const AGB_KURS_IN_A_BOX_DATE = '18. Dezember 2026';
 
+// ---------------------------------------------------------------------------
+// «Kein Plattform-Guthaben» — einheitlich in allen Sprachen (nur mit Schalter)
+// ---------------------------------------------------------------------------
+// Die neuen AGB (Teil A Ziff. 11.1, Teil B Ziff. B7.1) sehen Rückerstattungen
+// in Geld auf das ursprüngliche Zahlungsmittel vor. Damit nirgends mehr ein
+// Widerspruch steht, ersetzt diese Liste die bisherigen Guthaben-Sätze auf
+// «Widerruf & Stornierung», in den AGB (EN) und in der FAQ «So funktioniert's».
+// Exakte Sätze statt Mustern: Ändert sich ein Ausgangstext, schlägt der Test
+// (tests/kurs-in-a-box-no-credit.test.js) an, statt still nichts zu ersetzen.
+
+export const NO_CREDIT_REPLACEMENTS = Object.freeze([
+  // DE – Widerruf & Stornierung, Ziff. 1
+  [
+    'Bei Stornierung innerhalb dieser Fristen wird der bezahlte Betrag als Plattform-Guthaben auf dem KursNavi-Konto gutgeschrieben. Das Guthaben verfällt nicht und wird automatisch bei der nächsten Buchung verrechnet. Eine Barauszahlung oder Rücküberweisung des Guthabens ist nicht möglich.',
+    'Bei Stornierung innerhalb dieser Fristen wird der bezahlte Betrag in Geld auf das ursprüngliche Zahlungsmittel (z. B. TWINT oder Karte) zurückerstattet. Es wird kein Plattform-Guthaben ausgestellt.',
+  ],
+  // DE – FAQ
+  [
+    'Der Betrag wird als Guthaben auf deinem KursNavi-Konto gutgeschrieben und automatisch bei der nächsten Buchung verrechnet.',
+    'Der Betrag wird in Geld auf dein ursprüngliches Zahlungsmittel zurückerstattet – es wird kein Plattform-Guthaben ausgestellt.',
+  ],
+  // EN – AGB Ziff. 10.1
+  [
+    "If a booking is cancelled within the automatic deadline, the paid amount is credited to the Participant's KursNavi account as platform credit. The credit does not expire and is automatically applied to the next booking. Cash payout or bank transfer of the platform credit is excluded.",
+    'If a booking is cancelled within the automatic deadline, the paid amount is refunded in money to the original payment method. No platform credit is issued.',
+  ],
+  // EN – Widerruf
+  [
+    'If cancelled within these periods, the amount paid is credited as platform credit to your KursNavi account. Credit does not expire and is automatically deducted from your next booking. Cash refunds or bank transfers of credit are not possible.',
+    'If cancelled within these periods, the amount paid is refunded in money to your original payment method (e.g. TWINT or card). No platform credit is issued.',
+  ],
+  // EN – FAQ
+  [
+    'The amount is credited to your KursNavi account as platform credit, which is automatically applied to your next booking.',
+    'The amount is refunded in money to your original payment method – no platform credit is issued.',
+  ],
+  // FR – Widerruf
+  [
+    "En cas d'annulation dans ces délais, le montant payé est crédité sous forme de crédit plateforme sur votre compte KursNavi. Le crédit n'expire pas et est automatiquement déduit de votre prochaine réservation. Les remboursements en espèces ou les virements bancaires du crédit ne sont pas possibles.",
+    "En cas d'annulation dans ces délais, le montant payé est remboursé en argent sur le moyen de paiement d'origine (p. ex. TWINT ou carte). Aucun crédit plateforme n'est émis.",
+  ],
+  // FR – FAQ
+  [
+    'Le montant est crédité sur votre compte KursNavi et automatiquement déduit lors de votre prochaine réservation.',
+    "Le montant est remboursé en argent sur votre moyen de paiement d'origine – aucun crédit plateforme n'est émis.",
+  ],
+  // IT – Widerruf
+  [
+    "In caso di annullamento entro questi termini, l'importo pagato viene accreditato come credito piattaforma sul conto KursNavi. Il credito non scade e viene detratto automaticamente dalla prossima prenotazione. Rimborsi in contanti o bonifici bancari del credito non sono possibili.",
+    "In caso di annullamento entro questi termini, l'importo pagato viene rimborsato in denaro sul metodo di pagamento originale (ad es. TWINT o carta). Non viene emesso alcun credito piattaforma.",
+  ],
+  // IT – FAQ
+  [
+    "L'importo viene accreditato sul tuo conto KursNavi e detratto automaticamente dalla prossima prenotazione.",
+    "L'importo viene rimborsato in denaro sul metodo di pagamento originale – non viene emesso alcun credito piattaforma.",
+  ],
+]);
+
+/** Ersetzt alle bekannten Guthaben-Sätze in einem Text. */
+export function removePlatformCredit(text) {
+  let out = String(text ?? '');
+  for (const [from, to] of NO_CREDIT_REPLACEMENTS) out = out.split(from).join(to);
+  return out;
+}
+
+/** Ganze Rechtsseite (title/intro/sections) ohne Guthaben-Sätze. */
+export function removePlatformCreditFromPage(page) {
+  if (!page) return page;
+  return {
+    ...page,
+    intro: page.intro ? removePlatformCredit(page.intro) : page.intro,
+    sections: (page.sections || []).map((s) => ({ ...s, text: removePlatformCredit(s.text) })),
+  };
+}
+
+/**
+ * Rechtsseite passend zum Schalter: mit Kurs-in-a-Box die AGB (DE) in Teil A
+ * und Teil B gegliedert und in jeder Sprache ohne Guthaben-Klausel.
+ */
+export function resolveLegalPage(pageKey, langData, { enabled, isGerman }) {
+  const page = langData?.[pageKey];
+  if (!enabled || !page) return page;
+  if (pageKey === 'agb' && isGerman) return buildAgbWithKursInABox(page);
+  if (pageKey === 'agb' || pageKey === 'widerruf') return removePlatformCreditFromPage(page);
+  return page;
+}
+
 const CREDIT_CLAUSE_RE = /Bei Stornierung innerhalb der automatischen Frist wird der bezahlte Betrag als Plattform-Guthaben[^\n]*/;
 const CREDIT_CLAUSE_REPLACEMENT = 'Bei Stornierung innerhalb der automatischen Frist wird der bezahlte Betrag auf das ursprüngliche Zahlungsmittel zurückerstattet. Ein Plattform-Guthaben wird nicht ausgestellt.';
 
