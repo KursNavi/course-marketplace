@@ -79,9 +79,9 @@ const KursAnbietenPage = ({ user }) => {
       <section className="px-4 pb-10 pt-14 md:pt-20">
         <div className="mx-auto max-w-3xl text-center">
           <p className="text-sm font-semibold uppercase tracking-[0.24em] text-primary">Kurs anbieten</p>
-          <h1 className="mt-4 text-4xl font-bold leading-tight text-dark md:text-5xl">Wie möchtest du Kurse anbieten?</h1>
-          <p className="mx-auto mt-4 max-w-xl text-lg leading-relaxed text-gray-600">
-            Wähle den Weg, der zu dir passt. Du kannst später jederzeit wechseln.
+          <h1 className="mt-4 text-4xl font-bold leading-tight text-dark md:text-5xl">{KURS_ANBIETEN_SEO.heading}</h1>
+          <p className="mx-auto mt-4 max-w-xl text-lg leading-relaxed text-gray-600" data-testid="offer-chooser">
+            {KURS_ANBIETEN_SEO.chooser}
           </p>
         </div>
       </section>
@@ -183,7 +183,7 @@ const KursAnbietenPage = ({ user }) => {
         <div className="mx-auto max-w-5xl">
           <div className="mx-auto max-w-3xl text-center">
             <p className="text-sm font-semibold uppercase tracking-[0.24em] text-primary">Kurs-in-a-Box</p>
-            <h2 id="offer-seo-title" className="mt-3 text-3xl font-bold leading-tight text-dark md:text-4xl">{KURS_ANBIETEN_SEO.heading}</h2>
+            <h2 id="offer-seo-title" className="mt-3 text-3xl font-bold leading-tight text-dark md:text-4xl">{KURS_ANBIETEN_SEO.sectionHeading}</h2>
             <p className="mt-4 text-lg leading-relaxed text-gray-600">{KURS_ANBIETEN_SEO.intro}</p>
           </div>
 

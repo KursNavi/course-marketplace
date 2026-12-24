@@ -25,7 +25,11 @@ export const KURS_ANBIETEN_SEO = Object.freeze({
   title: 'Eigene Kurse & Workshops in der Schweiz anbieten – ohne Website | KursNavi',
   description: 'Eigene Kurse & Workshops in der Schweiz anbieten – ohne Website: in 5 Minuten online, Bezahlung mit TWINT, CHF 0 Fixkosten. Ideal im Nebenerwerb & für Pensionierte.',
   robots: 'index, follow',
+  // Hauptüberschrift (H1) ganz oben, über der 2-Karten-Weiche.
   heading: 'Eigene Kurse & Workshops in der Schweiz anbieten',
+  chooser: 'Wie möchtest du Kurse anbieten? Wähle den Weg, der zu dir passt – du kannst später jederzeit wechseln.',
+  // Überschrift (H2) des Landingpage-Teils unter der Weiche.
+  sectionHeading: 'Kurs-in-a-Box: Dein Wissen als Live-Kurs weitergeben',
   intro: 'Mit Kurs-in-a-Box gibst du dein Wissen in kompakten Live-Kursen weiter – online oder vor Ort, ohne eigene Website, ohne Kassensystem und ohne Abo. KursNavi übernimmt Buchungsseite, Bezahlung mit TWINT und Karte sowie die Belege.',
 });
 
@@ -132,9 +136,10 @@ export function buildKursAnbietenStaticHtml() {
   const list = (items, render) => items.map(render).join('');
   return [
     '<main class="px-4 py-10">',
-    '<h1>Wie möchtest du Kurse anbieten?</h1>',
+    `<h1>${escapeHtml(KURS_ANBIETEN_SEO.heading)}</h1>`,
+    `<p>${escapeHtml(KURS_ANBIETEN_SEO.chooser)}</p>`,
     '<p><a href="/kurs-erstellen">Unabhängige Kursleiter &amp; Praktiker: Ersten Kurs erstellen</a> · <a href="/teacher-hub">Schulen &amp; Ateliers mit eigener Website</a></p>',
-    `<h2>${escapeHtml(KURS_ANBIETEN_SEO.heading)}</h2>`,
+    `<h2>${escapeHtml(KURS_ANBIETEN_SEO.sectionHeading)}</h2>`,
     `<p>${escapeHtml(KURS_ANBIETEN_SEO.intro)}</p>`,
     '<h3>Für wen ist Kurs-in-a-Box gemacht?</h3>',
     `<ul>${list(KURS_ANBIETEN_AUDIENCES, (a) => `<li><strong>${escapeHtml(a.title)}:</strong> ${escapeHtml(a.text)}</li>`)}</ul>`,

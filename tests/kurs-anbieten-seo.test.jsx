@@ -44,13 +44,19 @@ const faqScripts = () => [...document.head.querySelectorAll('script[type="applic
 describe('Seite /kurs-anbieten', () => {
   it('Weiche oben unverändert, darunter die SEO-Landingpage', () => {
     render(<KursAnbietenPage user={null} />);
-    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Wie möchtest du Kurse anbieten?');
+    // Genau eine H1 mit dem Suchbegriff, ganz oben über den 2 Karten
+    const h1s = screen.getAllByRole('heading', { level: 1 });
+    expect(h1s).toHaveLength(1);
+    expect(h1s[0].textContent).toBe('Eigene Kurse & Workshops in der Schweiz anbieten');
+    expect(h1s[0].compareDocumentPosition(screen.getByTestId('offer-card-box')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(screen.getByTestId('offer-chooser').textContent).toMatch(/^Wie möchtest du Kurse anbieten\?/);
     const box = screen.getByTestId('offer-card-box');
     const seo = screen.getByTestId('offer-seo');
     // Reihenfolge im Dokument: Weiche vor der Landingpage
     expect(box.compareDocumentPosition(seo) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(screen.getByTestId('offer-card-school-cta').getAttribute('href')).toBe('/teacher-hub');
-    expect(within(seo).getByRole('heading', { level: 2 }).textContent).toBe('Eigene Kurse & Workshops in der Schweiz anbieten');
+    // H2 darunter wiederholt die H1 nicht
+    expect(within(seo).getByRole('heading', { level: 2 }).textContent).toBe('Kurs-in-a-Box: Dein Wissen als Live-Kurs weitergeben');
   });
 
   it('4 Zielgruppen, 3 Schritte, Konditionen mit Beispielrechnung', () => {
@@ -220,7 +226,9 @@ describe('Erstes HTML (Prerender) für /kurs-anbieten', () => {
     const faq = blocks.filter((b) => b['@type'] === 'FAQPage');
     expect(faq).toHaveLength(1);
     expect(faq[0].mainEntity.map((q) => q.name)).toEqual(KURS_ANBIETEN_FAQS.map((f) => f.q));
-    expect(html).toContain('<h2>Eigene Kurse &amp; Workshops in der Schweiz anbieten</h2>');
+    expect(html).toContain('<h1>Eigene Kurse &amp; Workshops in der Schweiz anbieten</h1>');
+    expect(html).toContain('<h2>Kurs-in-a-Box: Dein Wissen als Live-Kurs weitergeben</h2>');
+    expect(html).not.toContain('<h1>Wie möchtest du');
     expect(html).toContain('href="/merkblatt-kursleiter"');
     expect(html).toContain('href="/kurs-erstellen"');
   }, 60_000);
