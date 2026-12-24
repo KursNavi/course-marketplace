@@ -1,9 +1,9 @@
 import React, { useEffect, useMemo, useRef, useCallback, Suspense } from 'react';
-import { Search, ChevronRight, ChevronDown, Filter, User, X, Shield, MapPin, CheckCircle, Loader, Bell, ArrowDown, Sparkles, Bookmark, BookmarkCheck, CreditCard, Info, EyeOff, Briefcase, Palette, Smile, BookOpen, Compass, SearchX, AlertTriangle, RotateCcw, Mail, Map as MapIcon, List as ListIcon } from 'lucide-react';
+import { Award, Building2, Search, ChevronRight, ChevronDown, Filter, User, X, Shield, MapPin, CheckCircle, Loader, Bell, ArrowDown, Sparkles, Bookmark, BookmarkCheck, CreditCard, Info, EyeOff, Briefcase, Palette, Smile, BookOpen, Compass, SearchX, AlertTriangle, RotateCcw, Mail, Map as MapIcon, List as ListIcon } from 'lucide-react';
 import { LocationDropdown, LanguageDropdown, DeliveryTypeFilter, SaeulenFilter, KursartFilter } from './Filters';
 import { PRIVAT_KURSART_ICONS, KINDER_KURSART_ICONS } from '../lib/kursartIcons';
 import { Globe } from 'lucide-react';
-import { CATEGORY_TYPES, AGE_GROUPS, COURSE_LEVELS, DELIVERY_TYPES, SEGMENT_CONFIG, TYPE_DISPLAY_LABELS, NEW_TAXONOMY } from '../lib/constants';
+import { CANTON_ABBR, CATEGORY_TYPES, AGE_GROUPS, COURSE_LEVELS, DELIVERY_TYPES, SEGMENT_CONFIG, TYPE_DISPLAY_LABELS, NEW_TAXONOMY } from '../lib/constants';
 import { PRIVAT_KURSART_GROUPS, KINDER_KURSART_GROUPS, getKursartFilterLabel } from '../lib/kursartGroups';
 import { formatPriceCHF, getPriceLabel } from '../lib/formatPrice';
 import { useTaxonomy } from '../hooks/useTaxonomy';
@@ -18,7 +18,10 @@ import { getSearchHeader } from '../lib/searchHeaderConfig';
 import { getSearchAreaSlugs } from '../lib/searchAreaAliases';
 import { getTopicHubPageForSearchState } from '../lib/topicHubPages';
 import TeamEventBanner from './TeamEventBanner';
-import BoxSearchResults from './BoxSearchResults';
+import BoxCourseCard from './BoxCourseCard';
+import { filterBoxCardsForUnifiedSearch, toBoxSearchItem } from '../lib/boxCoursePublic';
+import { useBoxCourseCards } from '../lib/useBoxCourseCards';
+import { isKursInABoxEnabled } from '../lib/kursInABox';
 import { sortCoursesByRelevance, stableSeed } from '../lib/searchRelevance';
 import { SectionMarker } from './SectionMarker';
 import { SEGMENT_VISUALS, SEG_BORDER_60 } from '../lib/segmentVisuals';
@@ -97,6 +100,9 @@ const SEGMENT_SHORT_DESC = {
 
 // ---------------------------------------------------------------------------
 
+/** Bezahlte Verzeichnis-Pakete → Abzeichen «KursNavi-Partner». */
+const PAID_PROVIDER_TIERS = new Set(['pro', 'premium', 'enterprise']);
+
 const SearchPageView = ({
     courses,
     filteredCoursesPreCategory,
@@ -106,7 +112,7 @@ const SearchPageView = ({
     searchSpecialty, setSearchSpecialty,
     searchFocus, setSearchFocus,
     selectedLocations, setSelectedLocations, locMenuOpen, setLocMenuOpen, locMenuRef,
-    loading, filteredCourses, setSelectedCourse, setView,
+    loading, filteredCourses: directoryFilteredCourses, setSelectedCourse, setView,
     t, filterDateFrom, setFilterDateFrom, filterDateTo, setFilterDateTo, filterPriceMax, setFilterPriceMax, filterLevel, setFilterLevel, filterPro, setFilterPro, filterDirectBooking, setFilterDirectBooking,
     selectedLanguages, setSelectedLanguages, langMenuOpen, setLangMenuOpen, langMenuRef,
     selectedDeliveryTypes, setSelectedDeliveryTypes, deliveryMenuOpen, setDeliveryMenuOpen, deliveryMenuRef,
@@ -123,6 +129,41 @@ const SearchPageView = ({
     coursesBeforeRadius,
     mapView, setMapView,
 }) => {
+
+    // --- EINE gemeinsame Trefferliste (Kurs-in-a-Box nur mit Schalter) ---
+    // Aktive Kurs-in-a-Box-Kurse werden mit denselben Filtern geprüft und
+    // gleichwertig in die Liste gemischt. Sie haben keinen Hervorhebungs-Bonus:
+    // bezahlte Partner (is_prio) bleiben innerhalb einer Relevanzstufe vorne.
+    // Ab hier meint «filteredCourses» diese gemeinsame Liste.
+    const { cards: boxCards } = useBoxCourseCards();
+    const boxSearchItems = useMemo(() => {
+        if (!boxCards.length) return [];
+        const locations = (selectedLocations || []).map((loc) => (
+            loc === 'Online' || loc === 'Ausland' ? loc : (CANTON_ABBR[loc] || loc)
+        ));
+        return filterBoxCardsForUnifiedSearch(boxCards, {
+            query: searchQuery,
+            type: searchType,
+            areaSlugs: getSearchAreaSlugs(searchArea),
+            narrowCategory: Boolean(searchSpecialty || searchFocus || selectedSaule || selectedKursart),
+            locations,
+            deliveryTypes: selectedDeliveryTypes,
+            dateFrom: filterDateFrom,
+            dateTo: filterDateTo,
+            priceMax: filterPriceMax,
+            levelSet: Boolean(filterLevel && filterLevel !== 'All'),
+            proOnly: Boolean(filterPro),
+            languages: selectedLanguages,
+            radiusActive: Boolean(radiusActive),
+        }).map(toBoxSearchItem);
+    }, [boxCards, searchQuery, searchType, searchArea, searchSpecialty, searchFocus, selectedSaule, selectedKursart,
+        selectedLocations, selectedDeliveryTypes, filterDateFrom, filterDateTo, filterPriceMax, filterLevel, filterPro,
+        selectedLanguages, radiusActive]);
+    const filteredCourses = useMemo(
+        () => (boxSearchItems.length ? [...(directoryFilteredCourses || []), ...boxSearchItems] : (directoryFilteredCourses || [])),
+        [directoryFilteredCourses, boxSearchItems],
+    );
+    const showProviderBadges = isKursInABoxEnabled();
 
     // Ref used as the scroll-margin anchor for the results column (no auto-scroll-into-view
     // happens anymore — users stay put while refining filters and scroll down themselves once
@@ -713,7 +754,8 @@ const SearchPageView = ({
 
     const mapMarkers = useMemo(() => {
         if (!mapView || !resolveCourseGeo) return [];
-        return buildMapMarkers(sortedCourses, resolveCourseGeo, {
+        // Kurs-in-a-Box-Kurse haben keine Kartenposition (online bzw. ohne Geodaten).
+        return buildMapMarkers(sortedCourses.filter((c) => !c.__box), resolveCourseGeo, {
             center: radiusActive ? radiusOrigin : null,
             radiusKm: radiusActive ? radiusKm : 0,
             // Bei aktivem Umkreis zeigt die Karte nur Orte, die auch zum
@@ -1325,17 +1367,6 @@ const SearchPageView = ({
                             );
                         })()}
 
-                        {/* Kurs-in-a-Box (nur mit Schalter): eigener Block, die Trefferliste
-                            darunter bleibt in Inhalt und Reihenfolge unverändert. */}
-                        {!mapView && (
-                            <BoxSearchResults
-                                searchQuery={searchQuery}
-                                searchType={searchType}
-                                searchArea={searchArea}
-                                selectedDeliveryTypes={selectedDeliveryTypes}
-                                selectedLocations={selectedLocations}
-                            />
-                        )}
 
                         {/* --- RESULTS HEADER (counter + aria-live + Ansichtswechsel) --- */}
                 <div className="mb-6 flex items-center justify-between gap-3 flex-wrap">
@@ -1496,6 +1527,11 @@ const SearchPageView = ({
                         );
                       }
 
+                      if (course.__box) {
+                        items.push(<BoxCourseCard key={course.id} card={course.__box} eager={courseIndex < 2} />);
+                        return items;
+                      }
+
                       const slugify = (input) => (input || '').toString().trim().toLowerCase()
                           .replace(/ä/g, 'ae').replace(/ö/g, 'oe').replace(/ü/g, 'ue').replace(/ß/g, 'ss')
                           .replace(/&/g, ' und ').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
@@ -1557,6 +1593,15 @@ const SearchPageView = ({
                                     <User className="w-3 h-3 shrink-0" />
                                     <span className="truncate max-w-[9rem]" title={course.instructor_name}>{course.instructor_name}</span>
                                 </span>
+                                {showProviderBadges && (PAID_PROVIDER_TIERS.has(course.instructor_tier) ? (
+                                    <span className="inline-flex items-center gap-1 shrink-0 rounded-full bg-orange-50 px-1.5 py-0.5 text-[10px] font-bold text-orange-700" data-testid="search-card-partner-badge">
+                                        <Award className="w-3 h-3" aria-hidden="true" />KursNavi-Partner
+                                    </span>
+                                ) : (
+                                    <span className="inline-flex items-center gap-1 shrink-0 rounded-full bg-gray-100 px-1.5 py-0.5 text-[10px] font-semibold text-gray-600" data-testid="search-card-established-badge">
+                                        <Building2 className="w-3 h-3" aria-hidden="true" />Etablierter Anbieter
+                                    </span>
+                                ))}
                                 {course.canton && (
                                     <span className="inline-flex items-center gap-1 shrink-0">
                                         <MapPin className="w-3 h-3" /> {course.canton}

@@ -1,7 +1,7 @@
 import React from 'react';
 import { BadgeCheck, Calendar, MapPin, Monitor, User, Zap } from 'lucide-react';
 import { DEFAULT_COURSE_IMAGE } from '../lib/imageUtils';
-import { BOX_CARD_BADGE, boxSessionCount, formatBoxDateShort, formatBoxTimeRange } from '../lib/boxCoursePublic';
+import { BOX_CARD_BADGE, BOX_VERIFIED_BADGE, boxSessionCount, formatBoxDateShort, formatBoxTimeRange } from '../lib/boxCoursePublic';
 import { navigateInternal } from '../lib/navigation';
 
 /**
@@ -42,13 +42,24 @@ export default function BoxCourseCard({ card, eager = false }) {
         </div>
 
         <div className="flex-1 min-w-0 flex flex-col justify-center">
-          <span
-            className="inline-flex w-fit items-center gap-1 rounded-full bg-primaryLight px-2 py-0.5 text-[10px] font-bold text-orange-800 mb-1"
-            data-testid="box-course-badge"
-          >
-            <Zap className="w-3 h-3" aria-hidden="true" />
-            {BOX_CARD_BADGE}
-          </span>
+          <div className="flex flex-wrap items-center gap-1 mb-1">
+            <span
+              className="inline-flex w-fit items-center gap-1 rounded-full bg-primaryLight px-2 py-0.5 text-[10px] font-bold text-orange-800"
+              data-testid="box-course-badge"
+            >
+              <Zap className="w-3 h-3" aria-hidden="true" />
+              {BOX_CARD_BADGE}
+            </span>
+            {card.tutor?.verified && (
+              <span
+                className="inline-flex w-fit items-center gap-1 rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-bold text-emerald-800"
+                data-testid="box-course-verified-badge"
+              >
+                <BadgeCheck className="w-3 h-3" aria-hidden="true" />
+                {BOX_VERIFIED_BADGE}
+              </span>
+            )}
+          </div>
           <div className="flex items-center gap-2.5 text-xs text-gray-500 mb-1 flex-wrap">
             {card.tutor?.display_name && (
               <span className="inline-flex items-center gap-1 min-w-0">

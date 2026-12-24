@@ -1206,6 +1206,9 @@ export default function KursNaviPro() {  // 1. Initial State Logic
       instructor_certificates: prof?.certificates,
       additional_locations: prof?.additional_locations,
       instructor_verified: prof?.verification_status === 'verified',
+      // Paket des Anbieters (basic/pro/premium/enterprise) — für das Abzeichen
+      // «KursNavi-Partner» bzw. «Etablierter Anbieter» in der Kurssuche.
+      instructor_tier: instructorTier,
       instructor_slug: prof?.slug || null,
       instructor_website_url: prof?.website_url || null,
       instructor_homepage_link_rel: getHomepageLinkRel(instructorTier),

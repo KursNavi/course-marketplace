@@ -479,7 +479,10 @@ export const BOX_LISTED_STATUSES = Object.freeze(['gathering', 'confirmed']);
 export const BOX_OVERVIEW_PATH = '/live-praxiskurse';
 
 /** Abzeichen auf jeder Kurs-in-a-Box-Karte. */
-export const BOX_CARD_BADGE = 'Unabhängiger Praktiker · Direkt buchbar (TWINT)';
+export const BOX_CARD_BADGE = 'Direkt buchbar (TWINT)';
+
+/** Zusätzliches Abzeichen, sobald KursNavi das Profil geprüft hat. */
+export const BOX_VERIFIED_BADGE = 'Geprüfter Praktiker';
 
 /** Läuft der Kurs noch und darf beworben werden? */
 export function isBoxCourseListable(course, now = new Date()) {
@@ -555,39 +558,122 @@ function normalizeSearchText(value) {
 }
 
 /**
- * Karten passend zur laufenden Suche. Ändert nichts an den bestehenden
- * Treffern — die Karten erscheinen in einem eigenen Block.
- *
- * @param {object[]} cards
- * @param {object} filters
- * @param {string} [filters.query] Freitext (alle Wörter müssen vorkommen)
- * @param {string} [filters.type] 'beruflich' | 'privat_hobby' | 'kinder_jugend'
- * @param {string} [filters.area] gewählte Kategorie (ohne Freitext → keine Karten)
- * @param {string[]} [filters.deliveryTypes] 'presence' | 'online_live' | 'self_study'
- * @param {string[]} [filters.cantonCodes] gewählte Kantone als Kürzel (ZH, BE …)
- * @param {boolean} [filters.onlineOnly] nur «Online» als Ort gewählt
+ * Themen → Kategorien (Bereiche) der bestehenden Kurssuche. So erscheint z. B.
+ * ein KI-Kurs auch unter «IT & Digital». «sonstiges» hat keinen Bereich und
+ * passt nur ohne gewählte Kategorie.
  */
-export function filterBoxCardsForSearch(cards, filters = {}) {
+const BOX_TOPIC_AREA_SLUGS = Object.freeze({
+  ki_praxis: ['it_digital'],
+  excel_office: ['it_digital', 'business_mgmt'],
+  digital_marketing: ['marketing', 'it_digital'],
+  fotografie: ['kunst_kreativ', 'kunst', 'kunst_kreativitaet'],
+  sprachen: ['sprachen_beruf', 'sprachen_privat'],
+  kreativ_handwerk: ['kunst_kreativ', 'kunst', 'kunst_kreativitaet', 'heim_garten'],
+  gesundheit_bewegung: ['sport_fitness', 'yoga_mental', 'gesundheit_beruf', 'sport_fitness_beruf'],
+  finanzen_recht: ['finanzen', 'hr_recht', 'alltag_leben'],
+  sonstiges: [],
+});
+
+export function boxTopicAreaSlugs(topicArea) {
+  return BOX_TOPIC_AREA_SLUGS[topicArea] || [];
+}
+
+const SEARCH_TYPE_TO_SEGMENT = Object.freeze({
+  beruflich: 'beruflich', professionell: 'beruflich',
+  privat_hobby: 'privat_hobby', privat: 'privat_hobby',
+  kinder_jugend: 'kinder_jugend', kinder: 'kinder_jugend',
+});
+
+/** Freitext wie die bestehende Suche: «OR» trennt Alternativen, sonst müssen alle Wörter vorkommen. */
+function matchesBoxQuery(card, query) {
+  const raw = String(query ?? '').trim();
+  if (!raw) return true;
+  const haystack = normalizeSearchText([
+    card.title, card.excerpt, card.tutor?.display_name, card.canton, card.location_label,
+  ].filter(Boolean).join(' '));
+  return raw.split(/\s+OR\s+/i).some((clause) => clause
+    .split(/\s+AND\s+/i)
+    .flatMap((part) => part.trim().split(/\s+/))
+    .filter(Boolean)
+    .every((term) => haystack.includes(normalizeSearchText(term))));
+}
+
+/**
+ * Kurs-in-a-Box-Karten, die zur laufenden Suche passen — mit denselben Regeln
+ * wie die Verzeichnis-Kurse, damit beide gleichwertig in EINER Trefferliste
+ * stehen. Filter, die für Kurs-in-a-Box nicht gelten (Fachrichtung, Niveau,
+ * Säule/Kursart, Umkreis, andere Sprache als Deutsch), blenden die Karten aus.
+ *
+ * @param {object[]} cards Karten aus toBoxCourseCard
+ * @param {object} f
+ * @param {string} [f.query] Freitext
+ * @param {string} [f.type] Bereich (beruflich, privat_hobby, kinder_jugend oder DB-Wert)
+ * @param {string[]} [f.areaSlugs] gewählte Kategorie inkl. Alias-Slugs
+ * @param {boolean} [f.narrowCategory] Fachrichtung/Fokus/Säule/Kursart gewählt
+ * @param {string[]} [f.locations] 'Online', 'Ausland' oder Kantonskürzel (ZH …)
+ * @param {string[]} [f.deliveryTypes] 'presence' | 'online_live' | 'self_study'
+ * @param {string} [f.dateFrom] / [f.dateTo] Datumsfilter (JJJJ-MM-TT)
+ * @param {number|string} [f.priceMax] Höchstpreis in CHF (Endpreis)
+ * @param {boolean} [f.levelSet] Niveau gewählt
+ * @param {boolean} [f.proOnly] nur verifizierte Anbieter
+ * @param {string[]} [f.languages] gewählte Sprachen
+ * @param {boolean} [f.radiusActive] Umkreissuche aktiv
+ */
+export function filterBoxCardsForUnifiedSearch(cards, f = {}) {
   const list = Array.isArray(cards) ? cards : [];
-  const words = normalizeSearchText(filters.query).split(/\s+/).filter((w) => w.length > 1);
-  if (filters.area && words.length === 0) return [];
-  if (filters.type === 'kinder_jugend') return [];
-  const delivery = Array.isArray(filters.deliveryTypes) ? filters.deliveryTypes : [];
-  const cantons = Array.isArray(filters.cantonCodes) ? filters.cantonCodes : [];
+  if (f.narrowCategory || f.levelSet || f.radiusActive) return [];
+  const languages = Array.isArray(f.languages) ? f.languages : [];
+  if (languages.length > 0 && !languages.includes('Deutsch')) return [];
+  const segment = f.type ? SEARCH_TYPE_TO_SEGMENT[f.type] || f.type : '';
+  if (segment === 'kinder_jugend') return [];
+  const areaSlugs = Array.isArray(f.areaSlugs) ? f.areaSlugs : [];
+  const locations = Array.isArray(f.locations) ? f.locations : [];
+  const delivery = Array.isArray(f.deliveryTypes) ? f.deliveryTypes : [];
+  const priceMax = f.priceMax ? Number(f.priceMax) : null;
+  const from = f.dateFrom ? new Date(f.dateFrom).getTime() : -Infinity;
+  // «bis» gilt einschliesslich des ganzen Tages.
+  const to = f.dateTo ? new Date(f.dateTo).getTime() + 24 * 60 * 60 * 1000 - 1 : Infinity;
 
   return list.filter((card) => {
-    if (filters.type && !boxTopicSegments(card.topic_area).includes(filters.type)) return false;
+    if (segment && !boxTopicSegments(card.topic_area).includes(segment)) return false;
+    if (areaSlugs.length > 0 && !boxTopicAreaSlugs(card.topic_area).some((slug) => areaSlugs.includes(slug))) return false;
     const online = card.location_mode === 'online';
+    if (locations.length > 0 && !locations.some((loc) => {
+      if (loc === 'Online') return online;
+      if (loc === 'Ausland') return false;
+      // Wie die bestehende Suche: Online-Kurse passen zu jedem Kanton.
+      return online || card.canton === loc;
+    })) return false;
     if (delivery.length > 0 && !delivery.includes(online ? 'online_live' : 'presence')) return false;
-    if (filters.onlineOnly && !online) return false;
-    // Wie die bestehende Suche: Online-Kurse passen zu jedem Kanton.
-    if (cantons.length > 0 && !online && !cantons.includes(card.canton)) return false;
-    if (words.length > 0) {
-      const haystack = normalizeSearchText([card.title, card.excerpt, card.tutor?.display_name].join(' '));
-      if (!words.every((w) => haystack.includes(w))) return false;
+    if (priceMax !== null && Number.isFinite(priceMax) && !(Number(card.price_chf) <= priceMax)) return false;
+    if (f.proOnly && !card.tutor?.verified) return false;
+    if (f.dateFrom || f.dateTo) {
+      const start = toDate(card.start_at)?.getTime();
+      if (!Number.isFinite(start) || start < from || start > to) return false;
     }
-    return true;
+    return matchesBoxQuery(card, f.query);
   });
+}
+
+/**
+ * Karte als Eintrag der gemeinsamen Trefferliste. Felder wie bei
+ * Verzeichnis-Kursen, damit die bestehende Relevanz-Sortierung greift:
+ * kein Hervorhebungs-Bonus (is_prio) — bezahlte Partner bleiben vorne.
+ */
+export function toBoxSearchItem(card) {
+  return {
+    id: `box:${card.id || card.slug}`,
+    __box: card,
+    title: card.title,
+    description: card.excerpt || '',
+    keywords: '',
+    instructor_name: card.tutor?.display_name || '',
+    canton: card.canton || '',
+    price: card.price_chf,
+    start_date: card.start_at,
+    is_prio: false,
+    booking_factor: 1,
+  };
 }
 
 // ---------------------------------------------------------------------------

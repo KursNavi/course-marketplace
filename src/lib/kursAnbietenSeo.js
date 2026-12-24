@@ -138,7 +138,7 @@ export function buildKursAnbietenStaticHtml() {
     '<main class="px-4 py-10">',
     `<h1>${escapeHtml(KURS_ANBIETEN_SEO.heading)}</h1>`,
     `<p>${escapeHtml(KURS_ANBIETEN_SEO.chooser)}</p>`,
-    '<p><a href="/kurs-erstellen">Unabhängige Kursleiter &amp; Praktiker: Ersten Kurs erstellen</a> · <a href="/teacher-hub">Schulen &amp; Ateliers mit eigener Website</a></p>',
+    '<p><a href="/kurs-erstellen">Unabhängige Kursleiter &amp; Praktiker: Ersten Kurs erstellen</a> · <a href="/teacher-hub">Etablierte Anbieter &amp; Schulen</a></p>',
     `<h2>${escapeHtml(KURS_ANBIETEN_SEO.sectionHeading)}</h2>`,
     `<p>${escapeHtml(KURS_ANBIETEN_SEO.intro)}</p>`,
     '<h3>Für wen ist Kurs-in-a-Box gemacht?</h3>',

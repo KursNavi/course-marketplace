@@ -145,15 +145,15 @@ const KursAnbietenPage = ({ user }) => {
             </div>
           </div>
 
-          {/* Karte B: Schulen & Ateliers */}
+          {/* Karte B: Etablierte Anbieter & Schulen */}
           <div data-testid="offer-card-school" className="flex flex-col rounded-[2rem] border border-gray-200 bg-white p-7 shadow-sm md:p-9">
             <div className="flex items-center justify-between gap-3">
               <span className="inline-flex rounded-full bg-sky-100 px-3 py-1 text-sm font-semibold text-sky-800">Verzeichnis &amp; Anfragen</span>
               <div className="rounded-2xl bg-sky-50 p-3"><Building2 className="h-7 w-7 text-sky-700" /></div>
             </div>
-            <h2 className="mt-5 text-2xl font-bold text-dark md:text-3xl">Schulen &amp; Ateliers mit eigener Website</h2>
+            <h2 className="mt-5 text-2xl font-bold text-dark md:text-3xl">Etablierte Anbieter &amp; Schulen</h2>
             <p className="mt-3 text-gray-600">
-              Für Kursanbieter mit eigenem Angebot und eigener Buchung: Werde gefunden und erhalte Anfragen.
+              Für Schulen &amp; Kursanbieter mit eigener Website und eigener Buchung: Werde gefunden und erhalte Anfragen.
             </p>
             <ul className="mt-6 space-y-3">
               {schoolBullets.map((item) => (

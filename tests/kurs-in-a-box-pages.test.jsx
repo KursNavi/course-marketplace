@@ -18,7 +18,8 @@ describe('Anbieter-Weiche /kurs-anbieten', () => {
   it('zeigt beide Karten mit den Gebühren', () => {
     render(<KursAnbietenPage user={null} />);
     expect(screen.getByText('Unabhängige Kursleiter & Praktiker')).toBeTruthy();
-    expect(screen.getByText('Schulen & Ateliers mit eigener Website')).toBeTruthy();
+    expect(screen.getByText('Etablierte Anbieter & Schulen')).toBeTruthy();
+    expect(document.body.textContent).not.toMatch(/Ateliers/);
     const box = screen.getByTestId('offer-card-box');
     expect(box.textContent).toMatch(/CHF 0 Fixkosten/);
     expect(box.textContent).toMatch(/8\s% Vermittlungsgebühr/);
@@ -50,6 +51,18 @@ describe('Merkblatt /merkblatt-kursleiter', () => {
     expect(text).toMatch(/VORHER deinem RAV/);
     expect(text).toMatch(/Jeder Franken/);
     expect(screen.getByTestId('merkblatt-disclaimer').textContent).toMatch(/keine Steuer- oder Rechtsberatung/);
+  });
+
+  it('Praxis-Tipps: Kursraum finden und Abrechnen über Payroll-Agenturen (ohne Partnerschaft), kein ß', () => {
+    render(<MerkblattKursleiterPage />);
+    const raum = screen.getByTestId('merkblatt-tip-raum').textContent;
+    expect(raum).toMatch(/Kursraum finden \(für Präsenzkurse\)/);
+    for (const word of ['Coworking-Spaces', 'Gemeindesäle', 'Quartiertreffs', 'Studios', 'Spacebase', 'ganz ohne Raummiete']) expect(raum).toContain(word);
+    const payroll = screen.getByTestId('merkblatt-tip-payroll').textContent;
+    for (const word of ['Payroll-Agentur', 'PayrollPlus', 'Smart Genossenschaft Schweiz', 'AHV', 'Unfallversicherung', 'Lohnausweis', 'prozentuale Gebühr', 'keine Partnerschaft', 'keine Steuer- oder Rechtsberatung']) {
+      expect(payroll).toContain(word);
+    }
+    expect(document.body.textContent).not.toContain('ß');
   });
 });
 

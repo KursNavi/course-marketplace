@@ -1,6 +1,7 @@
 /**
- * Kurs-in-a-Box Sprint 4 (Oberfläche): Startseiten-Bereich, Block in der
- * Kurssuche, Übersicht /live-praxiskurse, Hinweis-Banner und Menüpunkt.
+ * Kurs-in-a-Box Sprint 4 (Oberfläche): Startseiten-Bereich, Übersicht
+ * /live-praxiskurse, Hinweis-Banner und Hauptmenü (ohne «Live-Praxiskurse»).
+ * Die Kurssuche (eine gemeinsame Trefferliste) prüft kurs-in-a-box-unified-search.test.jsx.
  * Ohne Schalter oder ohne aktive Kurse darf nichts davon erscheinen.
  */
 import React from 'react';
@@ -16,7 +17,6 @@ vi.mock('../src/lib/supabase', () => ({
 import { resetBoxCourseCardsCache } from '../src/lib/useBoxCourseCards';
 import { toBoxCourseCard } from '../src/lib/boxCoursePublic';
 import LivePraxisHomeSection from '../src/components/LivePraxisHomeSection';
-import BoxSearchResults from '../src/components/BoxSearchResults';
 import LivePraxisHintBanner from '../src/components/LivePraxisHintBanner';
 import LivePraxiskursePage from '../src/components/LivePraxiskursePage';
 import { Navbar } from '../src/components/Layout';
@@ -77,43 +77,11 @@ describe('Startseite: «Sofort buchbare Live-Praxiskurse (mit TWINT)»', () => {
     expect(await screen.findByText('Sofort buchbare Live-Praxiskurse (mit TWINT)')).toBeInTheDocument();
     const cards = screen.getAllByTestId('box-course-card');
     expect(cards).toHaveLength(2);
-    expect(within(cards[0]).getByTestId('box-course-badge')).toHaveTextContent('Unabhängiger Praktiker · Direkt buchbar (TWINT)');
+    expect(within(cards[0]).getByTestId('box-course-badge')).toHaveTextContent('Direkt buchbar (TWINT)');
+    expect(within(cards[0]).getByTestId('box-course-verified-badge')).toHaveTextContent('Geprüfter Praktiker');
     expect(within(cards[0]).getByRole('link', { name: /KI im Büroalltag/ })).toHaveAttribute('href', '/k/ki-im-buero');
     expect(within(cards[0]).getByText('CHF 214')).toBeInTheDocument();
     expect(screen.getByRole('link', { name: /Alle Live-Praxiskurse/ })).toHaveAttribute('href', '/live-praxiskurse');
-  });
-});
-
-describe('Kurssuche: eigener Block über der Trefferliste', () => {
-  it('zeigt nur passende Kurse (Freitext)', async () => {
-    mockList(CARDS);
-    render(<BoxSearchResults enabled searchQuery="töpfern" selectedDeliveryTypes={[]} selectedLocations={[]} />);
-    expect(await screen.findByTestId('search-box-courses')).toBeInTheDocument();
-    expect(screen.getAllByTestId('box-course-card').map((c) => c.dataset.slug)).toEqual(['toepfern-zh']);
-  });
-
-  it('Kanton: Online-Kurs passt immer, Präsenzkurs nur im gewählten Kanton', async () => {
-    mockList(CARDS);
-    render(<BoxSearchResults enabled selectedDeliveryTypes={[]} selectedLocations={['Bern']} />);
-    await screen.findByTestId('search-box-courses');
-    expect(screen.getAllByTestId('box-course-card').map((c) => c.dataset.slug)).toEqual(['ki-im-buero']);
-  });
-
-  it('nichts Passendes oder Schalter aus: kein Block', async () => {
-    const fetchMock = mockList(CARDS);
-    const { container, rerender } = render(<BoxSearchResults enabled searchQuery="yoga" selectedDeliveryTypes={[]} selectedLocations={[]} />);
-    await waitFor(() => expect(fetchMock).toHaveBeenCalled());
-    await new Promise((r) => setTimeout(r, 0));
-    expect(container).toBeEmptyDOMElement();
-    rerender(<BoxSearchResults enabled={false} searchQuery="" selectedDeliveryTypes={[]} selectedLocations={[]} />);
-    expect(container).toBeEmptyDOMElement();
-  });
-
-  it('Ausland gewählt: kein Block', async () => {
-    mockList(CARDS);
-    const { container } = render(<BoxSearchResults enabled selectedDeliveryTypes={[]} selectedLocations={['Ausland']} />);
-    await new Promise((r) => setTimeout(r, 0));
-    expect(container).toBeEmptyDOMElement();
   });
 });
 
@@ -170,12 +138,17 @@ describe('Hauptmenü', () => {
     expect(screen.queryByTestId('nav-live-praxiskurse')).toBeNull();
   });
 
-  it('mit Schalter: «Live-Praxiskurse» als 2. Hauptpunkt', () => {
+  it('mit Schalter: 4 ruhige Punkte, «Live-Praxiskurse» nicht im Hauptmenü (Desktop & Handy)', () => {
     vi.stubEnv('VITE_ENABLE_KURS_IN_A_BOX', 'true');
     renderNav();
-    const link = screen.getByTestId('nav-live-praxiskurse');
-    expect(link).toHaveAttribute('href', '/live-praxiskurse');
-    const order = [...link.parentElement.children].map((el) => el.dataset.testid || el.querySelector('[data-testid]')?.dataset.testid);
-    expect(order.slice(0, 4)).toEqual(['nav-discover', 'nav-live-praxiskurse', 'nav-anbieter', 'nav-kurs-anbieten']);
+    expect(screen.queryByTestId('nav-live-praxiskurse')).toBeNull();
+    expect(screen.queryByTestId('mobile-nav-live-praxiskurse')).toBeNull();
+    const anbieter = screen.getByTestId('nav-anbieter');
+    const order = [...anbieter.parentElement.children]
+      .map((el) => el.dataset.testid || el.querySelector('[data-testid]')?.dataset.testid)
+      .filter(Boolean);
+    expect(order.slice(0, 3)).toEqual(['nav-discover', 'nav-anbieter', 'nav-kurs-anbieten']);
+    fireEvent.click(screen.getByRole('button', { name: 'Menü öffnen' }));
+    expect(screen.queryByText('Live-Praxiskurse')).toBeNull();
   });
 });
