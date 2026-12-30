@@ -565,6 +565,8 @@ describe('Regression — Cluster, Artikel und die 404-Regeln aus PR #104', () =>
       '/ratgeber/:category',
       '/ratgeber/:category/:cluster',
       '/ratgeber/:category/:cluster/:rest*',
+      '/feriencamps/:kanton',
+      '/feriencamps/:kanton/:rest*',
     ]);
     for (const source of ratgeber404) {
       expect(sources.indexOf(source)).toBeLessThan(sources.indexOf('/(.*)'));

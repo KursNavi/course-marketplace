@@ -66,6 +66,8 @@ describe('vercel.json — 404-Fallback der Ressourcenfamilien', () => {
       '/ratgeber/:category',
       '/ratgeber/:category/:cluster',
       '/ratgeber/:category/:cluster/:rest*',
+      '/feriencamps/:kanton',
+      '/feriencamps/:kanton/:rest*',
     ]);
   });
 
@@ -136,7 +138,7 @@ describe('vercel.json — 404-Fallback der Ressourcenfamilien', () => {
 
   it('fasst weder /courses/ noch /anbieter/ an (separater Audit-Punkt)', () => {
     for (const rule of notFoundRules) {
-      expect(rule.source.startsWith('/bereich/') || rule.source.startsWith('/ratgeber/')).toBe(true);
+      expect(rule.source.startsWith('/bereich/') || rule.source.startsWith('/ratgeber/') || rule.source.startsWith('/feriencamps/')).toBe(true);
     }
   });
 });

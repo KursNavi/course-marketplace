@@ -29,6 +29,7 @@ import {
 } from './_lib/lead-paywall.js';
 import { effectiveLeadTier, leadUnlockPriceCents } from '../src/lib/leadPaywall.js';
 import { handleTeamEventConcierge } from './_lib/team-event-concierge.js';
+import { handleCampFinder } from './_lib/camp-finder.js';
 import {
   leadParticipantsLabel,
   leadTimeframeLabel,
@@ -36,6 +37,7 @@ import {
   normalizeLeadTimeframe,
 } from '../src/lib/leadForm.js';
 import { LEAD_INTENT_TEAM_EVENT_CONCIERGE } from '../src/lib/teamEventLanding.js';
+import { CAMP_LEAD_INTENTS } from '../src/lib/feriencamps.js';
 
 /** Aufbewahrungsfrist des Anfragetextes. Der Lead-Datensatz selbst bleibt. */
 const MESSAGE_RETENTION_DAYS = 60;
@@ -177,6 +179,23 @@ export default async function handler(req, res) {
       });
     } catch (err) {
       console.error('send-lead (team_event_concierge) error:', err?.message || err);
+      return res.status(500).json({ error: 'Anfrage konnte nicht gesendet werden. Bitte versuche es später erneut.' });
+    }
+  }
+
+  // Feriencamp-Finder von /feriencamps: ebenfalls ohne Kurs und Anbieter.
+  if (CAMP_LEAD_INTENTS.includes(req.body?.intent)) {
+    try {
+      return await handleCampFinder({
+        req,
+        res,
+        supabase: createClient(process.env.SUPABASE_URL, process.env.SUPABASE_SERVICE_ROLE_KEY),
+        resend: new Resend(process.env.RESEND_API_KEY),
+        normalizeAttribution,
+        baseUrl: getBaseUrl(req),
+      });
+    } catch (err) {
+      console.error('send-lead (camp_finder) error:', err?.message || err);
       return res.status(500).json({ error: 'Anfrage konnte nicht gesendet werden. Bitte versuche es später erneut.' });
     }
   }

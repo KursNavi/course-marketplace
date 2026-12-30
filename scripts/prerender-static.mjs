@@ -51,6 +51,15 @@ import {
 } from '../src/lib/teamEventLanding.js';
 import { loadTeamEventLandingCourseLinks } from '../api/_lib/team-event-prerender.js';
 import {
+  buildCampCantonSeo,
+  buildFeriencampsFaqJsonLd,
+  buildFeriencampsStaticHtml,
+  FERIENCAMPS_PATH,
+  FERIENCAMPS_SEO,
+  getCampCantonPath,
+} from '../src/lib/feriencamps.js';
+import { buildFeriencampRouteData, loadCampCourses } from '../api/_lib/feriencamps-prerender.js';
+import {
   KURS_ANBIETEN_SEO,
   buildKursAnbietenFaqJsonLd,
   buildKursAnbietenStaticHtml,
@@ -714,6 +723,34 @@ if (courseAndProviders.enabled) {
     bodyHtml: buildTeamEventLandingStaticHtml(courseLinks),
   });
   console.log(`  → Teamevent-Landingpage mit ${courseLinks.length} Kurslink(s) im ersten HTML.`);
+}
+
+// ─── Feriencamps ──────────────────────────────────────────────────────────────
+// Hauptseite und JEDE Kantonsseite bekommen eine Datei (vercel.json schickt
+// /feriencamps/{unbekannt} auf den 404). Indexierbar ist eine Kantonsseite nur
+// mit genügend Camps; bei unbekanntem Bestand bleibt sie vorsichtshalber noindex.
+{
+  const campCourses = courseAndProviders.enabled
+    ? await loadCampCourses({ supabase: supabaseClient, courses: courseAndProviders.courses })
+    : null;
+  const routeData = buildFeriencampRouteData(campCourses);
+  const faqJsonLd = [buildFeriencampsFaqJsonLd()];
+  writeRoute(FERIENCAMPS_PATH, FERIENCAMPS_SEO.title, FERIENCAMPS_SEO.description, {
+    jsonLd: faqJsonLd,
+    bodyHtml: buildFeriencampsStaticHtml({ courseLinks: routeData.main.courseLinks, cantonLinks: routeData.indexableCantons }),
+  });
+  for (const entry of routeData.cantons) {
+    const seo = buildCampCantonSeo(entry.canton);
+    writeRoute(getCampCantonPath(entry.canton.slug), seo.title, seo.description, {
+      robots: entry.indexable ? undefined : 'noindex,follow',
+      jsonLd: faqJsonLd,
+      bodyHtml: buildFeriencampsStaticHtml({ canton: entry.canton, courseLinks: entry.courseLinks, cantonLinks: routeData.indexableCantons }),
+    });
+  }
+  console.log(
+    `  → Feriencamps: ${routeData.main.courseLinks.length} Camp(s), ` +
+      `${routeData.indexableCantons.length} indexierbare Kantonsseite(n)${routeData.known ? '' : ' (Bestand unbekannt)'}.`
+  );
 }
 
 console.log(`\n✓ ${count} static HTML files generated${skipped ? ` (${skipped} /thema/-Seiten von Themenwelten übernommen)` : ''}.\n`);

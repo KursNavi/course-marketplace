@@ -184,6 +184,8 @@ describe('Rewrite für Kurs-URLs mit numerischem Themensegment', () => {
       '/ratgeber/:category',
       '/ratgeber/:category/:cluster',
       '/ratgeber/:category/:cluster/:rest*',
+      '/feriencamps/:kanton',
+      '/feriencamps/:kanton/:rest*',
     ]);
   });
 });

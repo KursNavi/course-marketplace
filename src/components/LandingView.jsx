@@ -5,6 +5,7 @@ import { SEGMENT_CONFIG } from '../lib/constants';
 import { buildCanonical, getRobotsPolicy, DEFAULT_OG_IMAGE } from '../lib/seoUtils';
 import { useThemeWorldTakeover } from '../hooks/useThemeWorldTakeover';
 import { normalizeUrlSegment, resolveTopicTarget } from '../lib/themeWorldTakeover';
+import FeriencampBanner from './FeriencampBanner';
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -312,6 +313,12 @@ const LandingView = ({
         bgImage={bgImage}
         onExploreAll={handleExploreAll}
       />
+
+      {variant === 'kids' && (
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-8">
+          <FeriencampBanner />
+        </div>
+      )}
 
       <TopicsAndTypesSection
         kursarten={landingCfg.kursarten}
