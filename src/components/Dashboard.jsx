@@ -1644,6 +1644,8 @@ const Dashboard = ({ user, setUser, t, setView, courses, teacherEarnings, myBook
     const [usedCaptureServices, setUsedCaptureServices] = useState(0); // Genutzte Erfassungsservices
     const [authUid, setAuthUid] = useState(null);
     const [prioCourseIds, setPrioCourseIds] = useState(new Set()); // Prio-Kurse IDs
+    // Kurs-in-a-Box: Anzahl eigener Live-Praxiskurse («Meine Kurse»). null = lädt noch.
+    const [boxCourseCount, setBoxCourseCount] = useState(null);
     const [showPrioInfo, setShowPrioInfo] = useState(false); // Info-Tooltip anzeigen
     const [refundingBookingId, setRefundingBookingId] = useState(null); // Track which booking is being refunded
     const [disputingBookingId, setDisputingBookingId] = useState(null); // Track which booking is being disputed
@@ -2431,6 +2433,13 @@ const Dashboard = ({ user, setUser, t, setView, courses, teacherEarnings, myBook
         : [];
 
     const courseCount = myCourses.length;
+    // Kurs-in-a-Box-Kurse in «Meine Kurse»: nur mit Schalter und nicht bei
+    // Impersonation (die Daten liegen hinter der eigenen Anmeldung).
+    const showBoxCourses = isKursInABoxEnabled() && !isImpersonating;
+    const hasBoxCourses = showBoxCourses && boxCourseCount > 0;
+    const boxCoursesLoading = showBoxCourses && boxCourseCount === null;
+    // Nur Kurs-in-a-Box-Kurse: leere Verzeichnis-Tabelle und Kursservice-Box ausblenden.
+    const boxOnlyProvider = hasBoxCourses && myCourses.length === 0;
 
     const handleNavigateToCourse = (course) => {
         const full = (courses || []).find(c => String(c.id) === String(course?.id)) || course;
@@ -2507,6 +2516,26 @@ const Dashboard = ({ user, setUser, t, setView, courses, teacherEarnings, myBook
                 <div>
                     <div className="flex items-center justify-between mb-6">
                         <h2 className="text-2xl font-bold font-heading text-dark">Meine Kurse</h2>
+                        {hasBoxCourses ? (
+                        <div className="flex flex-wrap justify-end gap-2">
+                            <button
+                                type="button"
+                                data-testid="meine-kurse-new-box-course"
+                                onClick={() => { window.scrollTo(0, 0); window.history.pushState({ view: 'box-wizard' }, '', '/kurs-erstellen'); }}
+                                className="px-5 py-2.5 rounded-xl font-bold flex items-center shadow-lg transition font-heading bg-primary text-white hover:bg-orange-600 hover:-translate-y-0.5"
+                            >
+                                Live-Kurs erstellen <ArrowRight className="ml-2 w-4 h-4" />
+                            </button>
+                            <button
+                                type="button"
+                                onClick={() => handleEditCourse(null)}
+                                title="Klassischer Kurseintrag im KursNavi-Kursverzeichnis"
+                                className="px-4 py-2.5 rounded-xl font-semibold flex items-center transition font-heading border border-gray-300 text-gray-700 bg-white hover:border-primary hover:text-primary"
+                            >
+                                Verzeichnis-Kurs eintragen
+                            </button>
+                        </div>
+                        ) : (
                         <button
                             onClick={() => handleEditCourse(null)}
                             className="px-5 py-2.5 rounded-xl font-bold flex items-center shadow-lg transition font-heading bg-primary text-white hover:bg-orange-600 hover:-translate-y-0.5"
@@ -2514,6 +2543,7 @@ const Dashboard = ({ user, setUser, t, setView, courses, teacherEarnings, myBook
                             <KursNaviLogo className="mr-2 w-5 h-5 text-white" />
                             {t.dash_new_course}
                         </button>
+                        )}
                     </div>
 
                     {currentPlan?.maxPrioCourses > 0 && myCourses.length > 0 && (
@@ -2535,7 +2565,15 @@ const Dashboard = ({ user, setUser, t, setView, courses, teacherEarnings, myBook
                         </div>
                     )}
 
+                    {showBoxCourses && (
+                        <BoxCoursesList userId={user?.id} variant="cards" onCountChange={setBoxCourseCount} />
+                    )}
+
+                    {!boxOnlyProvider && (
                     <div className="bg-white rounded-xl shadow-sm border border-gray-200 overflow-hidden">
+                        {hasBoxCourses && myCourses.length > 0 && (
+                            <h3 className="px-4 pt-4 text-lg font-bold text-dark font-heading">Kurse im Kursverzeichnis</h3>
+                        )}
                         {myCourses.length > 0 ? (
                             <div className="overflow-x-auto">
                                 <table className="w-full text-left">
@@ -2671,11 +2709,15 @@ const Dashboard = ({ user, setUser, t, setView, courses, teacherEarnings, myBook
                                     </tbody>
                                 </table>
                             </div>
+                        ) : boxCoursesLoading ? (
+                            <div className="p-8 flex justify-center text-gray-400"><Loader className="w-5 h-5 animate-spin" /></div>
                         ) : (
                             <div className="p-8 text-center text-gray-500">Du hast noch keine Kurse erstellt.</div>
                         )}
                     </div>
+                    )}
 
+                    {!boxOnlyProvider && (
                     <div className="bg-gradient-to-r from-orange-50 to-white p-6 rounded-xl border border-orange-100 shadow-sm mt-8 flex flex-col md:flex-row items-center justify-between gap-6">
                         <div className="flex items-start gap-4">
                             <div className="bg-white p-3 rounded-full shadow-sm border border-orange-100 text-primary hidden md:block">
@@ -2702,6 +2744,7 @@ const Dashboard = ({ user, setUser, t, setView, courses, teacherEarnings, myBook
                             <span className="text-xs text-green-600 mt-1.5 font-medium">Neuer Kurs CHF 30 · Einfache Aktualisierung CHF 15</span>
                         </div>
                     </div>
+                    )}
                 </div>
              ) :
              dashView === 'anderes' ? (
