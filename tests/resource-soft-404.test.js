@@ -66,6 +66,8 @@ describe('vercel.json — 404-Fallback der Ressourcenfamilien', () => {
       '/ratgeber/:category',
       '/ratgeber/:category/:cluster',
       '/ratgeber/:category/:cluster/:rest*',
+      '/feriencamps/:kanton',
+      '/feriencamps/:kanton/:rest*',
     ]);
   });
 
@@ -108,6 +110,13 @@ describe('vercel.json — 404-Fallback der Ressourcenfamilien', () => {
       '/bereich/privat_hobby/:path*',
       '/bereich/kinder_jugend/:path*',
       '/thema/privat_hobby/:path*',
+      // Frühere Feriencamp-Themenseiten → /feriencamps (301), vor der Unterstrich-Regel.
+      '/thema/kinder-jugend/feriencamps',
+      '/thema/kinder-jugend/feriencamps/',
+      '/thema/kinder_jugend/feriencamps',
+      '/thema/kinder-jugend/ferienkurse-camps',
+      '/thema/kinder-jugend/ferienkurse-camps/',
+      '/thema/kinder_jugend/ferienkurse-camps',
       '/thema/kinder_jugend/:path*',
     ]);
     // Bestehende Crons unverändert; der KI-Betriebs-Cron (27.11.2026) kommt dahinter.
@@ -136,7 +145,7 @@ describe('vercel.json — 404-Fallback der Ressourcenfamilien', () => {
 
   it('fasst weder /courses/ noch /anbieter/ an (separater Audit-Punkt)', () => {
     for (const rule of notFoundRules) {
-      expect(rule.source.startsWith('/bereich/') || rule.source.startsWith('/ratgeber/')).toBe(true);
+      expect(rule.source.startsWith('/bereich/') || rule.source.startsWith('/ratgeber/') || rule.source.startsWith('/feriencamps/')).toBe(true);
     }
   });
 });

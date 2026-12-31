@@ -24,6 +24,36 @@
       "statusCode": 301
     },
     {
+      "source": "/thema/kinder-jugend/feriencamps",
+      "destination": "/feriencamps",
+      "statusCode": 301
+    },
+    {
+      "source": "/thema/kinder-jugend/feriencamps/",
+      "destination": "/feriencamps",
+      "statusCode": 301
+    },
+    {
+      "source": "/thema/kinder_jugend/feriencamps",
+      "destination": "/feriencamps",
+      "statusCode": 301
+    },
+    {
+      "source": "/thema/kinder-jugend/ferienkurse-camps",
+      "destination": "/feriencamps",
+      "statusCode": 301
+    },
+    {
+      "source": "/thema/kinder-jugend/ferienkurse-camps/",
+      "destination": "/feriencamps",
+      "statusCode": 301
+    },
+    {
+      "source": "/thema/kinder_jugend/ferienkurse-camps",
+      "destination": "/feriencamps",
+      "statusCode": 301
+    },
+    {
       "source": "/thema/kinder_jugend/:path*",
       "destination": "/thema/kinder-jugend/:path*",
       "statusCode": 301
@@ -80,6 +110,10 @@
       "destination": "/api/course-redirect"
     },
     {
+      "source": "/api/camp-radar/unsubscribe",
+      "destination": "/api/camp-radar?action=unsubscribe"
+    },
+    {
       "source": "/api/(.*)",
       "destination": "/api/$1"
     },
@@ -113,6 +147,14 @@
     },
     {
       "source": "/ratgeber/:category/:cluster/:rest*",
+      "destination": "/api/resource-not-found"
+    },
+    {
+      "source": "/feriencamps/:kanton",
+      "destination": "/api/resource-not-found"
+    },
+    {
+      "source": "/feriencamps/:kanton/:rest*",
       "destination": "/api/resource-not-found"
     },
     {

@@ -5,7 +5,9 @@ test.describe('Segment Landing Page — Themen, Kursarten, CTA', () => {
   const segments = [
     { name: 'Beruflich', path: '/professional', kursartLabel: 'Workshop & Tagesseminar', themaLabel: 'Sport & Fitness' },
     { name: 'Privat & Hobby', path: '/private', kursartLabel: 'Workshop & Event', themaLabel: 'Yoga & Achtsamkeit' },
-    { name: 'Kinder & Jugend', path: '/children', kursartLabel: 'Feriencamp', themaLabel: 'Events & Ferien' },
+    // «Feriencamp» führt seit PR #241 direkt auf /feriencamps (die frühere
+    // /thema/-Seite leitet per 301 dorthin weiter).
+    { name: 'Kinder & Jugend', path: '/children', kursartLabel: 'Feriencamp', themaLabel: 'Events & Ferien', kursartUrl: /\/feriencamps$/ },
   ];
 
   for (const seg of segments) {
@@ -49,7 +51,7 @@ test.describe('Segment Landing Page — Themen, Kursarten, CTA', () => {
 
       await page.getByRole('button', { name: new RegExp(seg.kursartLabel, 'i') }).click();
 
-      await expect(page).toHaveURL(/\/thema\//);
+      await expect(page).toHaveURL(seg.kursartUrl || /\/thema\//);
       await expect(page.locator('h1')).toBeVisible({ timeout: 10_000 });
     });
   }

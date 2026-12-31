@@ -20,6 +20,7 @@ import { useTaxonomy } from './hooks/useTaxonomy';
 import { getSearchAreaSlugs } from './lib/searchAreaAliases';
 import { getTopicHubPageByPath } from './lib/topicHubPages';
 import { TEAM_EVENT_LANDING_PATH } from './lib/teamEventLanding';
+import { FERIENCAMPS_PATH, getCampCantonBySlug, isLegacyFeriencampsThemaPath } from './lib/feriencamps';
 import { RADIUS_OPTIONS, courseWithinRadius, createGeoResolver, realCantonSelections } from './lib/courseGeo';
 import { loadSwissPlaces, resolvePlaceId } from './lib/swissPlaces';
 import { isAiSearchEntryVisible } from './lib/aiSearch/previewGuard';
@@ -164,6 +165,7 @@ const SzenarioArtikelView = lazyWithRetry(() => import('./components/SzenarioArt
 const SimpleTopicLandingPage = lazyWithRetry(() => import('./components/SimpleTopicLandingPage'));
 const CampaignLandingPage = lazyWithRetry(() => import('./components/CampaignLandingPage'));
 const TeamEventLandingPage = lazyWithRetry(() => import('./components/TeamEventLandingPage'));
+const FeriencampsPage = lazyWithRetry(() => import('./components/FeriencampsPage'));
 const NotFoundPage = lazyWithRetry(() => import('./components/NotFoundPage'));
 const SetPasswordView = lazyWithRetry(() => import('./components/SetPasswordView'));
 // KI-Suche (Preview): nur auf Vorschau-/Entwicklungsadressen erreichbar; der
@@ -329,10 +331,24 @@ export default function KursNaviPro() {  // 1. Initial State Logic
           '/anfrage-freischalten': 'lead-unlock',
           '/anfrage-absagen': 'lead-respond',
           '/anfrage-beantworten': 'lead-respond',
-          [TEAM_EVENT_LANDING_PATH]: 'teamevents-kreativ'
+          [TEAM_EVENT_LANDING_PATH]: 'teamevents-kreativ',
+          [FERIENCAMPS_PATH]: 'feriencamps'
       };
       
       if (routes[path]) return routes[path];
+
+      // Frühere Feriencamp-Themenseiten (Server: 301 in vercel.json). Im
+      // Browser — z. B. Dev-Server oder alte In-App-Links — dasselbe Ziel.
+      if (isLegacyFeriencampsThemaPath(path)) {
+          window.history.replaceState({}, '', FERIENCAMPS_PATH + window.location.search);
+          return 'feriencamps';
+      }
+
+      // FERIENCAMPS: /feriencamps/{kanton} — nur bekannte Kantons-Slugs
+      const campCantonMatch = /^\/feriencamps\/([^/]+)\/?$/.exec(path);
+      if (campCantonMatch) {
+          return getCampCantonBySlug(campCantonMatch[1]) ? 'feriencamps' : 'not-found';
+      }
 
       // KURS-IN-A-BOX: ohne Schalter (Production) wie eine unbekannte Seite
       const kursInABoxRoutes = {
@@ -509,6 +525,9 @@ export default function KursNaviPro() {  // 1. Initial State Logic
       themaParams = { segment: parts[1], slug: parts[2] };
     }
   }
+
+  // Feriencamps: Kanton aus /feriencamps/{kanton} (read live from URL)
+  const feriencampCantonSlug = /^\/feriencamps\/([^/]+)\/?$/.exec(window.location.pathname)?.[1] || '';
 
   // Google Ads campaign landing page params (read live from URL)
   let campaignParams = { slug: '' };
@@ -2973,6 +2992,15 @@ useEffect(() => {
         <TeamEventLandingPage
           courses={publishedCourses}
           loading={loading}
+          setView={setView}
+          setSelectedCourse={setSelectedCourse}
+        />
+      )}
+      {view === 'feriencamps' && (
+        <FeriencampsPage
+          courses={publishedCourses}
+          loading={loading}
+          cantonSlug={feriencampCantonSlug}
           setView={setView}
           setSelectedCourse={setSelectedCourse}
         />

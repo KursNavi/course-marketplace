@@ -74,7 +74,7 @@ function row(label, value) {
   return `<tr><td style="padding:6px 12px 6px 0; color:#6B7280; vertical-align:top; white-space:nowrap;">${escapeHtml(label)}:</td><td style="padding:6px 0;"><strong>${escapeHtml(value)}</strong></td></tr>`;
 }
 
-function hashClientIp(req, salt) {
+export function hashClientIp(req, salt) {
   const forwarded = req?.headers?.['x-forwarded-for'];
   const raw = Array.isArray(forwarded) ? forwarded[0] : String(forwarded || '');
   const ip = raw.split(',')[0].trim() || String(req?.socket?.remoteAddress || '').trim();

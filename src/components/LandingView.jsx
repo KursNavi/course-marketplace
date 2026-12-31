@@ -5,6 +5,7 @@ import { SEGMENT_CONFIG } from '../lib/constants';
 import { buildCanonical, getRobotsPolicy, DEFAULT_OG_IMAGE } from '../lib/seoUtils';
 import { useThemeWorldTakeover } from '../hooks/useThemeWorldTakeover';
 import { normalizeUrlSegment, resolveTopicTarget } from '../lib/themeWorldTakeover';
+import FeriencampBanner from './FeriencampBanner';
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -167,7 +168,7 @@ function TopicsAndTypesSection({ kursarten, themen, setView, segCfg, urlSegment,
             {kursarten.map((k) => (
               <button
                 key={k.slug}
-                onClick={() => navigateTo(k.href, setView, 'thema-landing')}
+                onClick={() => navigateTo(k.href, setView, k.view || 'thema-landing')}
                 className={`group text-left bg-white border ${accentBorder} rounded-2xl p-6 shadow-sm hover:shadow-lg hover:-translate-y-1 transition-all duration-300 cursor-pointer`}
               >
                 <div className="text-4xl mb-4">{k.icon}</div>
@@ -312,6 +313,12 @@ const LandingView = ({
         bgImage={bgImage}
         onExploreAll={handleExploreAll}
       />
+
+      {variant === 'kids' && (
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-8">
+          <FeriencampBanner />
+        </div>
+      )}
 
       <TopicsAndTypesSection
         kursarten={landingCfg.kursarten}

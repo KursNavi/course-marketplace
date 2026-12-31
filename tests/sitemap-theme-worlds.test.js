@@ -234,6 +234,29 @@ describe('Sitemap: dynamische Themenwelten aus der Datenbank', () => {
     expect(countLoc(xml, `${BASE}/courses/kreativitaet`)).toBe(1);
   });
 
+  it('enthält /feriencamps und nur Kantonsseiten mit mindestens 2 Camps', async () => {
+    const kidsCamp = (id, canton) => ({
+      id, title: `Sommercamp ${id}`, canton, status: 'published', user_id: 'provider-1',
+      category_type: 'kinder_jugend', category_area: 'sport_bewegung', kinder_kursart: 'feriencamp',
+      created_at: '2026-01-01T00:00:00.000Z',
+    });
+    const tables = defaultTables();
+    tables.courses.data = [...tables.courses.data, kidsCamp('camp-1', 'ZH'), kidsCamp('camp-2', 'Zürich'), kidsCamp('camp-3', 'BE')];
+    const { xml } = await runSitemap(tables);
+
+    expect(countLoc(xml, `${BASE}/feriencamps`)).toBe(1);
+    expect(countLoc(xml, `${BASE}/feriencamps/zuerich`)).toBe(1);
+    expect(countLoc(xml, `${BASE}/feriencamps/bern`)).toBe(0);
+  });
+
+  it('enthält die früheren /thema/-Feriencamp-Seiten nicht mehr (301 auf /feriencamps)', async () => {
+    const { xml } = await runSitemap(defaultTables());
+
+    expect(countLoc(xml, `${BASE}/thema/kinder-jugend/feriencamps`)).toBe(0);
+    expect(countLoc(xml, `${BASE}/thema/kinder-jugend/ferienkurse-camps`)).toBe(0);
+    expect(countLoc(xml, `${BASE}/thema/kinder-jugend/ferienkurse`)).toBe(1);
+  });
+
   it('2. publiziertes Szenario einer publizierten Themenwelt erscheint', async () => {
     const { xml } = await runSitemap(defaultTables());
 

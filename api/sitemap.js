@@ -16,6 +16,8 @@ import { buildCategoryLocationRoutes } from '../src/lib/categoryLocation.js';
 import { TOPIC_HUB_PAGES } from '../src/lib/topicHubPages.js';
 import { COURSE_WISH_PATH } from '../src/lib/courseWish.js';
 import { TEAM_EVENT_LANDING_PATH } from '../src/lib/teamEventLanding.js';
+import { FERIENCAMPS_PATH, getCampCantonPath, isLegacyFeriencampsThemaKey } from '../src/lib/feriencamps.js';
+import { buildFeriencampRouteData, loadCampCourses } from './_lib/feriencamps-prerender.js';
 import { isKursInABoxServerEnabled } from './_lib/box-course-assist.js';
 // Bewusst NICHT box-course-public.js (zieht pdfkit/qrcode in die Sitemap).
 import {
@@ -133,7 +135,8 @@ export default async function handler(req, res) {
       '/widerruf-storno',
       // Themen-Übersichten mit Self-Canonical und die Teamevent-Landingpage.
       ...Object.values(TOPIC_HUB_PAGES).map((hub) => hub.path),
-      TEAM_EVENT_LANDING_PATH
+      TEAM_EVENT_LANDING_PATH,
+      FERIENCAMPS_PATH
     ].map((page) => {
       const isLegal = ['/vertrauen-sicherheit', '/widerruf-storno'].includes(page);
       return `
@@ -176,6 +179,17 @@ export default async function handler(req, res) {
       <url>
           <loc>${escapeXml(`${baseUrl}${route.path}`)}</loc>
           <changefreq>daily</changefreq>
+          <priority>0.7</priority>
+      </url>`).join('');
+
+    // Feriencamp-Kantonsseiten: nur Kantone mit genügend veröffentlichten
+    // Camps — dieselbe Regel wie beim Prerender (index vs. noindex). Sind die
+    // Camp-Felder nicht ladbar, bleibt es bei /feriencamps.
+    const campCourses = await loadCampCourses({ supabase, courses: publishableCourses, logger: console });
+    const campCantonUrls = buildFeriencampRouteData(campCourses).indexableCantons.map((canton) => `
+      <url>
+          <loc>${escapeXml(`${baseUrl}${getCampCantonPath(canton.slug)}`)}</loc>
+          <changefreq>weekly</changefreq>
           <priority>0.7</priority>
       </url>`).join('');
 
@@ -353,6 +367,8 @@ export default async function handler(req, res) {
     let themaUrls = '';
     for (const key of Object.keys(SIMPLE_TOPIC_CONTENT)) {
       if (activeTopicKeys.has(key)) continue;
+      // Leitet per 301 auf /feriencamps weiter (vercel.json).
+      if (isLegacyFeriencampsThemaKey(key)) continue;
       themaUrls += `
       <url>
           <loc>${escapeXml(`${baseUrl}/thema/${key}`)}</loc>
@@ -406,6 +422,7 @@ export default async function handler(req, res) {
       ${staticPages}
       ${courseUrls}
       ${categoryLocationUrls}
+      ${campCantonUrls}
       ${blogUrls}
       ${providerUrls}
       ${ratgeberUrls}

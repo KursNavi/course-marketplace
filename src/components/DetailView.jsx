@@ -31,6 +31,8 @@ import LivePraxisHintBanner from './LivePraxisHintBanner';
 import { isRelevantEvent } from '../lib/eventDates';
 import { writeStored, readSession, removeSession } from '../lib/safeStorage';
 import { shouldCountCourseDetailView } from '../lib/courseViewTracking';
+import FeriencampBanner from './FeriencampBanner';
+import { isKidsCourse } from '../lib/feriencamps';
 import {
     MIN_INDEXABLE_CATEGORY_LOCATION_COURSES,
     filterCoursesForCategoryLocation,
@@ -1040,6 +1042,9 @@ const DetailView = ({ course, courses, setView, t, setSelectedTeacher, user, set
                             </a>
                         );
                     })()}
+
+                    {/* Dezenter Hinweis auf /feriencamps bei Kinder- und Jugendkursen. */}
+                    {isKidsCourse(course) && <FeriencampBanner compact className="mb-6" />}
 
                     {/* Standortkarte: steht bewusst direkt unter der Ortsangabe
                         in der Faktenliste. Lädt sich selbst erst, wenn sie in

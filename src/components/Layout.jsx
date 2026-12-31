@@ -9,6 +9,7 @@ import { COURSE_WISH_PATH } from '../lib/courseWish';
 import { trackNewsletterSignup } from '../lib/analytics';
 import { trackContentsquareNewsletterSuccess } from '../lib/contentsquare';
 import { subscribeToNewsletter, suppressNewsletterPopupForever } from '../lib/newsletter';
+import { FERIENCAMPS_PATH } from '../lib/feriencamps';
 
 const WISH_MENU_CONFIG = { hoverBg: 'hover:bg-orange-50', bgLight: 'bg-orange-50', text: 'text-primary' };
 const DISCOVER_VIEWS = { teamevents: 'team-events', 'kurs-wuenschen': 'kurs-wuenschen' };
@@ -528,6 +529,7 @@ export const Footer = ({ t, setView, showNewsletter = true }) => {
             <li><a href="/children" onClick={(e) => { e.preventDefault(); window.scrollTo(0, 0); window.history.pushState({}, '', '/children'); window.dispatchEvent(new Event('locationchange')); }} className="hover:text-primary transition-colors">{t.nav_kids}</a></li>
             <li><a href="/blog" onClick={(e) => { e.preventDefault(); navTo('blog'); }} className="hover:text-primary transition-colors">{t.nav_news}</a></li>
             <li><a href="/teamevents-kreativ" onClick={(e) => { e.preventDefault(); window.scrollTo(0, 0); window.history.pushState({}, '', '/teamevents-kreativ'); window.dispatchEvent(new Event('locationchange')); }} className="hover:text-primary transition-colors">Kreative Teamevents</a></li>
+            <li><a href={FERIENCAMPS_PATH} onClick={(e) => { e.preventDefault(); window.scrollTo(0, 0); window.history.pushState({}, '', FERIENCAMPS_PATH); window.dispatchEvent(new Event('locationchange')); }} data-testid="footer-feriencamps" className="hover:text-primary transition-colors">Feriencamps für Kinder</a></li>
             {showBoxFooter && (
               <li><a href={COURSE_WISH_PATH} onClick={(e) => footerGo(e, COURSE_WISH_PATH)} data-testid="footer-kurs-wuenschen" className="hover:text-primary transition-colors">Kurs wünschen</a></li>
             )}

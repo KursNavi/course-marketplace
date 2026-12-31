@@ -532,6 +532,29 @@ export function trackTeamEventConciergeSubmitted(eventId) {
   trackAdsLeadConversion(null, eventId);
 }
 
+/**
+ * Feriencamp-Finder auf /feriencamps (ohne konkreten Kurs).
+ * Gleiche Lead-Conversion wie eine Kursanfrage, lead_type = camp_finder bzw.
+ * camp_corporate_hr.
+ */
+export function trackCampFinderSubmitted(eventId, leadType = 'camp_finder') {
+  if (conversionAlreadyTracked(`generate_lead_${leadType}`, eventId)) return;
+  const params = {
+    lead_type: leadType,
+    ...(eventId ? { event_id: eventId } : {}),
+  };
+  gtagSafe('statistics', 'event', 'lead_submitted', params);
+  gtagSafe('statistics', 'event', 'generate_lead', params);
+  contentsquareSafe('Camp Finder Submitted');
+  trackAdsLeadConversion(null, eventId);
+}
+
+/** Feriencamp-Radar aktiviert — eigenes Event, keine Lead-Conversion. */
+export function trackCampRadarSubscribed() {
+  gtagSafe('statistics', 'event', 'camp_radar_signup', {});
+  contentsquareSafe('Camp Radar Signup');
+}
+
 export function trackLeadDelivered(courseId, eventId) {
   if (conversionAlreadyTracked('lead_delivered', eventId)) return;
   gtagSafe('statistics', 'event', 'lead_delivered', {
