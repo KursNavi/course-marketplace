@@ -154,7 +154,7 @@ test.describe('Course Termine (app-e2e)', () => {
     const listVisible = await page.locator('h2').filter({ hasText: 'Meine Kurse' })
       .isVisible({ timeout: 5_000 }).catch(() => false);
     if (!listVisible) {
-      await page.locator('button').filter({ hasText: 'Kursangebot' }).first().click();
+      await page.locator('button').filter({ hasText: /Kursverzeichnis|Kursangebot/ }).first().click();
     }
     await openCourseList(page);
 

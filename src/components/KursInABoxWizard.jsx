@@ -47,6 +47,7 @@ import {
   readWishToken,
 } from '../lib/courseWishClient';
 import { uploadTutorPhoto } from '../lib/boxTutorPhoto';
+import { rememberDashboardOpenTab } from '../lib/dashboardTab';
 
 const PROFILE_COLUMNS = 'id, display_name, headline, bio, linkedin_url, cv_file_path, address_line, postal_code, city, legal_self_responsibility_accepted_at, verification_status, photo_url';
 
@@ -106,6 +107,8 @@ function formatDuration(minutes) {
 const FieldError = ({ message }) => (message ? <p className="mt-1 text-sm text-red-600">{message}</p> : null);
 
 const go = (path, view) => {
+  // Zurück ins Dashboard: direkt in die Ansicht «Live-Kurse».
+  if (path === '/dashboard') rememberDashboardOpenTab('live-kurse');
   window.scrollTo(0, 0);
   window.history.pushState({ view }, '', path);
 };

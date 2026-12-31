@@ -1,7 +1,7 @@
 /**
  * Kurs-in-a-Box im Anbieter-Dashboard:
  *  - «Meine Kurse»: Karten mit Reservierungsstand, «Link kopieren & teilen»,
- *    «Kursseite öffnen», «Bearbeiten» (BoxCoursesList variant="cards")
+ *    «Kursseite öffnen», «Bearbeiten» (BoxCoursesList)
  *  - Profil-Tab: Kursleitungs-Profil (Foto, Rolle, «Über mich») vorausgefüllt
  *    und speicherbar (BoxTutorProfileSection)
  *  - ohne Kursleitungs-Profil (klassische Anbieter): nichts wird angezeigt
@@ -49,6 +49,7 @@ vi.mock('../src/lib/supabase', () => {
 
 import BoxCoursesList from '../src/components/BoxCoursesList';
 import BoxTutorProfileSection from '../src/components/BoxTutorProfileSection';
+import { formatActiveBoxCourses, useMyBoxCourseCount } from '../src/lib/useMyBoxCourseCount';
 
 const COURSE = {
   id: 'c1', tutor_id: 't1', slug: 'vorsorge-abc12', title: 'Vorsorge verstehen', description: 'Säule 3a einfach erklärt.',
@@ -86,7 +87,7 @@ describe('«Meine Kurse»: Kurs-in-a-Box-Karten', () => {
       { course_id: 'c1', status: 'cancelled' },
     ];
     const onCount = vi.fn();
-    render(<BoxCoursesList userId="u1" variant="cards" onCountChange={onCount} />);
+    render(<BoxCoursesList userId="u1" onCountChange={onCount} />);
     const card = await screen.findByTestId('box-card-vorsorge-abc12');
     expect(card.textContent).toContain('Vorsorge verstehen');
     expect(card.textContent).toContain('6. Februar 2027');
@@ -109,7 +110,7 @@ describe('«Meine Kurse»: Kurs-in-a-Box-Karten', () => {
     db.courses = [COURSE];
     db.refCodes = [{ course_id: 'c1', byos_ref_code: 'abc123def456' }];
     const { supabase } = await import('../src/lib/supabase');
-    render(<BoxCoursesList userId="u1" variant="cards" />);
+    render(<BoxCoursesList userId="u1" />);
     const button = await screen.findByTestId('box-card-copy-vorsorge-abc12');
     await waitFor(() => expect(supabase.rpc).toHaveBeenCalledWith('get_my_box_course_ref_codes'));
     // Codes kommen asynchron: kurz warten, bis der Zustand gesetzt ist.
@@ -123,19 +124,46 @@ describe('«Meine Kurse»: Kurs-in-a-Box-Karten', () => {
   it('ohne Kursleitungs-Profil (klassischer Anbieter): nichts sichtbar, Anzahl 0', async () => {
     db.tutor = null;
     const onCount = vi.fn();
-    const { container } = render(<BoxCoursesList userId="u1" variant="cards" onCountChange={onCount} />);
+    const { container } = render(<BoxCoursesList userId="u1" onCountChange={onCount} />);
     await waitFor(() => expect(onCount).toHaveBeenCalledWith(0));
     expect(container.innerHTML).toBe('');
   });
+});
 
-  it('kompakte Liste (Dashboard-Startseite) bleibt wie bisher', async () => {
+describe('Übersicht: Kachel «Live-Kurse»', () => {
+  function Probe({ userId, enabled }) {
+    const state = useMyBoxCourseCount(userId, enabled);
+    return <p data-testid="probe">{state.loaded ? `${state.total}/${state.active}` : 'lädt'}</p>;
+  }
+
+  it('zählt aktive Kurse (ohne Archiv)', async () => {
     db.tutor = { id: 't1' };
-    db.courses = [COURSE];
-    render(<BoxCoursesList userId="u1" />);
-    await screen.findByTestId('dashboard-box-courses');
-    expect(screen.queryByTestId('dashboard-box-course-cards')).toBeNull();
-    expect(screen.queryByTestId('box-card-copy-vorsorge-abc12')).toBeNull();
-    expect(screen.getByTestId('box-course-link-vorsorge-abc12').textContent).toContain('/k/vorsorge-abc12');
+    db.courses = [
+      { id: 'a', status: 'gathering' },
+      { id: 'b', status: 'confirmed' },
+      { id: 'c', status: 'draft' },
+      { id: 'd', status: 'completed' },
+      { id: 'e', status: 'cancelled' },
+    ];
+    render(<Probe userId="u1" enabled />);
+    await waitFor(() => expect(screen.getByTestId('probe').textContent).toBe('5/3'));
+  });
+
+  it('ohne Kursleitungs-Profil oder ohne Schalter: 0, ohne Abfrage', async () => {
+    const { supabase } = await import('../src/lib/supabase');
+    supabase.from.mockClear();
+    render(<Probe userId="u1" enabled={false} />);
+    await waitFor(() => expect(screen.getByTestId('probe').textContent).toBe('0/0'));
+    expect(supabase.from).not.toHaveBeenCalled();
+    cleanup();
+    db.tutor = null;
+    render(<Probe userId="u1" enabled />);
+    await waitFor(() => expect(screen.getByTestId('probe').textContent).toBe('0/0'));
+  });
+
+  it('Kurzinfo: «1 aktiver Kurs» / «3 aktive Kurse»', () => {
+    expect(formatActiveBoxCourses(1)).toBe('1 aktiver Kurs');
+    expect(formatActiveBoxCourses(3)).toBe('3 aktive Kurse');
   });
 });
 

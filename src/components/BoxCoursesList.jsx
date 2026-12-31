@@ -51,14 +51,12 @@ function openEditor(courseId) {
  * dem Stripe-Auszahlungskonto.
  * Zeigt nichts, solange es keine Kurse gibt (oder die Tabellen fehlen).
  *
- * variant="cards": ausführliche Karten für «Meine Kurse» (Reservierungsstand,
- * «Link kopieren & teilen», «Kursseite öffnen»). Standard ist die kompakte
- * Liste auf der Dashboard-Startseite.
+ * Eine Karte pro Kurs (Ansicht «Live-Kurse» im Dashboard): Reservierungsstand,
+ * «Link kopieren & teilen», «Kursseite öffnen», «Bearbeiten».
  * onCountChange(n): meldet nach dem Laden (und nach dem Löschen) die Anzahl
  * eigener Kurse — 0 auch dann, wenn es kein Kursleitungs-Profil gibt.
  */
-export default function BoxCoursesList({ userId, fetchImpl, onNavigate, variant = 'compact', onCountChange }) {
-  const isCards = variant === 'cards';
+export default function BoxCoursesList({ userId, fetchImpl, onNavigate, onCountChange }) {
   const [loaded, setLoaded] = useState(false);
   const [refCodes, setRefCodes] = useState({});
   const [tutor, setTutor] = useState(null);
@@ -119,16 +117,16 @@ export default function BoxCoursesList({ userId, fetchImpl, onNavigate, variant 
     if (loaded) onCountChange?.(courses.length);
   }, [loaded, courses.length, onCountChange]);
 
-  // Persönliche Links (mit Empfehlungscode) nur für die Karten-Ansicht.
+  // Persönliche Links (mit Empfehlungscode) für «Link kopieren & teilen».
   const hasShareable = courses.some((c) => SHAREABLE.has(c.status));
   useEffect(() => {
-    if (!isCards || !hasShareable) return undefined;
+    if (!hasShareable) return undefined;
     let active = true;
     fetchMyBoxRefCodes()
       .then((codes) => { if (active) setRefCodes(codes || {}); })
       .catch(() => {});
     return () => { active = false; };
-  }, [isCards, hasShareable]);
+  }, [hasShareable]);
 
   const markCancelled = (courseId) => {
     setJustCancelled((prev) => new Set(prev).add(courseId));
@@ -164,13 +162,7 @@ export default function BoxCoursesList({ userId, fetchImpl, onNavigate, variant 
     const summary = Array.isArray(bookings) ? summarizeBoxParticipants(bookings) : null;
     const progress = summary ? buildBoxProgress(c, summary.seats) : null;
     return (
-      <li
-        key={c.id}
-        className={isCards ? 'rounded-2xl border border-gray-200 bg-white p-5 shadow-sm' : 'py-2.5'}
-        data-testid={isCards ? `box-card-${c.slug}` : undefined}
-      >
-        {isCards ? (
-          <>
+      <li key={c.id} className="rounded-2xl border border-gray-200 bg-white p-5 shadow-sm" data-testid={`box-card-${c.slug}`}>
             <div className="flex flex-wrap items-start justify-between gap-3">
               <div className="min-w-0">
                 <h3 className="text-lg font-bold text-dark font-heading">{c.title}</h3>
@@ -206,19 +198,7 @@ export default function BoxCoursesList({ userId, fetchImpl, onNavigate, variant 
                 )}
               </div>
             )}
-          </>
-        ) : (
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <span className="font-medium text-dark">{c.title}</span>
-            <span className="text-gray-500">
-              {c.start_at ? new Date(c.start_at).toLocaleDateString('de-CH') : ''}
-              {c.display_price_chf != null ? ` · ${formatChf(c.display_price_chf)}` : ''}
-              {' · '}
-              <span className={c.status === 'gathering' ? 'font-semibold text-orange-700' : (c.status === 'cancelled' ? 'font-semibold text-red-700' : '')} data-testid={`box-course-status-${c.slug}`}>{statusLabel}</span>
-            </span>
-          </div>
-        )}
-        <div className={`${isCards ? 'mt-4' : 'mt-2'} flex flex-wrap items-center gap-2`}>
+        <div className="mt-4 flex flex-wrap items-center gap-2">
           {PUBLIC.has(c.status) && (
             <a
               href={buildBoxCoursePath(c.slug)}
@@ -227,10 +207,10 @@ export default function BoxCoursesList({ userId, fetchImpl, onNavigate, variant 
               className={chip}
               data-testid={`box-course-link-${c.slug}`}
             >
-              {isCards ? 'Kursseite öffnen' : <>Kursseite <span className="font-mono font-normal">/k/{c.slug}</span></>} <ExternalLink className="h-3 w-3" />
+              Kursseite öffnen <ExternalLink className="h-3 w-3" />
             </a>
           )}
-          {isCards && SHAREABLE.has(c.status) && (
+          {SHAREABLE.has(c.status) && (
             <BoxCopyButton
               text={() => buildBoxTrackingLink(BASE_URL, c.slug, refCodes[c.id])}
               label="Link kopieren & teilen"
@@ -252,7 +232,7 @@ export default function BoxCoursesList({ userId, fetchImpl, onNavigate, variant 
               className={chip}
               data-testid={`box-participants-toggle-${c.slug}`}
             >
-              <Users className="h-3 w-3" /> Teilnehmende{isCards && summary ? ` (${summary.seats})` : ''} {participantsId === c.id ? <ChevronUp className="h-3 w-3" /> : <ChevronDown className="h-3 w-3" />}
+              <Users className="h-3 w-3" /> Teilnehmende{summary ? ` (${summary.seats})` : ''} {participantsId === c.id ? <ChevronUp className="h-3 w-3" /> : <ChevronDown className="h-3 w-3" />}
             </button>
           )}
           {SHAREABLE.has(c.status) && (
@@ -318,50 +298,25 @@ export default function BoxCoursesList({ userId, fetchImpl, onNavigate, variant 
     );
   };
 
-  if (isCards) {
-    return (
-      <section data-testid="dashboard-box-course-cards" className="mb-8">
-        <h3 className="mb-1 text-lg font-bold text-dark font-heading">Deine Live-Praxiskurse (Kurs-in-a-Box)</h3>
-        <p className="mb-4 text-sm text-gray-600">Reservierungen siehst du hier live. Teile deinen persönlichen Link – wer darüber bucht, zahlt keine Servicegebühr.</p>
-        {hasPublished && tutor && <BoxPayoutConnect tutor={tutor} fetchImpl={fetchImpl} onNavigate={onNavigate} />}
-        {activeCourses.length > 0 && (
-          <ul className="mt-3 grid gap-4" data-testid="box-courses-active">
-            {activeCourses.map(renderCourse)}
-          </ul>
-        )}
-        {archivedCourses.length > 0 && (
-          <details className="mt-4 rounded-xl border border-gray-100 bg-gray-50 px-4 py-2" data-testid="box-courses-archive">
-            <summary className="cursor-pointer py-1 text-sm font-semibold text-gray-600">
-              Archiv (abgeschlossene &amp; abgesagte Kurse) · {archivedCourses.length}
-            </summary>
-            <ul className="mt-2 mb-2 grid gap-3">
-              {archivedCourses.map(renderCourse)}
-            </ul>
-          </details>
-        )}
-      </section>
-    );
-  }
-
   return (
-    <div data-testid="dashboard-box-courses" className="-mt-4 mb-8 rounded-2xl border border-gray-100 bg-white p-5">
-      <p className="text-sm font-bold text-gray-700">Deine Kurs-in-a-Box-Kurse</p>
+    <section data-testid="dashboard-box-courses">
+      <p className="mb-4 text-sm text-gray-600">Reservierungen siehst du hier live. Teile deinen persönlichen Link – wer darüber bucht, zahlt keine Servicegebühr.</p>
       {hasPublished && tutor && <BoxPayoutConnect tutor={tutor} fetchImpl={fetchImpl} onNavigate={onNavigate} />}
       {activeCourses.length > 0 && (
-        <ul className="mt-2 divide-y divide-gray-100 text-sm" data-testid="box-courses-active">
+        <ul className="mt-4 grid gap-4" data-testid="box-courses-active">
           {activeCourses.map(renderCourse)}
         </ul>
       )}
       {archivedCourses.length > 0 && (
-        <details className="mt-3 rounded-xl border border-gray-100 bg-gray-50 px-4 py-2" data-testid="box-courses-archive">
+        <details className="mt-6 rounded-xl border border-gray-100 bg-gray-50 px-4 py-2" data-testid="box-courses-archive">
           <summary className="cursor-pointer py-1 text-sm font-semibold text-gray-600">
             Archiv (abgeschlossene &amp; abgesagte Kurse) · {archivedCourses.length}
           </summary>
-          <ul className="mt-1 divide-y divide-gray-100 text-sm">
+          <ul className="mt-2 mb-2 grid gap-3">
             {archivedCourses.map(renderCourse)}
           </ul>
         </details>
       )}
-    </div>
+    </section>
   );
 }
