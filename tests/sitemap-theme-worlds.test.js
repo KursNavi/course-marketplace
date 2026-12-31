@@ -249,10 +249,11 @@ describe('Sitemap: dynamische Themenwelten aus der Datenbank', () => {
     expect(countLoc(xml, `${BASE}/feriencamps/bern`)).toBe(0);
   });
 
-  it('enthält die frühere /thema/-Feriencamp-Seite nicht mehr (301 auf /feriencamps)', async () => {
+  it('enthält die früheren /thema/-Feriencamp-Seiten nicht mehr (301 auf /feriencamps)', async () => {
     const { xml } = await runSitemap(defaultTables());
 
     expect(countLoc(xml, `${BASE}/thema/kinder-jugend/feriencamps`)).toBe(0);
+    expect(countLoc(xml, `${BASE}/thema/kinder-jugend/ferienkurse-camps`)).toBe(0);
     expect(countLoc(xml, `${BASE}/thema/kinder-jugend/ferienkurse`)).toBe(1);
   });
 

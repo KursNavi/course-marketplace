@@ -57,7 +57,7 @@ import {
   FERIENCAMPS_PATH,
   FERIENCAMPS_SEO,
   getCampCantonPath,
-  LEGACY_FERIENCAMPS_THEMA_KEY,
+  isLegacyFeriencampsThemaKey,
 } from '../src/lib/feriencamps.js';
 import { buildFeriencampRouteData, loadCampCourses } from '../api/_lib/feriencamps-prerender.js';
 import {
@@ -674,7 +674,7 @@ for (const [key, config] of Object.entries(SIMPLE_TOPIC_CONTENT)) {
     continue;
   }
   // 301 auf /feriencamps (vercel.json) — keine eigene Datei.
-  if (key === LEGACY_FERIENCAMPS_THEMA_KEY) continue;
+  if (isLegacyFeriencampsThemaKey(key)) continue;
   writeRoute(
     `/thema/${key}`,
     `${config.title} | KursNavi`,

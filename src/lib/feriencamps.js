@@ -14,12 +14,26 @@ import { normalizeCategoryType } from './courseCategory.js';
 export const FERIENCAMPS_PATH = '/feriencamps';
 
 /**
- * Frühere Kursart-Seite «Feriencamp». Sie leitet dauerhaft (301, vercel.json)
- * auf /feriencamps weiter und hat deshalb weder Prerender-Datei noch
- * Sitemap-Eintrag — sonst konkurrierten zwei Seiten um dieselbe Suche.
+ * Frühere /thema/-Seiten zum selben Thema («Feriencamp», «Ferienkurse &
+ * Camps»). Sie leiten dauerhaft (301, vercel.json) auf /feriencamps weiter und
+ * haben deshalb weder Prerender-Datei noch Sitemap-Eintrag — sonst
+ * konkurrierten mehrere Seiten um dieselbe Suche.
  */
-export const LEGACY_FERIENCAMPS_THEMA_KEY = 'kinder-jugend/feriencamps';
-export const LEGACY_FERIENCAMPS_THEMA_PATH = `/thema/${LEGACY_FERIENCAMPS_THEMA_KEY}`;
+export const LEGACY_FERIENCAMPS_THEMA_KEYS = Object.freeze([
+  'kinder-jugend/feriencamps',
+  'kinder-jugend/ferienkurse-camps',
+]);
+export const LEGACY_FERIENCAMPS_THEMA_PATHS = Object.freeze(LEGACY_FERIENCAMPS_THEMA_KEYS.map((key) => `/thema/${key}`));
+
+export function isLegacyFeriencampsThemaKey(key) {
+  return LEGACY_FERIENCAMPS_THEMA_KEYS.includes(key);
+}
+
+/** /thema/kinder-jugend/feriencamps bzw. …/ferienkurse-camps (mit/ohne «/» am Ende, auch kinder_jugend). */
+export function isLegacyFeriencampsThemaPath(pathname) {
+  const normalized = String(pathname ?? '').replace(/\/+$/, '').replace('/thema/kinder_jugend/', '/thema/kinder-jugend/');
+  return LEGACY_FERIENCAMPS_THEMA_PATHS.includes(normalized);
+}
 
 /** Saison, auf die sich Überschriften, Ferien-Pills und Texte beziehen. */
 export const CAMP_SEASON_YEAR = 2027;

@@ -110,10 +110,13 @@ describe('vercel.json — 404-Fallback der Ressourcenfamilien', () => {
       '/bereich/privat_hobby/:path*',
       '/bereich/kinder_jugend/:path*',
       '/thema/privat_hobby/:path*',
-      // Frühere Feriencamp-Kursartseite → /feriencamps (301), vor der Unterstrich-Regel.
+      // Frühere Feriencamp-Themenseiten → /feriencamps (301), vor der Unterstrich-Regel.
       '/thema/kinder-jugend/feriencamps',
       '/thema/kinder-jugend/feriencamps/',
       '/thema/kinder_jugend/feriencamps',
+      '/thema/kinder-jugend/ferienkurse-camps',
+      '/thema/kinder-jugend/ferienkurse-camps/',
+      '/thema/kinder_jugend/ferienkurse-camps',
       '/thema/kinder_jugend/:path*',
     ]);
     // Bestehende Crons unverändert; der KI-Betriebs-Cron (27.11.2026) kommt dahinter.

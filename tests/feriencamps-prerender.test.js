@@ -72,8 +72,9 @@ describe('Prerender: Feriencamps', () => {
     expect(html).toContain('Feriencamps für Kinder im Kanton Zürich (2027)</h1>');
   });
 
-  it('schreibt für die frühere /thema/-Feriencamp-Seite keine Datei (301 auf /feriencamps)', () => {
+  it('schreibt für die früheren /thema/-Feriencamp-Seiten keine Datei (301 auf /feriencamps)', () => {
     expect(existsSync(join(distDir, 'thema', 'kinder-jugend', 'feriencamps', 'index.html'))).toBe(false);
+    expect(existsSync(join(distDir, 'thema', 'kinder-jugend', 'ferienkurse-camps', 'index.html'))).toBe(false);
     expect(existsSync(join(distDir, 'thema', 'kinder-jugend', 'ferienkurse', 'index.html'))).toBe(true);
   });
 });
