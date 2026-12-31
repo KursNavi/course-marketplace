@@ -24,6 +24,21 @@
       "statusCode": 301
     },
     {
+      "source": "/thema/kinder-jugend/feriencamps",
+      "destination": "/feriencamps",
+      "statusCode": 301
+    },
+    {
+      "source": "/thema/kinder-jugend/feriencamps/",
+      "destination": "/feriencamps",
+      "statusCode": 301
+    },
+    {
+      "source": "/thema/kinder_jugend/feriencamps",
+      "destination": "/feriencamps",
+      "statusCode": 301
+    },
+    {
       "source": "/thema/kinder_jugend/:path*",
       "destination": "/thema/kinder-jugend/:path*",
       "statusCode": 301

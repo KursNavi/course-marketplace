@@ -13,6 +13,14 @@ import { normalizeCategoryType } from './courseCategory.js';
 
 export const FERIENCAMPS_PATH = '/feriencamps';
 
+/**
+ * Frühere Kursart-Seite «Feriencamp». Sie leitet dauerhaft (301, vercel.json)
+ * auf /feriencamps weiter und hat deshalb weder Prerender-Datei noch
+ * Sitemap-Eintrag — sonst konkurrierten zwei Seiten um dieselbe Suche.
+ */
+export const LEGACY_FERIENCAMPS_THEMA_KEY = 'kinder-jugend/feriencamps';
+export const LEGACY_FERIENCAMPS_THEMA_PATH = `/thema/${LEGACY_FERIENCAMPS_THEMA_KEY}`;
+
 /** Saison, auf die sich Überschriften, Ferien-Pills und Texte beziehen. */
 export const CAMP_SEASON_YEAR = 2027;
 

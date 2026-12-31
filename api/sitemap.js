@@ -16,7 +16,7 @@ import { buildCategoryLocationRoutes } from '../src/lib/categoryLocation.js';
 import { TOPIC_HUB_PAGES } from '../src/lib/topicHubPages.js';
 import { COURSE_WISH_PATH } from '../src/lib/courseWish.js';
 import { TEAM_EVENT_LANDING_PATH } from '../src/lib/teamEventLanding.js';
-import { FERIENCAMPS_PATH, getCampCantonPath } from '../src/lib/feriencamps.js';
+import { FERIENCAMPS_PATH, getCampCantonPath, LEGACY_FERIENCAMPS_THEMA_KEY } from '../src/lib/feriencamps.js';
 import { buildFeriencampRouteData, loadCampCourses } from './_lib/feriencamps-prerender.js';
 import { isKursInABoxServerEnabled } from './_lib/box-course-assist.js';
 // Bewusst NICHT box-course-public.js (zieht pdfkit/qrcode in die Sitemap).
@@ -367,6 +367,8 @@ export default async function handler(req, res) {
     let themaUrls = '';
     for (const key of Object.keys(SIMPLE_TOPIC_CONTENT)) {
       if (activeTopicKeys.has(key)) continue;
+      // Leitet per 301 auf /feriencamps weiter (vercel.json).
+      if (key === LEGACY_FERIENCAMPS_THEMA_KEY) continue;
       themaUrls += `
       <url>
           <loc>${escapeXml(`${baseUrl}/thema/${key}`)}</loc>

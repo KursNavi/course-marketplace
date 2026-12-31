@@ -20,7 +20,7 @@ import { useTaxonomy } from './hooks/useTaxonomy';
 import { getSearchAreaSlugs } from './lib/searchAreaAliases';
 import { getTopicHubPageByPath } from './lib/topicHubPages';
 import { TEAM_EVENT_LANDING_PATH } from './lib/teamEventLanding';
-import { FERIENCAMPS_PATH, getCampCantonBySlug } from './lib/feriencamps';
+import { FERIENCAMPS_PATH, getCampCantonBySlug, LEGACY_FERIENCAMPS_THEMA_PATH } from './lib/feriencamps';
 import { RADIUS_OPTIONS, courseWithinRadius, createGeoResolver, realCantonSelections } from './lib/courseGeo';
 import { loadSwissPlaces, resolvePlaceId } from './lib/swissPlaces';
 import { isAiSearchEntryVisible } from './lib/aiSearch/previewGuard';
@@ -336,6 +336,13 @@ export default function KursNaviPro() {  // 1. Initial State Logic
       };
       
       if (routes[path]) return routes[path];
+
+      // Frühere Feriencamp-Kursartseite (Server: 301 in vercel.json). Im
+      // Browser — z. B. Dev-Server oder alte In-App-Links — dasselbe Ziel.
+      if (path.replace(/\/+$/, '') === LEGACY_FERIENCAMPS_THEMA_PATH) {
+          window.history.replaceState({}, '', FERIENCAMPS_PATH + window.location.search);
+          return 'feriencamps';
+      }
 
       // FERIENCAMPS: /feriencamps/{kanton} — nur bekannte Kantons-Slugs
       const campCantonMatch = /^\/feriencamps\/([^/]+)\/?$/.exec(path);

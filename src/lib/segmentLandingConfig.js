@@ -210,7 +210,9 @@ export const SEGMENT_LANDING_CONFIG = {
         label: 'Feriencamp',
         desc: 'Ganztägige Betreuung & Aktivitäten in den Schulferien. Ideal für berufstätige Eltern.',
         image: 'https://images.unsplash.com/photo-1471922694854-ff1b63b20054?auto=format&fit=crop&q=80&w=800',
-        href: '/thema/kinder-jugend/feriencamps',
+        // Eigene Feriencamp-Seite; die frühere /thema/-Seite leitet dorthin weiter.
+        href: '/feriencamps',
+        view: 'feriencamps',
       },
       {
         slug: 'ferienkurse',

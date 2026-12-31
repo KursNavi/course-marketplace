@@ -168,7 +168,7 @@ function TopicsAndTypesSection({ kursarten, themen, setView, segCfg, urlSegment,
             {kursarten.map((k) => (
               <button
                 key={k.slug}
-                onClick={() => navigateTo(k.href, setView, 'thema-landing')}
+                onClick={() => navigateTo(k.href, setView, k.view || 'thema-landing')}
                 className={`group text-left bg-white border ${accentBorder} rounded-2xl p-6 shadow-sm hover:shadow-lg hover:-translate-y-1 transition-all duration-300 cursor-pointer`}
               >
                 <div className="text-4xl mb-4">{k.icon}</div>
