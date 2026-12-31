@@ -40,7 +40,7 @@ function startDateInputs(page) {
 }
 
 async function openCourseList(page) {
-  await expect(page.locator('h2').filter({ hasText: 'Meine Kurse' })).toBeVisible({ timeout: 10_000 });
+  await expect(page.locator('h2').filter({ hasText: /Meine Kurse|Kurse auf Anfrage/ })).toBeVisible({ timeout: 10_000 });
 }
 
 test.describe('Course Termine (app-e2e)', () => {
@@ -151,10 +151,10 @@ test.describe('Course Termine (app-e2e)', () => {
     await page.goto('/dashboard');
     await waitForDashboardReady(page);
 
-    const listVisible = await page.locator('h2').filter({ hasText: 'Meine Kurse' })
+    const listVisible = await page.locator('h2').filter({ hasText: /Meine Kurse|Kurse auf Anfrage/ })
       .isVisible({ timeout: 5_000 }).catch(() => false);
     if (!listVisible) {
-      await page.locator('button').filter({ hasText: 'Kursangebot' }).first().click();
+      await page.locator('button').filter({ hasText: /Kurse auf Anfrage|Kursangebot/ }).first().click();
     }
     await openCourseList(page);
 

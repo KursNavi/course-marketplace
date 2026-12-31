@@ -8,7 +8,7 @@ test.describe('Course Draft/Publish Toggle (app-e2e)', () => {
     await mockApiRoutes(page);
 
     await loginAsTeacherAndOpenTab(page, 'kursangebot');
-    await expect(page.locator('h2').filter({ hasText: 'Meine Kurse' })).toBeVisible({ timeout: 5_000 });
+    await expect(page.locator('h2').filter({ hasText: /Meine Kurse|Kurse auf Anfrage/ })).toBeVisible({ timeout: 5_000 });
 
     // The course table shows "Veröffentlicht" buttons for published courses (click to set draft)
     const draftBtn = page.getByRole('button', { name: 'Veröffentlicht' }).first();

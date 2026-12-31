@@ -15,7 +15,7 @@ test.describe('Course Edit (app-e2e)', () => {
     });
 
     await loginAsTeacherAndOpenTab(page, 'kursangebot');
-    await expect(page.locator('h2').filter({ hasText: 'Meine Kurse' })).toBeVisible({ timeout: 5_000 });
+    await expect(page.locator('h2').filter({ hasText: /Meine Kurse|Kurse auf Anfrage/ })).toBeVisible({ timeout: 5_000 });
 
     // Find the first "Bearbeiten" button in the course management table
     const editBtn = page.getByRole('button', { name: 'Bearbeiten' }).first();
@@ -101,7 +101,7 @@ test.describe('Course Edit (app-e2e)', () => {
     });
 
     await loginAsTeacherAndOpenTab(page, 'kursangebot');
-    await expect(page.locator('h2').filter({ hasText: 'Meine Kurse' })).toBeVisible({ timeout: 5_000 });
+    await expect(page.locator('h2').filter({ hasText: /Meine Kurse|Kurse auf Anfrage/ })).toBeVisible({ timeout: 5_000 });
 
     const editBtn = page.getByRole('button', { name: 'Bearbeiten' }).first();
     if (!await editBtn.isVisible({ timeout: 5_000 }).catch(() => false)) {

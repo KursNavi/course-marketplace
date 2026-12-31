@@ -12,6 +12,22 @@ import {
 } from '../lib/entitlements';
 
 import { DEFAULT_COVER_IMAGE } from '../lib/imageUtils';
+import { isKursInABoxEnabled } from '../lib/kursInABox';
+import BoxTutorProfileSection from './BoxTutorProfileSection';
+
+/**
+ * Reine Kurs-in-a-Box-Kursleitende: Die Firmen-/Verzeichnisfelder sind
+ * zugeklappt (aufklappbar), sonst wird der Inhalt unverändert gezeigt.
+ */
+function CollapsibleWhen({ collapsed, summary, children }) {
+  if (!collapsed) return children;
+  return (
+    <details className="rounded-xl border border-gray-200 bg-white shadow-sm" data-testid="provider-profile-collapsed">
+      <summary className="cursor-pointer px-6 py-4 font-bold text-gray-800">{summary}</summary>
+      <div className="border-t border-gray-100">{children}</div>
+    </details>
+  );
+}
 
 /**
  * Consolidated Profile Editor Component
@@ -68,6 +84,8 @@ export default function ProviderProfileEditor({ user, showNotification, setUser,
 
   // Course statistics for the public profile hint
   const [courseStats, setCourseStats] = useState({ total: 0, published: 0, draft: 0 });
+  // Kurs-in-a-Box: hat dieses Login ein Kursleitungs-Profil (tutor_profiles)?
+  const [hasBoxTutorProfile, setHasBoxTutorProfile] = useState(false);
 
   // Slug validation
   const [slugValidation, setSlugValidation] = useState({
@@ -774,8 +792,16 @@ export default function ProviderProfileEditor({ user, showNotification, setUser,
     );
   }
 
+  const showBoxTutorProfile = isKursInABoxEnabled() && !isImpersonating;
+  // Nur Live-Praxiskurse, keine Verzeichnis-Kurse: Firmenfelder zuklappen.
+  const boxOnly = showBoxTutorProfile && hasBoxTutorProfile && courseStats.total === 0;
+
   return (
     <div className="space-y-6">
+      {showBoxTutorProfile && (
+        <BoxTutorProfileSection userId={user?.id} showNotification={showNotification} onPresence={setHasBoxTutorProfile} />
+      )}
+
       {/* Public Profile Status Banner (Pro+ only) */}
       {isEligible && (
         <div className={`rounded-xl p-4 flex items-center justify-between ${isPublished ? 'bg-green-50 border border-green-200' : 'bg-yellow-50 border border-yellow-200'}`}>
@@ -858,7 +884,7 @@ export default function ProviderProfileEditor({ user, showNotification, setUser,
       )}
 
       {/* Upgrade Notice for Basic tier */}
-      {!isEligible && isTeacher && (
+      {!isEligible && isTeacher && !boxOnly && (
         <div className="bg-orange-50 border border-orange-200 rounded-xl p-4">
           <div className="flex items-start gap-3">
             <Info className="w-5 h-5 text-orange-500 mt-0.5" />
@@ -881,6 +907,7 @@ export default function ProviderProfileEditor({ user, showNotification, setUser,
       )}
 
       {/* Main Form */}
+      <CollapsibleWhen collapsed={boxOnly} summary="Konto & Angaben fürs Anbieterverzeichnis (optional: Name, Website, Logo, Über uns, E-Mail, Passwort)">
       <div className="bg-white rounded-xl shadow-sm border border-gray-100 p-6 md:p-8">
         <h2 className="text-xl font-bold text-gray-900 mb-6 flex items-center">
           <Settings className="w-5 h-5 mr-2 text-gray-500" />
@@ -1449,9 +1476,11 @@ export default function ProviderProfileEditor({ user, showNotification, setUser,
           </div>
         </form>
       </div>
+      </CollapsibleWhen>
 
       {/* Stripe Connect - Auszahlungen für Anbieter */}
       {isTeacher && (
+        <CollapsibleWhen collapsed={boxOnly && !stripeConnectAccountId} summary="Auszahlungen für Kurse im Kursverzeichnis (für Live-Praxiskurse nicht nötig – deren Auszahlungskonto findest du unter «Meine Kurse»)">
         <div id="auszahlungen" className="bg-white rounded-xl shadow-sm border border-gray-100 p-6 md:p-8">
           <h3 className="text-lg font-bold mb-4 text-gray-800 flex items-center">
             <CreditCard className="w-5 h-5 mr-2 text-orange-500" /> Auszahlungen einrichten
@@ -1552,6 +1581,7 @@ export default function ProviderProfileEditor({ user, showNotification, setUser,
             </div>
           )}
         </div>
+        </CollapsibleWhen>
       )}
 
       {/* Delete Account Section (hidden during admin impersonation) */}

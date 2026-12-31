@@ -11,7 +11,7 @@ test.describe('Course Duplicate (app-e2e)', () => {
     await mockApiRoutes(page);
 
     await loginAsTeacherAndOpenTab(page, 'kursangebot');
-    await expect(page.locator('h2').filter({ hasText: 'Meine Kurse' })).toBeVisible({ timeout: 5_000 });
+    await expect(page.locator('h2').filter({ hasText: /Meine Kurse|Kurse auf Anfrage/ })).toBeVisible({ timeout: 5_000 });
 
     // Always copy the SEEDED course, never "whatever happens to be first".
     //

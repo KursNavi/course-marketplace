@@ -46,6 +46,8 @@ import {
   fulfillCourseWish,
   readWishToken,
 } from '../lib/courseWishClient';
+import { uploadTutorPhoto } from '../lib/boxTutorPhoto';
+import { rememberDashboardOpenTab } from '../lib/dashboardTab';
 
 const PROFILE_COLUMNS = 'id, display_name, headline, bio, linkedin_url, cv_file_path, address_line, postal_code, city, legal_self_responsibility_accepted_at, verification_status, photo_url';
 
@@ -102,32 +104,11 @@ function formatDuration(minutes) {
   return rest ? `${h} Std. ${rest} Min.` : `${h} Std.`;
 }
 
-/** Foto verkleinern und über den Server hochladen (öffentlich auf /k/<slug>). */
-async function uploadTutorPhoto(file) {
-  if (!/^image\/(jpeg|png|webp)$/.test(file.type)) throw new Error('Bitte ein Foto als JPG, PNG oder WebP wählen.');
-  const { default: imageCompression } = await import('browser-image-compression');
-  const small = await imageCompression(file, { maxSizeMB: 0.4, maxWidthOrHeight: 600, useWebWorker: true });
-  const imageBase64 = await new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => resolve(String(reader.result));
-    reader.onerror = () => reject(new Error('Das Foto konnte nicht gelesen werden.'));
-    reader.readAsDataURL(small);
-  });
-  const { data: { session } } = await supabase.auth.getSession();
-  const ext = file.type === 'image/png' ? 'png' : file.type === 'image/webp' ? 'webp' : 'jpg';
-  const response = await fetch('/api/box-course', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${session?.access_token || ''}` },
-    body: JSON.stringify({ action: 'tutor-photo', imageBase64, fileName: `foto.${ext}` }),
-  });
-  const data = await response.json().catch(() => ({}));
-  if (!response.ok) throw new Error(data?.error || 'Das Foto konnte nicht hochgeladen werden.');
-  return data.photo_url;
-}
-
 const FieldError = ({ message }) => (message ? <p className="mt-1 text-sm text-red-600">{message}</p> : null);
 
 const go = (path, view) => {
+  // Zurück ins Dashboard: direkt in die Ansicht «Live-Kurse».
+  if (path === '/dashboard') rememberDashboardOpenTab('live-kurse');
   window.scrollTo(0, 0);
   window.history.pushState({ view }, '', path);
 };
