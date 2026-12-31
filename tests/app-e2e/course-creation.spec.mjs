@@ -13,7 +13,7 @@ test.describe('Course Creation (hybrid app-e2e)', () => {
     // Login and navigate to Kursangebot tab without a full page reload.
     // (page.goto('/dashboard') triggers a cold profiles fetch in CI — use tile click instead.)
     await loginAsTeacherAndOpenTab(page, 'kursangebot');
-    await expect(page.locator('h2').filter({ hasText: 'Meine Kurse' })).toBeVisible({ timeout: 5_000 });
+    await expect(page.locator('h2').filter({ hasText: /Meine Kurse|Kurse auf Anfrage/ })).toBeVisible({ timeout: 5_000 });
     await page.locator('button').filter({ hasText: /Neuer Kurs/i }).click();
 
     // Wait for the form to render (title input is always present)

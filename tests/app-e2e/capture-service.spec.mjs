@@ -68,7 +68,7 @@ async function forceTeacherPackageTier(page, packageTier) {
 async function openCaptureServiceModal(page, packageTier) {
   await forceTeacherPackageTier(page, packageTier);
   await loginAsTeacherAndOpenTab(page, 'kursangebot');
-  await expect(page.locator('h2').filter({ hasText: 'Meine Kurse' })).toBeVisible({ timeout: 5_000 });
+  await expect(page.locator('h2').filter({ hasText: /Meine Kurse|Kurse auf Anfrage/ })).toBeVisible({ timeout: 5_000 });
 
   await page.getByRole('button', { name: /kursservice buchen/i }).click();
 

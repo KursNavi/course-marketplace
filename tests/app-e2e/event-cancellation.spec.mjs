@@ -8,7 +8,7 @@ test.describe('Event Cancellation by Teacher (app-e2e)', () => {
     const { getInterceptedRequests } = await mockApiRoutes(page);
 
     await loginAsTeacherAndOpenTab(page, 'kursangebot');
-    await expect(page.locator('h2').filter({ hasText: 'Meine Kurse' })).toBeVisible({ timeout: 5_000 });
+    await expect(page.locator('h2').filter({ hasText: /Meine Kurse|Kurse auf Anfrage/ })).toBeVisible({ timeout: 5_000 });
 
     // Expand a course to show its events
     // Dashboard uses a Calendar icon button with title="Termine anzeigen"

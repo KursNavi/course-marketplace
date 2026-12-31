@@ -1626,7 +1626,7 @@ const getCategoryLabel = (key, lang = 'de', dbTaxonomy = null) => {
 
 // --- MAIN DASHBOARD COMPONENT ---
 const Dashboard = ({ user, setUser, t, setView, courses, teacherEarnings, myBookings, savedCourses, savedCourseIds, onToggleSaveCourse, handleDeleteCourse, handleEditCourse, handleDuplicateCourse, handleUpdateCourseStatus, handleCancelEvent, showNotification, changeLanguage, setSelectedCourse, refreshBookings, refreshTeacherEarnings, isImpersonating }) => {
-    // Rückkehr vom Stripe-Onboarding der Live-Kurse (?box_connect=…) → Ansicht «Live-Kurse».
+    // Rückkehr vom Stripe-Onboarding der Live-Kurse (?box_connect=…) → Ansicht «Direktbuchung».
     const [dashView, setDashView] = useState(() => takeDashboardOpenTab(
         typeof window !== 'undefined' && /[?&]box_connect=/.test(window.location.search) ? 'live-kurse' : 'overview'
     ));
@@ -1648,11 +1648,11 @@ const Dashboard = ({ user, setUser, t, setView, courses, teacherEarnings, myBook
     const [usedCaptureServices, setUsedCaptureServices] = useState(0); // Genutzte Erfassungsservices
     const [authUid, setAuthUid] = useState(null);
     const [prioCourseIds, setPrioCourseIds] = useState(new Set()); // Prio-Kurse IDs
-    // Kurs-in-a-Box (Live-Kurse): eigene Ansicht, nur mit Schalter und nicht bei
+    // Kurs-in-a-Box («Direktbuchung»): eigene Ansicht, nur mit Schalter und nicht bei
     // Impersonation (die Daten liegen hinter der eigenen Anmeldung).
     const showBoxCourses = isKursInABoxEnabled() && !isImpersonating;
     const boxCourseSummary = useMyBoxCourseCount(user?.id, showBoxCourses);
-    const [boxCourseCount, setBoxCourseCount] = useState(null); // Ansicht «Live-Kurse»: null = lädt noch
+    const [boxCourseCount, setBoxCourseCount] = useState(null); // Ansicht «Direktbuchung»: null = lädt noch
     const [showPrioInfo, setShowPrioInfo] = useState(false); // Info-Tooltip anzeigen
     const [refundingBookingId, setRefundingBookingId] = useState(null); // Track which booking is being refunded
     const [disputingBookingId, setDisputingBookingId] = useState(null); // Track which booking is being disputed
@@ -2441,12 +2441,12 @@ const Dashboard = ({ user, setUser, t, setView, courses, teacherEarnings, myBook
 
     const courseCount = myCourses.length;
 
-    // Kachel «Live-Kurse»: Kurzinfo je nach Bestand.
+    // Kachel «Direktbuchung»: Kurzinfo je nach Bestand.
     const boxTileText = !boxCourseSummary.loaded || boxCourseSummary.total === 0
-        ? 'Neu: Live-Kurs in 5 Minuten erstellen – ohne Fixkosten und ohne eigene Website.'
-        : boxCourseSummary.active > 0
-            ? `${formatActiveBoxCourses(boxCourseSummary.active)} · Buchungen, Teilen-Link & Auszahlungen`
-            : 'Keine aktiven Kurse · Archiv, Belege & neuen Live-Kurs erstellen';
+        ? 'Neu: Kurs mit Online-Anmeldung & TWINT in 5 Minuten erstellen – ohne Fixkosten.'
+        : `${formatActiveBoxCourses(boxCourseSummary.active)} · Online-Anmeldung, TWINT & Auszahlung`;
+    // Mit vier Kacheln etwas weniger Innenabstand, damit die Titel einzeilig bleiben.
+    const tilePad = showBoxCourses ? 'p-6' : 'p-8';
     const openBoxWizard = () => { window.scrollTo(0, 0); window.history.pushState({ view: 'box-wizard' }, '', '/kurs-erstellen'); };
 
     const handleNavigateToCourse = (course) => {
@@ -2523,7 +2523,10 @@ const Dashboard = ({ user, setUser, t, setView, courses, teacherEarnings, myBook
              dashView === 'live-kurse' ? (
                 <div data-testid="dashboard-live-kurse">
                     <div className="flex flex-wrap items-center justify-between gap-3 mb-6">
-                        <h2 className="text-2xl font-bold font-heading text-dark">Live-Kurse (Kurs-in-a-Box)</h2>
+                        <div className="flex flex-wrap items-center gap-3">
+                            <h2 className="text-2xl font-bold font-heading text-dark whitespace-nowrap">Direktbuchung</h2>
+                            <span className="inline-block whitespace-nowrap rounded-full bg-orange-100 px-2.5 py-0.5 text-xs font-semibold text-primary">Kurs-in-a-Box</span>
+                        </div>
                         {showBoxCourses && (
                             <button
                                 type="button"
@@ -2531,12 +2534,12 @@ const Dashboard = ({ user, setUser, t, setView, courses, teacherEarnings, myBook
                                 onClick={openBoxWizard}
                                 className="px-5 py-2.5 rounded-xl font-bold flex items-center shadow-lg transition font-heading bg-primary text-white hover:bg-orange-600 hover:-translate-y-0.5"
                             >
-                                Live-Kurs erstellen <ArrowRight className="ml-2 w-4 h-4" />
+                                Kurs erstellen <ArrowRight className="ml-2 w-4 h-4" />
                             </button>
                         )}
                     </div>
                     {!showBoxCourses ? (
-                        <div className="p-8 text-center text-gray-500 bg-white rounded-xl border border-gray-200">Live-Kurse sind hier nicht verfügbar.</div>
+                        <div className="p-8 text-center text-gray-500 bg-white rounded-xl border border-gray-200">Kurse mit Direktbuchung sind hier nicht verfügbar.</div>
                     ) : (
                         <>
                             <BoxCoursesList userId={user?.id} onCountChange={setBoxCourseCount} />
@@ -2545,8 +2548,8 @@ const Dashboard = ({ user, setUser, t, setView, courses, teacherEarnings, myBook
                             )}
                             {boxCourseCount === 0 && (
                                 <div className="rounded-2xl border-2 border-orange-200 bg-orange-50 p-6" data-testid="live-kurse-empty">
-                                    <h3 className="text-xl font-bold text-dark font-heading">Du hast noch keine Live-Kurse</h3>
-                                    <p className="mt-1 text-sm text-gray-600">Erstelle deinen ersten Live-Kurs in 5 Minuten – ohne Fixkosten und ohne eigene Website. Bezahlt wird erst, wenn genug Teilnehmende dabei sind.</p>
+                                    <h3 className="text-xl font-bold text-dark font-heading">Du hast noch keine Kurse mit Direktbuchung</h3>
+                                    <p className="mt-1 text-sm text-gray-600">Erstelle deinen ersten Kurs mit Online-Anmeldung und TWINT in 5 Minuten – ohne Fixkosten und ohne eigene Website. Bezahlt wird erst, wenn genug Teilnehmende dabei sind.</p>
                                 </div>
                             )}
                         </>
@@ -2556,7 +2559,7 @@ const Dashboard = ({ user, setUser, t, setView, courses, teacherEarnings, myBook
              dashView === 'kursangebot' ? (
                 <div>
                     <div className="flex items-center justify-between mb-6">
-                        <h2 className="text-2xl font-bold font-heading text-dark">Meine Kurse</h2>
+                        <h2 className="text-2xl font-bold font-heading text-dark">{showBoxCourses ? 'Kurse auf Anfrage' : 'Meine Kurse'}</h2>
                         <button
                             onClick={() => handleEditCourse(null)}
                             className="px-5 py-2.5 rounded-xl font-bold flex items-center shadow-lg transition font-heading bg-primary text-white hover:bg-orange-600 hover:-translate-y-0.5"
@@ -2879,8 +2882,8 @@ const Dashboard = ({ user, setUser, t, setView, courses, teacherEarnings, myBook
                         className="mb-8 flex w-full flex-col gap-3 rounded-2xl border-2 border-orange-200 bg-orange-50 p-6 text-left transition hover:border-primary hover:shadow-md sm:flex-row sm:items-center sm:justify-between"
                     >
                         <div>
-                            <p className="text-xs font-semibold uppercase tracking-[0.2em] text-primary">Kurs-in-a-Box</p>
-                            <h3 className="mt-1 text-xl font-bold text-dark font-heading">Live-Kurse (Kurs-in-a-Box)</h3>
+                            <span className="inline-block whitespace-nowrap rounded-full bg-orange-100 px-2.5 py-0.5 text-xs font-semibold text-primary">Kurs-in-a-Box</span>
+                            <h3 className="mt-2 text-xl font-bold text-dark font-heading whitespace-nowrap">Direktbuchung</h3>
                             <p className="mt-1 text-sm text-gray-600">{boxTileText}</p>
                         </div>
                         <span className="inline-flex shrink-0 items-center rounded-full bg-primary px-5 py-2.5 font-bold text-white">
@@ -2897,30 +2900,33 @@ const Dashboard = ({ user, setUser, t, setView, courses, teacherEarnings, myBook
                                     type="button"
                                     data-testid="dashboard-kurs-in-a-box"
                                     onClick={() => setDashView('live-kurse')}
-                                    className="bg-white border-2 border-orange-200 rounded-2xl p-8 text-left hover:border-primary hover:shadow-xl transition group cursor-pointer"
+                                    className={`bg-white border-2 border-orange-200 rounded-2xl ${tilePad} text-left hover:border-primary hover:shadow-xl transition group cursor-pointer`}
                                 >
-                                    <div className="w-14 h-14 bg-orange-100 rounded-full flex items-center justify-center mb-4 group-hover:bg-primary transition-colors">
-                                        <Calendar className="w-7 h-7 text-primary group-hover:text-white transition-colors" />
+                                    <div className="flex items-start justify-between gap-2 mb-4">
+                                        <div className="w-14 h-14 bg-orange-100 rounded-full flex items-center justify-center group-hover:bg-primary transition-colors">
+                                            <Calendar className="w-7 h-7 text-primary group-hover:text-white transition-colors" />
+                                        </div>
+                                        <span className="inline-block whitespace-nowrap rounded-full bg-orange-100 px-2.5 py-0.5 text-xs font-semibold text-primary">Kurs-in-a-Box</span>
                                     </div>
-                                    <h3 className="text-xl font-bold text-dark font-heading mb-2">Live-Kurse (Kurs-in-a-Box)</h3>
+                                    <h3 className="text-xl font-bold text-dark font-heading mb-2 whitespace-nowrap">Direktbuchung</h3>
                                     <p className="text-sm text-gray-500 leading-relaxed" data-testid="dashboard-kurs-in-a-box-info">{boxTileText}</p>
                                 </button>
                             )}
                             <button
                                 onClick={() => setDashView('kursangebot')}
-                                className="bg-white border-2 border-gray-100 rounded-2xl p-8 text-left hover:border-primary hover:shadow-xl transition group cursor-pointer"
+                                className={`bg-white border-2 border-gray-100 rounded-2xl ${tilePad} text-left hover:border-primary hover:shadow-xl transition group cursor-pointer`}
                             >
                                 <div className="w-14 h-14 bg-orange-100 rounded-full flex items-center justify-center mb-4 group-hover:bg-primary transition-colors">
                                     <PenTool className="w-7 h-7 text-primary group-hover:text-white transition-colors" />
                                 </div>
-                                <h3 className="text-xl font-bold text-dark font-heading mb-2">{showBoxCourses ? 'Kursverzeichnis' : 'Kursangebot'}</h3>
+                                <h3 className={`text-xl font-bold text-dark font-heading mb-2 ${showBoxCourses ? 'whitespace-nowrap' : ''}`}>{showBoxCourses ? 'Kurse auf Anfrage' : 'Kursangebot'}</h3>
                                 <p className="text-sm text-gray-500 leading-relaxed">{showBoxCourses
-                                    ? 'Klassische Einträge im Kursverzeichnis ansehen, neu einstellen, bearbeiten und löschen.'
+                                    ? 'Kostenlose Kurseinträge für Sichtbarkeit & unverbindliche Anfragen'
                                     : 'Deine Kurse ansehen, neue einstellen oder bestehende bearbeiten und löschen.'}</p>
                             </button>
                             <button
                                 onClick={() => setDashView('profile')}
-                                className="bg-white border-2 border-gray-100 rounded-2xl p-8 text-left hover:border-primary hover:shadow-xl transition group cursor-pointer"
+                                className={`bg-white border-2 border-gray-100 rounded-2xl ${tilePad} text-left hover:border-primary hover:shadow-xl transition group cursor-pointer`}
                             >
                                 <div className="w-14 h-14 bg-blue-100 rounded-full flex items-center justify-center mb-4 group-hover:bg-primary transition-colors">
                                     <User className="w-7 h-7 text-blue-600 group-hover:text-white transition-colors" />
@@ -2930,7 +2936,7 @@ const Dashboard = ({ user, setUser, t, setView, courses, teacherEarnings, myBook
                             </button>
                             <button
                                 onClick={() => setDashView('anderes')}
-                                className="bg-white border-2 border-gray-100 rounded-2xl p-8 text-left hover:border-primary hover:shadow-xl transition group cursor-pointer"
+                                className={`bg-white border-2 border-gray-100 rounded-2xl ${tilePad} text-left hover:border-primary hover:shadow-xl transition group cursor-pointer`}
                             >
                                 <div className="w-14 h-14 bg-purple-100 rounded-full flex items-center justify-center mb-4 group-hover:bg-primary transition-colors">
                                     <Settings className="w-7 h-7 text-purple-600 group-hover:text-white transition-colors" />
