@@ -14,6 +14,7 @@ import { hasCompleteCourseCategory } from '../lib/courseStatus';
 import { isKursInABoxEnabled } from '../lib/kursInABox';
 import BoxCoursesList from './BoxCoursesList';
 import { formatActiveBoxCourses, useMyBoxCourseCount } from '../lib/useMyBoxCourseCount';
+import { ADMIN_READ_ONLY_HINT } from '../lib/boxAdminData';
 
 import { DEFAULT_COURSE_IMAGE } from '../lib/imageUtils';
 const fallbackImage = DEFAULT_COURSE_IMAGE;
@@ -1648,10 +1649,11 @@ const Dashboard = ({ user, setUser, t, setView, courses, teacherEarnings, myBook
     const [usedCaptureServices, setUsedCaptureServices] = useState(0); // Genutzte Erfassungsservices
     const [authUid, setAuthUid] = useState(null);
     const [prioCourseIds, setPrioCourseIds] = useState(new Set()); // Prio-Kurse IDs
-    // Kurs-in-a-Box («Direktbuchung»): eigene Ansicht, nur mit Schalter und nicht bei
-    // Impersonation (die Daten liegen hinter der eigenen Anmeldung).
-    const showBoxCourses = isKursInABoxEnabled() && !isImpersonating;
-    const boxCourseSummary = useMyBoxCourseCount(user?.id, showBoxCourses);
+    // Kurs-in-a-Box («Direktbuchung»): eigene Ansicht, nur mit Schalter. Bei
+    // Admin-Impersonation kommen die Daten über die Admin-Schnittstelle
+    // (Service-Rolle) und alles Ändernde ist gesperrt.
+    const showBoxCourses = isKursInABoxEnabled();
+    const boxCourseSummary = useMyBoxCourseCount(user?.id, showBoxCourses, Boolean(isImpersonating));
     const [boxCourseCount, setBoxCourseCount] = useState(null); // Ansicht «Direktbuchung»: null = lädt noch
     const [showPrioInfo, setShowPrioInfo] = useState(false); // Info-Tooltip anzeigen
     const [refundingBookingId, setRefundingBookingId] = useState(null); // Track which booking is being refunded
@@ -2532,7 +2534,9 @@ const Dashboard = ({ user, setUser, t, setView, courses, teacherEarnings, myBook
                                 type="button"
                                 data-testid="live-kurse-create"
                                 onClick={openBoxWizard}
-                                className="px-5 py-2.5 rounded-xl font-bold flex items-center shadow-lg transition font-heading bg-primary text-white hover:bg-orange-600 hover:-translate-y-0.5"
+                                disabled={isImpersonating}
+                                title={isImpersonating ? ADMIN_READ_ONLY_HINT : undefined}
+                                className="px-5 py-2.5 rounded-xl font-bold flex items-center shadow-lg transition font-heading bg-primary text-white hover:bg-orange-600 hover:-translate-y-0.5 disabled:cursor-not-allowed disabled:bg-gray-300 disabled:text-gray-500 disabled:shadow-none disabled:hover:translate-y-0"
                             >
                                 Kurs erstellen <ArrowRight className="ml-2 w-4 h-4" />
                             </button>
@@ -2542,7 +2546,10 @@ const Dashboard = ({ user, setUser, t, setView, courses, teacherEarnings, myBook
                         <div className="p-8 text-center text-gray-500 bg-white rounded-xl border border-gray-200">Kurse mit Direktbuchung sind hier nicht verfügbar.</div>
                     ) : (
                         <>
-                            <BoxCoursesList userId={user?.id} onCountChange={setBoxCourseCount} />
+                            {isImpersonating && (
+                                <p className="mb-4 rounded-lg bg-amber-50 p-3 text-sm text-amber-900" data-testid="live-kurse-admin-readonly">{ADMIN_READ_ONLY_HINT}</p>
+                            )}
+                            <BoxCoursesList userId={user?.id} onCountChange={setBoxCourseCount} adminView={Boolean(isImpersonating)} />
                             {boxCourseCount === null && (
                                 <div className="p-8 flex justify-center text-gray-400"><Loader className="w-5 h-5 animate-spin" /></div>
                             )}

@@ -1,13 +1,16 @@
 import React, { useEffect, useState } from 'react';
 import { BadgeCheck, Banknote, Loader } from 'lucide-react';
 import { callBoxTutorAction } from '../lib/boxCourseClient';
+import { ADMIN_READ_ONLY_HINT } from '../lib/boxAdminData';
 
 /**
  * Kurs-in-a-Box: 1-Klick «Stripe-Auszahlungskonto verbinden» (Connect Express).
  * Nach der Rückkehr von Stripe (?box_connect=…) oder bei angefangenem
  * Onboarding fragt die Karte den aktuellen Status beim Server nach.
+ * readOnly (Admin-Impersonate): zeigt den gespeicherten Stand, fragt nichts
+ * nach und sperrt den Knopf — verbinden kann nur die Kursleitung selbst.
  */
-export default function BoxPayoutConnect({ tutor, fetchImpl, onNavigate }) {
+export default function BoxPayoutConnect({ tutor, fetchImpl, onNavigate, readOnly = false }) {
   const [complete, setComplete] = useState(Boolean(tutor?.stripe_onboarding_complete));
   const [started, setStarted] = useState(Boolean(tutor?.stripe_connect_account_id));
   const [busy, setBusy] = useState(false);
@@ -17,7 +20,7 @@ export default function BoxPayoutConnect({ tutor, fetchImpl, onNavigate }) {
   useEffect(() => {
     let active = true;
     const returned = /[?&]box_connect=/.test(window.location.search);
-    if (!tutor?.stripe_connect_account_id || tutor?.stripe_onboarding_complete || !(returned || started)) return undefined;
+    if (readOnly || !tutor?.stripe_connect_account_id || tutor?.stripe_onboarding_complete || !(returned || started)) return undefined;
     setChecking(true);
     callBoxTutorAction('connect-status', {}, fetchImpl).then(({ ok, data }) => {
       if (!active) return;
@@ -64,8 +67,9 @@ export default function BoxPayoutConnect({ tutor, fetchImpl, onNavigate }) {
       <button
         type="button"
         onClick={connect}
-        disabled={busy || checking}
-        className="mt-3 inline-flex items-center gap-2 rounded-full bg-primary px-4 py-2 font-bold text-white hover:bg-orange-600 disabled:opacity-60"
+        disabled={busy || checking || readOnly}
+        title={readOnly ? ADMIN_READ_ONLY_HINT : undefined}
+        className="mt-3 inline-flex items-center gap-2 rounded-full bg-primary px-4 py-2 font-bold text-white hover:bg-orange-600 disabled:cursor-not-allowed disabled:opacity-60"
         data-testid="box-connect-button"
       >
         {(busy || checking) && <Loader className="h-4 w-4 animate-spin" />}
