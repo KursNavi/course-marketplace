@@ -3,10 +3,12 @@ import { Camera, ExternalLink, Loader, Save, User } from 'lucide-react';
 import { supabase } from '../lib/supabase';
 import { buildBoxCoursePath } from '../lib/boxCoursePublic';
 import { uploadTutorPhoto } from '../lib/boxTutorPhoto';
+import { ADMIN_READ_ONLY_HINT, fetchAdminBoxData } from '../lib/boxAdminData';
 
 const inputClass = 'w-full rounded-lg border border-gray-300 px-4 py-2.5 outline-none focus:border-primary focus:ring-2 focus:ring-orange-100';
 const labelClass = 'mb-1 block text-sm font-bold text-gray-700';
 const BIO_MIN = 20;
+const PUBLISHED = ['gathering', 'confirmed', 'completed'];
 
 /**
  * Kurs-in-a-Box: Kursleitungs-Profil im Profil-Tab des Dashboards.
@@ -15,8 +17,10 @@ const BIO_MIN = 20;
  * es dort bearbeiten. Ohne Kursleitungs-Profil rendert die Karte nichts
  * (klassische Anbieter sehen keinen Unterschied).
  * onPresence(true|false) meldet nach dem Laden, ob ein Profil existiert.
+ * adminView (Admin-Impersonate): Daten über die Admin-Schnittstelle, Foto und
+ * Texte sind sichtbar, aber nicht änderbar.
  */
-export default function BoxTutorProfileSection({ userId, showNotification, onPresence }) {
+export default function BoxTutorProfileSection({ userId, showNotification, onPresence, adminView = false }) {
   const [tutor, setTutor] = useState(null);
   const [form, setForm] = useState({ headline: '', bio: '' });
   const [courseSlug, setCourseSlug] = useState(null);
@@ -29,6 +33,21 @@ export default function BoxTutorProfileSection({ userId, showNotification, onPre
     let active = true;
     if (!userId) return undefined;
     (async () => {
+      if (adminView) {
+        let result = null;
+        try { result = await fetchAdminBoxData(userId); } catch { result = null; }
+        if (!active) return;
+        if (!result?.tutor) { onPresence?.(false); return; }
+        const { tutor: row } = result;
+        setTutor(row);
+        setForm({ headline: row.headline || '', bio: row.bio || '' });
+        onPresence?.(true);
+        const latest = result.courses
+          .filter((c) => PUBLISHED.includes(c.status))
+          .sort((a, b) => String(b.start_at || '').localeCompare(String(a.start_at || '')))[0];
+        if (latest?.slug) setCourseSlug(latest.slug);
+        return;
+      }
       const { data, error: loadError } = await supabase
         .from('tutor_profiles')
         .select('id, display_name, headline, bio, photo_url')
@@ -44,13 +63,13 @@ export default function BoxTutorProfileSection({ userId, showNotification, onPre
         .from('box_courses')
         .select('slug, status')
         .eq('tutor_id', data.id)
-        .in('status', ['gathering', 'confirmed', 'completed'])
+        .in('status', PUBLISHED)
         .order('start_at', { ascending: false })
         .limit(1);
       if (active && courses?.[0]?.slug) setCourseSlug(courses[0].slug);
     })();
     return () => { active = false; };
-  }, [userId, onPresence]);
+  }, [userId, onPresence, adminView]);
 
   if (!tutor) return null;
 
@@ -58,6 +77,7 @@ export default function BoxTutorProfileSection({ userId, showNotification, onPre
 
   const onSave = async (e) => {
     e.preventDefault();
+    if (adminView) return;
     setError('');
     const bio = form.bio.trim();
     if (bio.length < BIO_MIN) {
@@ -78,7 +98,7 @@ export default function BoxTutorProfileSection({ userId, showNotification, onPre
   };
 
   const onPhoto = async (file) => {
-    if (!file) return;
+    if (!file || adminView) return;
     setError('');
     setUploading(true);
     try {
@@ -100,6 +120,9 @@ export default function BoxTutorProfileSection({ userId, showNotification, onPre
       <p className="mt-1 text-sm text-gray-600">
         So stellst du dich auf deinen Kursseiten vor. Änderungen erscheinen nach dem Speichern innerhalb von etwa einer Minute unter «Deine Kursleitung».
       </p>
+      {adminView && (
+        <p className="mt-3 rounded-lg bg-amber-50 p-3 text-sm text-amber-900" data-testid="box-admin-readonly">{ADMIN_READ_ONLY_HINT}</p>
+      )}
 
       <form onSubmit={onSave} className="mt-6 space-y-5">
         <div className="flex flex-col gap-4 sm:flex-row sm:items-center">
@@ -112,7 +135,10 @@ export default function BoxTutorProfileSection({ userId, showNotification, onPre
           )}
           <div>
             <p className="font-bold text-dark">{tutor.display_name}</p>
-            <label className={`mt-2 inline-flex cursor-pointer items-center gap-2 rounded-full border border-gray-300 px-4 py-2 text-sm font-semibold text-gray-700 hover:border-primary hover:text-primary ${uploading ? 'pointer-events-none opacity-60' : ''}`}>
+            <label
+              title={adminView ? ADMIN_READ_ONLY_HINT : undefined}
+              className={`mt-2 inline-flex cursor-pointer items-center gap-2 rounded-full border border-gray-300 px-4 py-2 text-sm font-semibold text-gray-700 hover:border-primary hover:text-primary ${uploading ? 'pointer-events-none opacity-60' : ''} ${adminView ? 'cursor-not-allowed opacity-50 hover:border-gray-300 hover:text-gray-700' : ''}`}
+            >
               {uploading ? <Loader className="h-4 w-4 animate-spin" /> : <Camera className="h-4 w-4" />}
               {uploading ? 'Foto wird gespeichert …' : tutor.photo_url ? 'Foto ersetzen' : 'Porträtfoto hochladen'}
               <input
@@ -122,6 +148,7 @@ export default function BoxTutorProfileSection({ userId, showNotification, onPre
                 className="hidden"
                 data-testid="box-tutor-photo-input"
                 aria-label="Porträtfoto auswählen"
+                disabled={adminView}
                 onChange={(e) => onPhoto(e.target.files?.[0] || null)}
               />
             </label>
@@ -138,6 +165,7 @@ export default function BoxTutorProfileSection({ userId, showNotification, onPre
             value={form.headline}
             onChange={(e) => setForm({ ...form, headline: e.target.value })}
             maxLength={160}
+            readOnly={adminView}
           />
         </div>
 
@@ -151,6 +179,7 @@ export default function BoxTutorProfileSection({ userId, showNotification, onPre
             value={form.bio}
             onChange={(e) => setForm({ ...form, bio: e.target.value })}
             maxLength={2000}
+            readOnly={adminView}
           />
         </div>
 
@@ -159,7 +188,8 @@ export default function BoxTutorProfileSection({ userId, showNotification, onPre
         <div className="flex flex-wrap items-center gap-4">
           <button
             type="submit"
-            disabled={saving || !dirty}
+            disabled={saving || !dirty || adminView}
+            title={adminView ? ADMIN_READ_ONLY_HINT : undefined}
             className="flex items-center rounded-lg bg-primary px-6 py-3 font-bold text-white shadow-md transition hover:bg-orange-600 disabled:cursor-not-allowed disabled:bg-gray-300 disabled:text-gray-500"
             data-testid="box-tutor-save"
           >

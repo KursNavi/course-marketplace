@@ -792,14 +792,14 @@ export default function ProviderProfileEditor({ user, showNotification, setUser,
     );
   }
 
-  const showBoxTutorProfile = isKursInABoxEnabled() && !isImpersonating;
+  const showBoxTutorProfile = isKursInABoxEnabled();
   // Nur Live-Praxiskurse, keine Verzeichnis-Kurse: Firmenfelder zuklappen.
   const boxOnly = showBoxTutorProfile && hasBoxTutorProfile && courseStats.total === 0;
 
   return (
     <div className="space-y-6">
       {showBoxTutorProfile && (
-        <BoxTutorProfileSection userId={user?.id} showNotification={showNotification} onPresence={setHasBoxTutorProfile} />
+        <BoxTutorProfileSection userId={user?.id} showNotification={showNotification} onPresence={setHasBoxTutorProfile} adminView={Boolean(isImpersonating)} />
       )}
 
       {/* Public Profile Status Banner (Pro+ only) */}

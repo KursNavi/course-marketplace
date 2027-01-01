@@ -12,6 +12,7 @@ import {
 } from '../lib/kursInABox';
 import { buildBoxCoursePath, buildBoxProgress, buildBoxTrackingLink, formatBoxSchedule } from '../lib/boxCoursePublic';
 import { fetchMyBoxRefCodes } from '../lib/boxCourseClient';
+import { ADMIN_READ_ONLY_HINT, fetchAdminBoxData } from '../lib/boxAdminData';
 import { BASE_URL } from '../lib/siteConfig';
 import BoxCopyButton from './BoxCopyButton';
 import BoxShareKit from './BoxShareKit';
@@ -25,7 +26,8 @@ const WITH_PARTICIPANTS = new Set(['gathering', 'confirmed', 'completed', 'cance
 // Teilnehmerliste bleiben dort vollständig erreichbar.
 const ARCHIVED = new Set(['cancelled', 'completed']);
 
-const chip = 'inline-flex items-center gap-1 rounded-full border border-gray-200 px-3 py-1 text-xs font-semibold text-gray-700 hover:border-primary hover:text-primary';
+const chip = 'inline-flex items-center gap-1 rounded-full border border-gray-200 px-3 py-1 text-xs font-semibold text-gray-700 hover:border-primary hover:text-primary disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:border-gray-200 disabled:hover:text-gray-700';
+const dangerChip = 'inline-flex items-center gap-1 rounded-full border border-red-200 px-3 py-1 text-xs font-semibold text-red-700 hover:bg-red-50 disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:bg-transparent';
 
 // Karten-Ansicht («Meine Kurse»): Farbe des Status-Abzeichens.
 const STATUS_BADGE = {
@@ -55,8 +57,11 @@ function openEditor(courseId) {
  * «Link kopieren & teilen», «Kursseite öffnen», «Bearbeiten».
  * onCountChange(n): meldet nach dem Laden (und nach dem Löschen) die Anzahl
  * eigener Kurse — 0 auch dann, wenn es kein Kursleitungs-Profil gibt.
+ * adminView: Admin sieht das Dashboard von userId (Impersonate). Die Daten
+ * kommen dann über die Admin-Schnittstelle; ändernde Knöpfe (Bearbeiten,
+ * Absagen, Löschen, Stripe) sind sichtbar, aber gesperrt.
  */
-export default function BoxCoursesList({ userId, fetchImpl, onNavigate, onCountChange }) {
+export default function BoxCoursesList({ userId, fetchImpl, onNavigate, onCountChange, adminView = false }) {
   const [loaded, setLoaded] = useState(false);
   const [refCodes, setRefCodes] = useState({});
   const [tutor, setTutor] = useState(null);
@@ -76,6 +81,26 @@ export default function BoxCoursesList({ userId, fetchImpl, onNavigate, onCountC
     let active = true;
     if (!userId) return undefined;
     (async () => {
+      if (adminView) {
+        let result = null;
+        try { result = await fetchAdminBoxData(userId); } catch { result = null; }
+        if (!active) return;
+        if (!result?.tutor) { setLoaded(true); return; }
+        const codes = {};
+        const list = result.courses.map(({ byos_ref_code: code, ...course }) => {
+          if (code) codes[course.id] = code;
+          return course;
+        });
+        const grouped = {};
+        for (const c of list) grouped[c.id] = [];
+        for (const b of result.bookings) (grouped[b.course_id] ||= []).push(b);
+        setTutor(result.tutor);
+        setCourses(list);
+        setBookingsByCourse(grouped);
+        setRefCodes(codes);
+        setLoaded(true);
+        return;
+      }
       const { data: tutorRow, error } = await supabase
         .from('tutor_profiles')
         .select('id, stripe_connect_account_id, stripe_onboarding_complete')
@@ -111,22 +136,23 @@ export default function BoxCoursesList({ userId, fetchImpl, onNavigate, onCountC
       setLoaded(true);
     })();
     return () => { active = false; };
-  }, [userId]);
+  }, [userId, adminView]);
 
   useEffect(() => {
     if (loaded) onCountChange?.(courses.length);
   }, [loaded, courses.length, onCountChange]);
 
   // Persönliche Links (mit Empfehlungscode) für «Link kopieren & teilen».
+  // Im Admin-Modus kommen die Codes schon mit den Kursen.
   const hasShareable = courses.some((c) => SHAREABLE.has(c.status));
   useEffect(() => {
-    if (!hasShareable) return undefined;
+    if (!hasShareable || adminView) return undefined;
     let active = true;
     fetchMyBoxRefCodes()
       .then((codes) => { if (active) setRefCodes(codes || {}); })
       .catch(() => {});
     return () => { active = false; };
-  }, [hasShareable]);
+  }, [hasShareable, adminView]);
 
   const markCancelled = (courseId) => {
     setJustCancelled((prev) => new Set(prev).add(courseId));
@@ -220,7 +246,7 @@ export default function BoxCoursesList({ userId, fetchImpl, onNavigate, onCountC
             />
           )}
           {canEditBoxCourse(c) && (
-            <button type="button" onClick={() => openEditor(c.id)} className={chip} data-testid={`box-edit-${c.slug}`}>
+            <button type="button" onClick={() => openEditor(c.id)} disabled={adminView} title={adminView ? ADMIN_READ_ONLY_HINT : undefined} className={chip} data-testid={`box-edit-${c.slug}`}>
               <Pencil className="h-3 w-3" /> Bearbeiten
             </button>
           )}
@@ -250,7 +276,9 @@ export default function BoxCoursesList({ userId, fetchImpl, onNavigate, onCountC
             <button
               type="button"
               onClick={() => { setParticipantsId(c.id); setCancelId(c.id); }}
-              className="inline-flex items-center gap-1 rounded-full border border-red-200 px-3 py-1 text-xs font-semibold text-red-700 hover:bg-red-50"
+              disabled={adminView}
+              title={adminView ? ADMIN_READ_ONLY_HINT : undefined}
+              className={dangerChip}
               data-testid={`box-cancel-open-${c.slug}`}
             >
               <XCircle className="h-3 w-3" /> Kurs absagen
@@ -260,7 +288,9 @@ export default function BoxCoursesList({ userId, fetchImpl, onNavigate, onCountC
             <button
               type="button"
               onClick={() => { setDeleteError(''); setDeleteId(c.id); }}
-              className="inline-flex items-center gap-1 rounded-full border border-red-200 px-3 py-1 text-xs font-semibold text-red-700 hover:bg-red-50"
+              disabled={adminView}
+              title={adminView ? ADMIN_READ_ONLY_HINT : undefined}
+              className={dangerChip}
               data-testid={`box-delete-${c.slug}`}
             >
               <Trash2 className="h-3 w-3" /> Löschen
@@ -288,12 +318,13 @@ export default function BoxCoursesList({ userId, fetchImpl, onNavigate, onCountC
               key={`${c.id}-${cancelId === c.id ? 'cancel' : 'list'}`}
               course={c}
               fetchImpl={fetchImpl}
+              adminUserId={adminView ? userId : null}
               onCancelled={markCancelled}
               startCancel={cancelId === c.id}
             />
           </div>
         )}
-        {openId === c.id && <div className="mt-3"><BoxShareKit course={c} /></div>}
+        {openId === c.id && <div className="mt-3"><BoxShareKit course={c} {...(adminView ? { refCode: refCodes[c.id] || null } : {})} /></div>}
       </li>
     );
   };
@@ -301,7 +332,7 @@ export default function BoxCoursesList({ userId, fetchImpl, onNavigate, onCountC
   return (
     <section data-testid="dashboard-box-courses">
       <p className="mb-4 text-sm text-gray-600">Reservierungen siehst du hier live. Teile deinen persönlichen Link – wer darüber bucht, zahlt keine Servicegebühr.</p>
-      {hasPublished && tutor && <BoxPayoutConnect tutor={tutor} fetchImpl={fetchImpl} onNavigate={onNavigate} />}
+      {hasPublished && tutor && <BoxPayoutConnect tutor={tutor} fetchImpl={fetchImpl} onNavigate={onNavigate} readOnly={adminView} />}
       {activeCourses.length > 0 && (
         <ul className="mt-4 grid gap-4" data-testid="box-courses-active">
           {activeCourses.map(renderCourse)}

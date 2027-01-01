@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { AlertTriangle, Loader, RefreshCw } from 'lucide-react';
 import { supabase } from '../lib/supabase';
 import { callBoxTutorAction } from '../lib/boxCourseClient';
+import { ADMIN_READ_ONLY_HINT, fetchAdminBoxData } from '../lib/boxAdminData';
 import {
   BOX_BOOKING_STATUS_LABELS,
   BOX_BOOKING_TUTOR_COLUMNS,
@@ -27,16 +28,28 @@ const STATUS_STYLES = {
 /**
  * Kurs-in-a-Box: Live-Teilnehmerliste eines Kurses (aktualisiert sich alle
  * 30 Sekunden) und 1-Klick-Absage mit Sicherheitsabfrage.
+ * adminUserId: Admin sieht das Dashboard dieser Person (Impersonate) → Liste
+ * kommt über die Admin-Schnittstelle, «Kurs absagen» ist gesperrt.
  */
-export default function BoxCourseParticipants({ course, fetchImpl, onCancelled, startCancel = false }) {
+export default function BoxCourseParticipants({ course, fetchImpl, onCancelled, startCancel = false, adminUserId = null }) {
   const [bookings, setBookings] = useState(null);
   const [loadError, setLoadError] = useState(false);
   // «Kurs absagen» in der Kursliste öffnet direkt die Sicherheitsabfrage.
-  const [confirming, setConfirming] = useState(startCancel);
+  const [confirming, setConfirming] = useState(startCancel && !adminUserId);
   const [cancelling, setCancelling] = useState(false);
   const [cancelResult, setCancelResult] = useState(null);
 
   const load = useCallback(async () => {
+    if (adminUserId) {
+      try {
+        const { bookings: all } = await fetchAdminBoxData(adminUserId, { fresh: true });
+        setLoadError(false);
+        setBookings(all.filter((b) => b.course_id === course.id && VISIBLE_STATUSES.includes(b.status)));
+      } catch {
+        setLoadError(true);
+      }
+      return;
+    }
     const { data, error } = await supabase
       .from('box_bookings')
       .select(BOX_BOOKING_TUTOR_COLUMNS)
@@ -49,7 +62,7 @@ export default function BoxCourseParticipants({ course, fetchImpl, onCancelled, 
     }
     setLoadError(false);
     setBookings(data || []);
-  }, [course.id]);
+  }, [course.id, adminUserId]);
 
   useEffect(() => {
     const first = window.setTimeout(load, 0);
@@ -144,7 +157,9 @@ export default function BoxCourseParticipants({ course, fetchImpl, onCancelled, 
         <button
           type="button"
           onClick={() => { setCancelResult(null); setConfirming(true); }}
-          className="mt-3 rounded-full border border-red-200 px-3 py-1 text-xs font-semibold text-red-700 hover:bg-red-50"
+          disabled={Boolean(adminUserId)}
+          title={adminUserId ? ADMIN_READ_ONLY_HINT : undefined}
+          className="mt-3 rounded-full border border-red-200 px-3 py-1 text-xs font-semibold text-red-700 hover:bg-red-50 disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:bg-transparent"
           data-testid={`box-cancel-${course.slug}`}
         >
           {course.status === 'cancelled' ? 'Offene Rückerstattungen erneut auslösen' : 'Kurs absagen'}

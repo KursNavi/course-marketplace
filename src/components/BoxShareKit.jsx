@@ -51,12 +51,17 @@ function ShareBlock({ icon: Icon, title, children }) {
  * duration_minutes, location_mode, location_text, tutor_price_chf.
  * Der Empfehlungscode ist nicht öffentlich lesbar und wird über
  * get_my_box_course_ref_codes geholt (nur eigene Kurse).
+ * refCode: im Admin-Impersonate-Modus schon mitgeliefert (Admin-Schnittstelle);
+ * dann wird nichts nachgeladen. null = kein Code vorhanden.
  */
-export default function BoxShareKit({ course, baseUrl = BASE_URL }) {
+export default function BoxShareKit({ course, baseUrl = BASE_URL, refCode }) {
+  const given = refCode !== undefined;
   const [flyerState, setFlyerState] = useState({ loading: null, error: '' });
-  const [refState, setRefState] = useState({ status: 'loading', code: null });
+  const [loadedRef, setRefState] = useState({ status: 'loading', code: null });
+  const refState = given ? (refCode ? { status: 'ready', code: refCode } : { status: 'error', code: null }) : loadedRef;
 
   useEffect(() => {
+    if (given) return undefined;
     let active = true;
     fetchMyBoxRefCodes()
       .then((codes) => {
@@ -66,7 +71,7 @@ export default function BoxShareKit({ course, baseUrl = BASE_URL }) {
       })
       .catch(() => { if (active) setRefState({ status: 'error', code: null }); });
     return () => { active = false; };
-  }, [course.id]);
+  }, [course.id, given]);
 
   const link = refState.code ? buildBoxTrackingLink(baseUrl, course.slug, refState.code) : '';
   const linkedInPost = link ? buildBoxLinkedInPost(course, link) : '';

@@ -16,7 +16,15 @@ import { createClient } from '@supabase/supabase-js';
  * - POST action=save-profile       → Save provider profile (impersonation)
  * - POST action=upload-profile-image → Upload provider logo/cover (impersonation)
  * - POST action=set-course-prio    → Toggle course prio flag (impersonation)
+ * - GET ?action=box-data           → Kurs-in-a-Box data of a user (impersonation)
  */
+
+// Kurs-in-a-Box (action=box-data): dieselben Spalten, die das Dashboard sonst
+// selbst lädt (BOX_COURSE_PUBLIC_COLUMNS / BOX_BOOKING_TUTOR_COLUMNS in
+// src/lib/kursInABox.js; ein Test hält beide Listen gleich).
+export const ADMIN_BOX_TUTOR_COLUMNS = 'id, display_name, headline, bio, photo_url, stripe_connect_account_id, stripe_onboarding_complete';
+export const ADMIN_BOX_COURSE_COLUMNS = 'id, slug, title, status, start_at, display_price_chf, tutor_price_chf, min_participants, max_participants, description, learning_outcomes, duration_minutes, session_count, schedule_note, location_mode, location_text, image_url';
+export const ADMIN_BOX_BOOKING_COLUMNS = 'id, course_id, buyer_name, buyer_email, buyer_phone, company_name, status, source_ref, applied_total_chf, tutor_payout_chf, payment_link_expires_at, paid_at, refunded_at, created_at';
 
 const supabaseUrl = process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL;
 const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
@@ -958,6 +966,68 @@ export default async function handler(req, res) {
     }
 
     // ============================================
+    // ACTION: box-data - Kurs-in-a-Box-Daten eines Users (impersonation)
+    // ============================================
+    // Kursleitungs-Profil, eigene Live-Kurse (inkl. Empfehlungscode für den
+    // persönlichen Link) und deren Reservierungen. Der Empfehlungscode ist für
+    // Browser-Abfragen gesperrt und nur per Service-Rolle lesbar; deshalb lädt
+    // der Admin die Daten hier statt über get_my_box_course_ref_codes()
+    // (das nur die eigenen Kurse der angemeldeten Person kennt).
+    if (action === 'box-data') {
+      if (req.method !== 'GET') {
+        return res.status(405).json({ error: 'Method not allowed' });
+      }
+
+      const userId = req.query.userId;
+      if (!userId || !isValidUUID(userId)) {
+        return res.status(400).json({ error: 'Missing or invalid userId' });
+      }
+      if (typeof res.setHeader === 'function') {
+        res.setHeader('Cache-Control', 'private, no-store, max-age=0');
+      }
+
+      const { data: tutor, error: tutorError } = await supabaseAdmin
+        .from('tutor_profiles')
+        .select(ADMIN_BOX_TUTOR_COLUMNS)
+        .eq('user_id', userId)
+        .maybeSingle();
+      if (tutorError) {
+        console.error('[admin] box-data tutor failed', { code: tutorError.code || null });
+        return res.status(500).json({ error: 'Kurs-in-a-Box-Daten konnten nicht geladen werden' });
+      }
+      if (!tutor) {
+        return res.status(200).json({ tutor: null, courses: [], bookings: [] });
+      }
+
+      const { data: courses, error: coursesError } = await supabaseAdmin
+        .from('box_courses')
+        .select(`${ADMIN_BOX_COURSE_COLUMNS}, byos_ref_code`)
+        .eq('tutor_id', tutor.id)
+        .order('start_at', { ascending: true });
+      if (coursesError) {
+        console.error('[admin] box-data courses failed', { code: coursesError.code || null });
+        return res.status(500).json({ error: 'Kurs-in-a-Box-Daten konnten nicht geladen werden' });
+      }
+
+      const courseIds = (courses || []).map((c) => c.id);
+      let bookings = [];
+      if (courseIds.length > 0) {
+        const { data: bookingRows, error: bookingsError } = await supabaseAdmin
+          .from('box_bookings')
+          .select(ADMIN_BOX_BOOKING_COLUMNS)
+          .in('course_id', courseIds)
+          .order('created_at', { ascending: true });
+        if (bookingsError) {
+          console.error('[admin] box-data bookings failed', { code: bookingsError.code || null });
+          return res.status(500).json({ error: 'Kurs-in-a-Box-Daten konnten nicht geladen werden' });
+        }
+        bookings = bookingRows || [];
+      }
+
+      return res.status(200).json({ tutor, courses: courses || [], bookings });
+    }
+
+    // ============================================
     // ACTION: set-expiry - Set user package expiry date
     // ============================================
     if (action === 'set-expiry') {
@@ -998,7 +1068,7 @@ export default async function handler(req, res) {
     }
 
     // Unknown action
-    return res.status(400).json({ error: 'Unknown action. Use: profiles, set-tier, set-verify, set-expiry, save-course, delete-course, set-course-status, or user-data' });
+    return res.status(400).json({ error: 'Unknown action. Use: profiles, set-tier, set-verify, set-expiry, save-course, delete-course, set-course-status, user-data, or box-data' });
 
   } catch (error) {
     console.error('Admin API error:', error);
